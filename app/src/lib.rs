@@ -57,6 +57,7 @@ pub mod settings;
 pub mod showcase;
 pub mod skin_tone;
 pub mod skin_tone_view;
+pub mod still;
 pub mod stops_false_colour;
 pub mod style;
 pub mod tab_strip;

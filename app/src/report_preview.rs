@@ -12,6 +12,8 @@ use crate::style;
 pub const PLAIN_LINE: &str = "This fills in a public GitHub issue for the developer to fix the problem. The details are used only to fix bugs, nothing else.";
 /// What the user is told when the report is too long for a link.
 pub const TOO_LONG_LINE: &str = "Too long for a link: Open on GitHub puts the whole text on the clipboard. Paste it into the issue.";
+/// What sits with the two optional attachment buttons: issues are public, the app attaches nothing.
+pub const ATTACHMENT_LINE: &str = "Optional. GitHub issues are public: never attach client footage. The app attaches nothing, so drag the file into the issue yourself.";
 const SENTENCE_LABEL: &str = "What happened (optional)";
 
 /// What a click on the preview lands on.
@@ -22,6 +24,10 @@ pub enum ReportHit {
     /// Copy the whole report text, for pasting from another machine.
     CopyText,
     Close,
+    /// Write a still of what the scopes show and reveal it (optional, only on this click).
+    SaveFrame,
+    /// Reveal the log folder (optional).
+    ShowLogFolder,
     /// On the preview but on nothing: the click stays in it.
     Inside,
     /// Off the preview: it closes.
@@ -43,6 +49,10 @@ pub struct ReportLayout {
     pub lines: Vec<(String, [f32; 4])>,
     /// The line under the box: the too-long note or what the last action did.
     pub note: Option<(String, [f32; 4])>,
+    /// The public-issue warning, wrapped, one rectangle per line, directly above the two attachment buttons.
+    pub attachment: Vec<(String, [f32; 4])>,
+    pub save_frame: [f32; 4],
+    pub log_folder: [f32; 4],
     pub open: [f32; 4],
     pub copy: [f32; 4],
     pub close: [f32; 4],
@@ -139,6 +149,10 @@ impl ReportPreview {
         ]
     }
 
+    fn attach_buttons() -> [Chip; 2] {
+        [Chip::new("Save a frame"), Chip::new("Show log folder")]
+    }
+
     fn inner_width(scale: f32) -> f32 {
         (style::SPACE_REPORT_WIDTH - 2.0 * style::SPACE_REPORT_PAD) * scale
     }
@@ -179,6 +193,7 @@ impl ReportPreview {
             .as_deref()
             .map(|t| wrap_hard(t, fit))
             .unwrap_or_default();
+        let attachment = wrap_hard(ATTACHMENT_LINE, fit);
         let height = pad
             + row
             + gap
@@ -193,6 +208,9 @@ impl ReportPreview {
             } else {
                 gap + row * note_lines.len() as f32
             }
+            + gap
+            + row * attachment.len() as f32
+            + chip_h
             + gap
             + chip_h
             + pad;
@@ -241,6 +259,17 @@ impl ReportPreview {
             (t, r)
         });
         y += gap;
+        let attachment: Vec<(String, [f32; 4])> = attachment
+            .into_iter()
+            .map(|l| {
+                let r = [x, y, inner, row];
+                y += row;
+                (l, r)
+            })
+            .collect();
+        let attach = Self::attach_buttons();
+        let attach_rects = chip_row(&attach, [x, y], scale);
+        y += chip_h + gap;
         let chips = Self::buttons();
         let row_width = chip_row_width(&chips, scale);
         let rects = chip_row(&chips, [x + inner - row_width, y], scale);
@@ -253,6 +282,9 @@ impl ReportPreview {
             text_box,
             lines,
             note,
+            attachment,
+            save_frame: attach_rects[0],
+            log_folder: attach_rects[1],
             open: rects[0],
             copy: rects[1],
             close: rects[2],
@@ -264,6 +296,10 @@ impl ReportPreview {
         let l = self.layout(window, scale);
         if !contains(l.area, point) {
             ReportHit::Outside
+        } else if contains(l.save_frame, point) {
+            ReportHit::SaveFrame
+        } else if contains(l.log_folder, point) {
+            ReportHit::ShowLogFolder
         } else if contains(l.open, point) {
             ReportHit::OpenOnGithub
         } else if contains(l.copy, point) {
@@ -361,6 +397,26 @@ impl ReportPreview {
                 style::TEXT_PRIMARY,
                 Align::Left,
             ));
+        }
+        for (line, r) in &l.attachment {
+            prims.push(text(
+                line,
+                *r,
+                Face::Label,
+                style::TEXT_SECONDARY,
+                Align::Left,
+            ));
+        }
+        for (chip, r) in Self::attach_buttons()
+            .iter()
+            .zip([l.save_frame, l.log_folder])
+        {
+            let state = if contains(r, cursor) {
+                State::Hover
+            } else {
+                State::Normal
+            };
+            prims.extend(chip.draw([r[0], r[1]], false, state, scale));
         }
         for (chip, r) in Self::buttons().iter().zip([l.open, l.copy, l.close]) {
             let state = if contains(r, cursor) {

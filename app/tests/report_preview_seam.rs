@@ -6,7 +6,9 @@ use scopecreep::commands::{Command, Hotkeys};
 use scopecreep::components::*;
 use scopecreep::menu_bar::{self, MenuAction, help_menu};
 use scopecreep::report::Machine;
-use scopecreep::report_preview::{self, PLAIN_LINE, ReportHit, ReportPreview, TOO_LONG_LINE};
+use scopecreep::report_preview::{
+    self, ATTACHMENT_LINE, PLAIN_LINE, ReportHit, ReportPreview, TOO_LONG_LINE,
+};
 
 const SCALES: [f32; 2] = [1.0, 2.0];
 /// The least Window (ADR 0044).
@@ -233,4 +235,77 @@ fn what_an_action_did_shows_under_the_text_until_the_next_edit() {
             .join("\n")
             .contains("Copied")
     );
+}
+
+#[test]
+fn save_a_frame_and_show_log_folder_are_buttons_hit_where_drawn() {
+    let p = preview("");
+    for scale in SCALES {
+        let window = [LEAST[0] * scale, LEAST[1] * scale];
+        let l = p.layout(window, scale);
+        assert_eq!(
+            p.hit(window, centre(l.save_frame), scale),
+            ReportHit::SaveFrame
+        );
+        assert_eq!(
+            p.hit(window, centre(l.log_folder), scale),
+            ReportHit::ShowLogFolder
+        );
+        for r in [l.save_frame, l.log_folder] {
+            assert!(
+                contains(l.area, [r[0], r[1]])
+                    && contains(l.area, [r[0] + r[2] - 0.5, r[1] + r[3] - 0.5])
+            );
+        }
+    }
+    let said = texts(&p.draw(LEAST, [0.0, 0.0], 1.0));
+    assert!(said.iter().any(|t| t == "Save a frame"));
+    assert!(said.iter().any(|t| t == "Show log folder"));
+}
+
+#[test]
+fn the_public_issue_warning_sits_with_both_buttons_and_nothing_is_attached() {
+    assert!(
+        ATTACHMENT_LINE.contains("public") && ATTACHMENT_LINE.contains("client footage"),
+        "the warning says issues are public and client footage must not be attached"
+    );
+    assert!(
+        ATTACHMENT_LINE.contains("drag"),
+        "the user attaches it themselves"
+    );
+    for scale in SCALES {
+        let window = [LEAST[0] * scale, LEAST[1] * scale];
+        let p = preview("");
+        let l = p.layout(window, scale);
+        let said: Vec<String> = l.attachment.iter().map(|(t, _)| t.clone()).collect();
+        assert_eq!(said.join(" "), ATTACHMENT_LINE);
+        let last = l.attachment.last().unwrap().1;
+        let first = l.attachment[0].1;
+        // Directly above the two buttons, which share a row.
+        assert!(last[1] + last[3] <= l.save_frame[1] + 0.01);
+        assert!(first[1] > l.text_box[1] + l.text_box[3]);
+        assert_eq!(l.save_frame[1], l.log_folder[1]);
+        assert!(l.save_frame[0] + l.save_frame[2] <= l.log_folder[0]);
+    }
+}
+
+#[test]
+fn a_frame_is_saved_as_a_png_that_reads_back_the_pixels() {
+    use scopecreep::still;
+    // 2 x 2: red, green / blue, white, as RGBA.
+    let rgba = [
+        255, 0, 0, 255, 0, 255, 0, 255, //
+        0, 0, 255, 255, 255, 255, 255, 255,
+    ];
+    let png = still::png(2, 2, &rgba);
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(still::read_size(&png), Some((2, 2)));
+    assert_eq!(still::decode_stored(&png), Some(rgba.to_vec()));
+    // Bgra from the surface is swapped to Rgba on the way.
+    assert_eq!(still::bgra_to_rgba(&[0, 0, 255, 255]), vec![255, 0, 0, 255]);
+    let dir = std::env::temp_dir().join(format!("scopecreep-still-{}", std::process::id()));
+    let path = still::save(&dir, 2, 2, &rgba, 1_700_000_000).expect("it saves");
+    assert_eq!(path.extension().and_then(|e| e.to_str()), Some("png"));
+    assert_eq!(std::fs::read(&path).unwrap(), png);
+    let _ = std::fs::remove_dir_all(&dir);
 }

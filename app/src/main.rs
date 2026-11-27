@@ -318,6 +318,8 @@ struct AppWindow {
     update_dialog: Option<(UpdateDialog, updates::Offer)>,
     /// The Report a problem preview, while open (#275): centred in the Window, over everything.
     report: Option<ReportPreview>,
+    /// Save a frame was clicked: the next draw leaves the preview out and writes the Window as a still (#279).
+    still_pending: bool,
     /// The GPU wgpu chose, for the report's Diagnostics.
     gpu: wgpu::AdapterInfo,
     /// The Hotkeys panel, while it shows in place of the Settings menu (#148).
@@ -472,6 +474,10 @@ impl AppWindow {
             .ok_or("the window surface is not supported by the GPU")?;
         config.format = format;
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        // Read back for Save a frame, where the surface allows it.
+        if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         surface.configure(&device, &config);
 
         let displays = DisplaySet::standard(&device, &queue, format, filterable);
@@ -647,6 +653,7 @@ impl AppWindow {
             about: None,
             update_dialog: None,
             report: None,
+            still_pending: false,
             gpu: info,
             hotkeys_panel: None,
             appearance_panel: None,
@@ -1618,6 +1625,18 @@ impl AppWindow {
                         tracing::warn!("cannot copy the report: {e}");
                         "The clipboard is not available here.".to_string()
                     }
+                });
+            }
+            ReportHit::SaveFrame => {
+                // The next draw leaves the preview out, writes the still and puts the preview back.
+                self.still_pending = true;
+            }
+            ReportHit::ShowLogFolder => {
+                preview.notice = Some(match scopecreep::platform::log_folder() {
+                    Some(dir) if scopecreep::platform::reveal(&dir) => {
+                        "Opened the log folder.".to_string()
+                    }
+                    _ => "The log folder could not be opened.".to_string(),
                 });
             }
             ReportHit::Close | ReportHit::Outside => self.report = None,
@@ -3067,7 +3086,7 @@ impl AppWindow {
         if let Some((dialog, _)) = &self.update_dialog {
             over.extend(dialog.draw([width, height], self.cursor, scale));
         }
-        if let Some(report) = &self.report {
+        if let Some(report) = self.report.as_ref().filter(|_| !self.still_pending) {
             over.extend(report.draw([width, height], self.cursor, scale));
         }
         let mut texts_used = 0;
@@ -3189,9 +3208,110 @@ impl AppWindow {
                 eprintln!("ScopeCreep: menu text could not be drawn: {e}");
             }
         }
+        let still = self
+            .still_pending
+            .then(|| self.read_still(&mut encoder, &frame.texture));
         self.queue.submit([encoder.finish()]);
+        if let Some(read) = still {
+            self.still_pending = false;
+            let message = self.finish_still(read);
+            if let Some(report) = self.report.as_mut() {
+                report.notice = Some(message);
+            }
+            self.window.request_redraw();
+        }
         self.queue.present(frame);
         self.atlas.trim();
+    }
+
+    /// Queue the copy of the drawn Window into a buffer (Save a frame, #279). None where the surface cannot be read.
+    fn read_still(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+    ) -> Option<(wgpu::Buffer, u32, u32, usize)> {
+        if !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            || !matches!(
+                self.config.format,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+            )
+        {
+            return None;
+        }
+        let (width, height) = (self.config.width, self.config.height);
+        let padded =
+            (width as usize * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("still readback"),
+            size: (padded * height as usize) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        Some((buffer, width, height, padded))
+    }
+
+    /// Write the still queued by `read_still` and reveal it; what to tell the user.
+    fn finish_still(&self, read: Option<(wgpu::Buffer, u32, u32, usize)>) -> String {
+        let Some((buffer, width, height, padded)) = read else {
+            return "A frame cannot be saved on this display. Use your system's screenshot tool."
+                .to_string();
+        };
+        buffer.map_async(wgpu::MapMode::Read, .., |_| {});
+        if self
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .is_err()
+        {
+            return "The frame could not be read from the GPU.".to_string();
+        }
+        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+        {
+            let data = buffer.get_mapped_range(..).expect("mapped");
+            for row in 0..height as usize {
+                pixels.extend_from_slice(&data[row * padded..row * padded + width as usize * 4]);
+            }
+        }
+        if self.config.format == wgpu::TextureFormat::Bgra8Unorm {
+            pixels = scopecreep::still::bgra_to_rgba(&pixels);
+        }
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let saved = scopecreep::platform::frames_folder()
+            .ok_or_else(|| std::io::Error::other("no settings folder"))
+            .and_then(|dir| scopecreep::still::save(&dir, width, height, &pixels, seconds));
+        match saved {
+            Ok(path) => {
+                scopecreep::platform::reveal(path.parent().unwrap_or(&path));
+                format!("Saved {}: drag it into the issue.", path.display())
+            }
+            Err(e) => {
+                tracing::warn!("cannot save the frame: {e}");
+                "The frame could not be saved.".to_string()
+            }
+        }
     }
 
     fn close(&mut self) {

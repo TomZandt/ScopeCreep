@@ -65,6 +65,28 @@ pub fn log_folder() -> Option<PathBuf> {
     settings_folder().map(|folder| folder.join("logs"))
 }
 
+/// The folder Save a frame writes its stills into, inside the settings folder (#279).
+pub fn frames_folder() -> Option<PathBuf> {
+    settings_folder().map(|folder| folder.join("frames"))
+}
+
+/// Open `folder` in the system's file manager. Whether it could be started.
+pub fn reveal(folder: &std::path::Path) -> bool {
+    let _ = std::fs::create_dir_all(folder);
+    match open_url(&folder.to_string_lossy()) {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(e) => {
+            tracing::warn!("cannot open the folder: {e}");
+            false
+        }
+    }
+}
+
 /// Run `command` with `text` on its standard input, and wait for it. How each platform's clipboard tool is fed.
 fn feed_text(mut command: Command, text: &str) -> std::io::Result<()> {
     use std::io::Write;
