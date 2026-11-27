@@ -1,0 +1,292 @@
+//! The Report seam (#275, spec #264, ADR 0054): everything "Report a problem" says, built from plain values, with
+//! no GPU, no Window and no file or network access. It takes the build, a description of the machine, the log's
+//! text and the user's sentence, and returns the report text (the **Diagnostics** and what the user said), the
+//! GitHub issue link and, when the text is too long for a link, the whole text for the clipboard.
+//!
+//! Redaction happens once, here, over the finished report: whatever a later ticket adds to the table or the log,
+//! a home folder, a user name or a path cannot get out (colourists work under NDA and the issue is public).
+//!
+//! Later tickets extend it without reworking it: a row is one more entry in [`Machine::extra`] (the Panels, the
+//! Feed's state, the Resolve version, the Sender log's last lines), and a new section is one more call in
+//! [`report`]. The OS row is named `OS` and sits in a two-column table so a workflow can read it.
+use crate::build_info::Build;
+use crate::links;
+
+/// The longest issue link the app opens. Windows' link opener and some browsers refuse about 2,000 characters,
+/// and GitHub allows more, so the least of them is the limit.
+pub const MAX_URL_LEN: usize = 2000;
+
+/// What the Machine is, as text, and who it belongs to (so the report can leave the owner out).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// The operating system's family: `Linux`, `macOS` or `Windows`. The OS row, which a workflow reads.
+    pub os: String,
+    pub os_version: String,
+    pub cpu: String,
+    pub gpu: String,
+    pub driver: String,
+    /// The graphics backend wgpu uses (Vulkan, Metal, Dx12).
+    pub backend: String,
+    /// Whether the Sender is driving the Feed.
+    pub sender: String,
+    /// More rows for the Diagnostics table, in order: `(item, value)`.
+    pub extra: Vec<(String, String)>,
+    /// The user's home folder, never printed: it is what is replaced with `~`.
+    pub home: String,
+    /// The user's name, never printed: it is what is replaced with `<user>`.
+    pub user: String,
+}
+
+/// What a report is made from.
+pub struct Input<'a> {
+    pub build: &'a Build,
+    pub machine: &'a Machine,
+    /// The log's text, in the format `log.rs` writes: a timestamp, the level, the module and the message.
+    pub log: &'a str,
+    /// What the user said happened, or empty.
+    pub sentence: &'a str,
+}
+
+/// What Report a problem shows and does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// The whole report, redacted: what the preview shows.
+    pub text: String,
+    /// The GitHub link that fills in the issue. Never longer than [`MAX_URL_LEN`].
+    pub url: String,
+    /// The whole text for the clipboard when it did not fit in the link, else None.
+    pub clipboard: Option<String>,
+    pub too_long: bool,
+}
+
+/// The line the link carries when the text did not fit in it.
+const PASTE_LINE: &str = "The details were too long for a link and are on your clipboard: paste them here (Ctrl+V, or Cmd+V on a Mac).";
+
+/// The report for `input`.
+pub fn report(input: &Input) -> Report {
+    let text = redact(&build_text(input), input.machine);
+    let url = links::new_issue(&text);
+    if url.len() <= MAX_URL_LEN {
+        return Report {
+            text,
+            url,
+            clipboard: None,
+            too_long: false,
+        };
+    }
+    Report {
+        url: links::new_issue(PASTE_LINE),
+        clipboard: Some(text.clone()),
+        text,
+        too_long: true,
+    }
+}
+
+/// The lines of `log` marked as warnings or errors (a panic is logged as an error), oldest first.
+pub fn problems(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|l| {
+            l.split_whitespace()
+                .nth(1)
+                .is_some_and(|level| level == "WARN" || level == "ERROR")
+        })
+        .collect()
+}
+
+fn build_text(input: &Input) -> String {
+    let m = input.machine;
+    let mut out = String::from("## Diagnostics\n\n| Item | Value |\n|---|---|\n");
+    let mut row =
+        |item: &str, value: &str| out.push_str(&format!("| {item} | {} |\n", cell(value)));
+    row("App version", &input.build.version);
+    row("Feed protocol", &input.build.protocol);
+    row("OS", &m.os);
+    row("OS version", &m.os_version);
+    row("CPU", &m.cpu);
+    row("GPU", &m.gpu);
+    row("Driver", &m.driver);
+    row("Graphics backend", &m.backend);
+    row("Sender", &m.sender);
+    for (item, value) in &m.extra {
+        row(&cell(item), value);
+    }
+    out.push_str("\n## What happened\n\n");
+    let said = input.sentence.trim();
+    out.push_str(if said.is_empty() {
+        "(Nothing added.)"
+    } else {
+        said
+    });
+    out.push_str("\n\n## Errors and warnings\n\n");
+    let lines = problems(input.log);
+    if lines.is_empty() {
+        out.push_str("None in the log.\n");
+    } else {
+        out.push_str("```\n");
+        for line in lines {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("```\n");
+    }
+    out
+}
+
+/// A table cell: one line, with a pipe escaped, so a value cannot break the table.
+fn cell(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('|', "\\|")
+}
+
+/// `text` with the home folder, the user name and every path taken out.
+fn redact(text: &str, machine: &Machine) -> String {
+    let mut text = text.to_string();
+    let home = machine.home.trim_end_matches(['/', '\\']);
+    if !home.is_empty() {
+        for form in [
+            home.to_string(),
+            home.replace('\\', "/"),
+            home.replace('/', "\\"),
+        ] {
+            text = text.replace(&form, "~");
+        }
+    }
+    text = replace_word(&text, &machine.user, "<user>");
+    text.split_inclusive('\n').map(drop_paths).collect()
+}
+
+/// Every whole-word, case-insensitive occurrence of `word` in `text` replaced with `with`.
+fn replace_word(text: &str, word: &str, with: &str) -> String {
+    let word = word.trim();
+    if word.is_empty() {
+        return text.to_string();
+    }
+    let lower = text.to_lowercase();
+    let needle = word.to_lowercase();
+    // Lowercasing can change a text's byte lengths (rare letters); then the positions do not line up and the
+    // safe answer is a plain replace of the exact text.
+    if lower.len() != text.len() {
+        return text.replace(word, with);
+    }
+    let word_char = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::new();
+    let mut last = 0;
+    for (i, _) in lower.match_indices(&needle) {
+        let end = i + needle.len();
+        let before = text[..i].chars().next_back();
+        let after = text[end..].chars().next();
+        if i >= last && !before.is_some_and(word_char) && !after.is_some_and(word_char) {
+            out.push_str(&text[last..i]);
+            out.push_str(with);
+            last = end;
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// One line with each path replaced by `<path>`. A path may hold spaces (a project's folder), so once one starts
+/// it runs to the word that ends it: one ending in a file extension, or in a colon (the "path: message" form).
+fn drop_paths(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_path = false;
+    let mut rest = line;
+    while !rest.is_empty() {
+        let blank = rest.starts_with(char::is_whitespace);
+        let len = rest
+            .find(|c: char| c.is_whitespace() != blank)
+            .unwrap_or(rest.len());
+        let (piece, tail) = rest.split_at(len);
+        rest = tail;
+        if blank {
+            // Spaces inside a path go with it; a line's end never does.
+            if !in_path || piece.contains('\n') {
+                out.push_str(piece);
+            }
+            continue;
+        }
+        if piece == "|" {
+            // A table's edge ends a path.
+            in_path = false;
+            out.push_str(piece);
+            continue;
+        }
+        if in_path || starts_path(piece) {
+            if !in_path {
+                out.push_str("<path>");
+            }
+            in_path = !ends_path(piece);
+            if !in_path {
+                // What follows the path in the same word (a colon, a comma, a bracket) stays.
+                out.push_str(path_tail(piece));
+            }
+            continue;
+        }
+        if looks_like_file(piece) {
+            out.push_str("<path>");
+            out.push_str(path_tail(piece));
+            continue;
+        }
+        out.push_str(piece);
+    }
+    out
+}
+
+/// Whether a word begins an absolute or home path, or a Windows drive or share path.
+fn starts_path(word: &str) -> bool {
+    let w = word.trim_start_matches(['"', '\'', '(', '[', '<', '=']);
+    let mut chars = w.chars();
+    let first = chars.next();
+    let second = chars.next();
+    let third = chars.next();
+    w.starts_with('/') && w.len() > 1
+        || w.starts_with("~/")
+        || w.starts_with("~\\")
+        || w.starts_with("\\\\")
+        || w.starts_with("./")
+        || w.starts_with("../")
+        || (first.is_some_and(|c| c.is_ascii_alphabetic())
+            && second == Some(':')
+            && matches!(third, Some('\\') | Some('/')))
+}
+
+/// A word with a folder separator and a file name with an extension, like `src/main.rs:12:5`.
+fn looks_like_file(word: &str) -> bool {
+    let w = word.trim_matches(|c: char| "\"'()[]<>,;:".contains(c));
+    (w.contains('/') || w.contains('\\')) && has_extension(w)
+}
+
+/// Whether `word` ends with `.ext` (letters and digits), optionally followed by `:line` and `:column`.
+fn has_extension(word: &str) -> bool {
+    let mut w = word.trim_end_matches(|c: char| "\"'()[]<>,;:".contains(c));
+    while let Some((head, last)) = w.rsplit_once(':') {
+        if !last.is_empty() && last.chars().all(|c| c.is_ascii_digit()) {
+            w = head;
+        } else {
+            break;
+        }
+    }
+    match w.rsplit_once('.') {
+        Some((head, ext)) => {
+            !head.is_empty()
+                && !head.ends_with(['/', '\\'])
+                && (1..=5).contains(&ext.len())
+                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        }
+        None => false,
+    }
+}
+
+/// Whether this word ends the path that is being dropped.
+fn ends_path(word: &str) -> bool {
+    word.ends_with(':') || has_extension(word)
+}
+
+/// The punctuation a path word ends with, which stays when the path goes (a colon, a comma, a bracket).
+fn path_tail(word: &str) -> &str {
+    let body = word.trim_end_matches(|c: char| ":,;)]\"'>".contains(c));
+    &word[body.len()..]
+}

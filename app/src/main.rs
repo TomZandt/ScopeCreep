@@ -49,6 +49,7 @@ use scopecreep::page_bar::{self, BarPart, PageBar};
 use scopecreep::page_edit::{self, Room};
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
+use scopecreep::report_preview::{self, ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
 use scopecreep::settings::{Amount, EditKey, Menu, PanelAction, PanelSettings};
 use scopecreep::style;
@@ -172,6 +173,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // The log (#275): always on, local, about 3 MB in the platform's data folder. The app runs without it.
+    if let Some(dir) = scopecreep::platform::log_folder() {
+        scopecreep::log::init(&dir);
+    }
+    tracing::info!("{} starting", Build::current().line());
     let event_loop = EventLoop::<Wake>::with_user_event().build()?;
     let mut app = App {
         feed,
@@ -310,6 +316,10 @@ struct AppWindow {
     about: Option<AboutPopover>,
     /// The Update dialog, while open (#246): centred in the Window, over everything, never blocking the Feed.
     update_dialog: Option<(UpdateDialog, updates::Offer)>,
+    /// The Report a problem preview, while open (#275): centred in the Window, over everything.
+    report: Option<ReportPreview>,
+    /// The GPU wgpu chose, for the report's Diagnostics.
+    gpu: wgpu::AdapterInfo,
     /// The Hotkeys panel, while it shows in place of the Settings menu (#148).
     hotkeys_panel: Option<HotkeysPanel>,
     /// The Appearance panel, when open in place of the Settings menu, and the accent it edits.
@@ -447,7 +457,7 @@ impl AppWindow {
                 info.name, info.backend
             )
         })?;
-        device.on_uncaptured_error(Arc::new(|e| eprintln!("ScopeCreep: graphics error: {e}")));
+        device.on_uncaptured_error(Arc::new(|e| tracing::error!("graphics error: {e}")));
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         // Not an sRGB surface: the Feed's values are shown as they are, with no extra encoding.
@@ -636,6 +646,8 @@ impl AppWindow {
             layout_mode: LayoutMode::Show,
             about: None,
             update_dialog: None,
+            report: None,
+            gpu: info,
             hotkeys_panel: None,
             appearance_panel: None,
             accent: {
@@ -1385,6 +1397,21 @@ impl AppWindow {
             }
             _ => None,
         };
+        // The Report a problem preview takes every key while it is open: Escape closes it, the keys type the
+        // sentence.
+        if let Some(report) = self.report.as_mut() {
+            match &event.logical_key {
+                LogicalKey::Named(NamedKey::Escape) => self.report = None,
+                LogicalKey::Named(NamedKey::Backspace) => report.backspace(),
+                _ => {
+                    if let Some(text) = event.text.as_ref() {
+                        report.type_text(text);
+                    }
+                }
+            }
+            self.window.request_redraw();
+            return;
+        }
         // The Update dialog takes every key while it is open: Escape is Later.
         if let Some((dialog, _)) = &self.update_dialog {
             if dialog.key(event.logical_key == LogicalKey::Named(NamedKey::Escape)) {
@@ -1527,6 +1554,78 @@ impl AppWindow {
         }
     }
 
+    /// Help > Report a problem…: open the preview, built from this machine and the log so far. Nothing live stays
+    /// behind it, as with the Update dialog.
+    fn open_report(&mut self, command: Command) {
+        let sender = self.texts.lock().unwrap().sender.clone();
+        let machine = scopecreep::machine::describe(
+            &self.gpu,
+            if sender.is_empty() {
+                "not connected"
+            } else {
+                &sender
+            },
+        );
+        let log = scopecreep::platform::log_folder()
+            .map(|dir| scopecreep::log::read(&dir))
+            .unwrap_or_default();
+        self.report = report_preview::open_for(command, Build::current(), machine, log);
+        self.bar.open = None;
+        self.menu = None;
+        self.hover = None;
+        self.finish_rename(false);
+        self.reset_bar_menus();
+        self.window.request_redraw();
+    }
+
+    /// A click with the Report a problem preview open: Open on GitHub opens the filled-in issue (the whole text
+    /// goes on the clipboard first when it is too long for a link), Copy text copies it, and Close or a click
+    /// outside closes it.
+    fn report_click(&mut self) {
+        let Some(preview) = self.report.as_mut() else {
+            return;
+        };
+        let size = self.window.inner_size();
+        let window = [size.width as f32, size.height as f32];
+        let scale = self.window.scale_factor() as f32;
+        match preview.hit(window, self.cursor, scale) {
+            ReportHit::OpenOnGithub => {
+                let report = preview.report();
+                match &report.clipboard {
+                    Some(text) => {
+                        preview.notice = Some(
+                            match scopecreep::platform::copy_to_clipboard(text) {
+                                Ok(()) => {
+                                    "The whole text is on the clipboard: paste it into the issue."
+                                        .to_string()
+                                }
+                                Err(e) => {
+                                    tracing::warn!("cannot copy the report: {e}");
+                                    "The clipboard is not available here. Use Copy text from a terminal, or write the details in the issue.".to_string()
+                                }
+                            },
+                        );
+                    }
+                    None => preview.notice = None,
+                }
+                links::open_in_browser(&report.url);
+            }
+            ReportHit::CopyText => {
+                let text = preview.report().text;
+                preview.notice = Some(match scopecreep::platform::copy_to_clipboard(&text) {
+                    Ok(()) => "Copied to the clipboard.".to_string(),
+                    Err(e) => {
+                        tracing::warn!("cannot copy the report: {e}");
+                        "The clipboard is not available here.".to_string()
+                    }
+                });
+            }
+            ReportHit::Close | ReportHit::Outside => self.report = None,
+            ReportHit::Inside => {}
+        }
+        self.window.request_redraw();
+    }
+
     /// A click with the Update dialog open: What's new and Update open the Release's page. Update installs in place
     /// where the platform can (Windows; the app quits once the Installer is open) and opens the page elsewhere. Skip remembers the version, and Later or a click outside closes it.
     fn update_dialog_click(&mut self) {
@@ -1619,7 +1718,7 @@ impl AppWindow {
             return;
         }
         // A link is a page in the browser: nothing in the Window changes, and a failure to open only logs.
-        if let Some(url) = links::address(command, &Build::current()) {
+        if let Some(url) = links::address(command) {
             links::open_in_browser(&url);
             return;
         }
@@ -1710,11 +1809,14 @@ impl AppWindow {
                 self.window.request_redraw();
                 return;
             }
+            Command::ReportProblem => {
+                self.open_report(command);
+                return;
+            }
             // The links went to the browser above.
             Command::Licence
             | Command::Changelog
             | Command::Website
-            | Command::ReportProblem
             | Command::CheckForUpdates
             | Command::BuyMeACoffee => return,
             Command::ToggleLegends => {
@@ -1999,6 +2101,17 @@ impl AppWindow {
 
     /// The scroll wheel: over a display that uses it (a Loupe's zoom), else nothing.
     fn wheel(&mut self, lines: f32) {
+        // The Report a problem preview scrolls its text under the pointer and keeps the wheel from the app behind.
+        if let Some(report) = self.report.as_mut() {
+            let size = self.window.inner_size();
+            let window = [size.width as f32, size.height as f32];
+            let scale = self.window.scale_factor() as f32;
+            if report.over_text(window, self.cursor, scale) {
+                report.scroll_by(-(lines * 3.0).round() as isize, window, scale);
+                self.window.request_redraw();
+            }
+            return;
+        }
         if self.menu.is_some() || self.bar.open.is_some() {
             return;
         }
@@ -2104,6 +2217,11 @@ impl AppWindow {
                 self.window.set_cursor(CursorIcon::Default);
                 self.window.request_redraw();
             }
+            return;
+        }
+        // The Report a problem preview takes every click while it is open.
+        if self.report.is_some() {
+            self.report_click();
             return;
         }
         // The Update dialog takes every click while it is open.
@@ -2949,6 +3067,9 @@ impl AppWindow {
         if let Some((dialog, _)) = &self.update_dialog {
             over.extend(dialog.draw([width, height], self.cursor, scale));
         }
+        if let Some(report) = &self.report {
+            over.extend(report.draw([width, height], self.cursor, scale));
+        }
         let mut texts_used = 0;
         for prim in over {
             match prim {
@@ -3105,7 +3226,7 @@ impl ApplicationHandler<Wake> for App {
         match made {
             Ok(window) => self.window = Some(window),
             Err(e) => {
-                eprintln!("ScopeCreep: cannot open the window: {e}");
+                tracing::error!("cannot open the window: {e}");
                 event_loop.exit();
             }
         }

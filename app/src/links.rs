@@ -1,7 +1,6 @@
 //! The web addresses the Help menu opens (#231, spec #230), in one place: changing the website or the Buy Me a
 //! Coffee page is a one-line change here (and in LICENSE.md and LICENSING.md). The app goes online only for the
 //! Update check (#245), which reads the Releases list; otherwise it hands an address to the system's browser.
-use crate::build_info::Build;
 use crate::commands::Command;
 
 const REPO_PATH: &str = "TomZandt/ScopeCreep";
@@ -9,24 +8,22 @@ const REPO: &str = "https://github.com/TomZandt/ScopeCreep";
 const WEBSITE: &str = "https://www.tomzandtvalentine.co.uk/";
 const BUY_ME_A_COFFEE: &str = "https://www.buymeacoffee.com/tomzandtvalentine";
 
-/// The address a link Command opens, or `None` for a Command that is not a link. `build` fills in the Report a
-/// problem issue.
-pub fn address(command: Command, build: &Build) -> Option<String> {
+/// The address a link Command opens, or `None` for a Command that is not a link. Report a problem is not one: it opens
+/// the preview first (#275).
+pub fn address(command: Command) -> Option<String> {
     Some(match command {
         Command::Licence => format!("{REPO}/blob/main/LICENSING.md"),
         Command::Changelog => format!("{REPO}/blob/main/CHANGELOG.md"),
         Command::Website => WEBSITE.to_string(),
-        Command::ReportProblem => {
-            let body = format!(
-                "ScopeCreep {}\nFeed protocol {}\n\nWhat happened:\n",
-                build.version, build.protocol
-            );
-            format!("{REPO}/issues/new?body={}", encode(&body))
-        }
         Command::CheckForUpdates => releases_page(),
         Command::BuyMeACoffee => BUY_ME_A_COFFEE.to_string(),
         _ => return None,
     })
+}
+
+/// The link that opens a new GitHub issue with `body` filled in (#275). The Report seam builds the body.
+pub fn new_issue(body: &str) -> String {
+    format!("{REPO}/issues/new?body={}", encode(body))
 }
 
 /// The Releases page, which the Help menu's update entry opens when nothing newer is known.
@@ -62,6 +59,6 @@ pub fn open_in_browser(url: &str) {
                 let _ = child.wait();
             });
         }
-        Err(e) => eprintln!("ScopeCreep: cannot open {url}: {e}"),
+        Err(e) => tracing::warn!("cannot open the link: {e}"),
     }
 }

@@ -64,3 +64,54 @@ pub fn graphics(mut descriptor: wgpu::InstanceDescriptor) -> wgpu::InstanceDescr
     descriptor.backends = wgpu::Backends::all();
     descriptor
 }
+
+/// The operating system's family, as the Report's OS row says it.
+pub const OS_NAME: &str = "Linux";
+
+/// The distribution and version (`PRETTY_NAME` in os-release), or "unknown".
+pub fn os_version() -> String {
+    std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+                .map(|v| v.trim_matches('"').to_string())
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// The processor's model name, or "unknown".
+pub fn cpu_name() -> String {
+    std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find(|l| l.starts_with("model name"))
+                .and_then(|l| l.split_once(':'))
+                .map(|(_, name)| name.trim().to_string())
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// Put `text` on the clipboard, through the tool the session has: `wl-copy` on Wayland, else `xclip` or `xsel`.
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+    let mut tools: Vec<Command> = Vec::new();
+    if wayland {
+        tools.push(Command::new("wl-copy"));
+    }
+    let mut xclip = Command::new("xclip");
+    xclip.args(["-selection", "clipboard"]);
+    tools.push(xclip);
+    let mut xsel = Command::new("xsel");
+    xsel.arg("-ib");
+    tools.push(xsel);
+    let mut last = std::io::Error::other("no clipboard tool (wl-copy, xclip or xsel)");
+    for tool in tools {
+        match super::feed_text(tool, text) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}

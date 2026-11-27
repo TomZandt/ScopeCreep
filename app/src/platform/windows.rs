@@ -253,3 +253,36 @@ mod tests {
         );
     }
 }
+
+/// The operating system's family, as the Report's OS row says it.
+pub const OS_NAME: &str = "Windows";
+
+/// The Windows version, from the `ver` command, or "unknown".
+pub fn os_version() -> String {
+    Command::new("cmd")
+        .args(["/C", "ver"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// The processor's name, from the environment Windows sets, or "unknown".
+pub fn cpu_name() -> String {
+    std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// Put `text` on the clipboard with PowerShell's `Set-Clipboard`, reading it as UTF-8.
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    let mut command = Command::new("powershell");
+    command
+        .args([
+            "-NoProfile",
+            "-Command",
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; [Console]::In.ReadToEnd() | Set-Clipboard",
+        ])
+        .creation_flags(CREATE_NO_WINDOW);
+    super::feed_text(command, text)
+}

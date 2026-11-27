@@ -56,3 +56,32 @@ mod tests {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("the app has no platform module for this OS yet (app/src/platform)");
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+/// The folder the app's log is kept in, inside the settings folder (#275). None where there is no settings folder.
+pub fn log_folder() -> Option<PathBuf> {
+    settings_folder().map(|folder| folder.join("logs"))
+}
+
+/// Run `command` with `text` on its standard input, and wait for it. How each platform's clipboard tool is fed.
+fn feed_text(mut command: Command, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes())?;
+    }
+    let status = child.wait()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "the clipboard tool said {status}"
+        )))
+    }
+}

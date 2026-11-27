@@ -29,6 +29,8 @@ pub struct Texts {
     pub has_picture: bool,
     /// The Feed frame's size (width, height), for Auto resize; none with no frame.
     pub frame: Option<[u32; 2]>,
+    /// What the Sender is doing, in words, for the Report a problem Diagnostics (#275).
+    pub sender: String,
 }
 
 /// What one step changed. Nothing set means nothing to redraw.
@@ -62,6 +64,7 @@ pub struct FeedLoop {
     /// What the Feed's status said when last looked at, and the texts made from it.
     seen: Option<Status>,
     status_text: Vec<String>,
+    sender: String,
     status_hover: String,
     top_bar: String,
     notice: Option<String>,
@@ -96,6 +99,7 @@ impl FeedLoop {
             settings,
             seen: None,
             status_text: Vec::new(),
+            sender: String::new(),
             status_hover: String::new(),
             top_bar: String::new(),
             notice: None,
@@ -148,6 +152,7 @@ impl FeedLoop {
             self.seen = Some(status.clone());
             labels_stale = true;
             let connected = status.feed == FeedState::Connected;
+            self.sender = crate::machine::sender_state(&status.feed);
             self.status_text = if connected {
                 status.status_candidates()
             } else {
@@ -222,6 +227,7 @@ impl FeedLoop {
                 notice: self.memory_notice.clone().or_else(|| self.notice.clone()),
                 has_picture: self.has_picture,
                 frame: self.frame,
+                sender: self.sender.clone(),
             };
             if now != self.last {
                 *self.texts.lock().unwrap() = now.clone();
