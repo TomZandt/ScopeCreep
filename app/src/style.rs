@@ -143,6 +143,9 @@ pub const SPACE_ABOUT_BEFORE_LINKS: f32 = 18.0;
 pub const SPACE_UPDATE_WIDTH: f32 = 400.0;
 pub const SPACE_UPDATE_PAD: f32 = 24.0;
 pub const SPACE_UPDATE_GAP: f32 = 12.0;
+/// The quiet strip after a crash (#278).
+pub const SPACE_CRASH_PAD: f32 = 8.0;
+pub const SPACE_CRASH_GAP: f32 = 12.0;
 /// The Report a problem preview (#275): its width, the room round its content, the gap between its parts, how many
 /// lines of the report show at once and how long the user's sentence may be.
 pub const SPACE_REPORT_WIDTH: f32 = 640.0;

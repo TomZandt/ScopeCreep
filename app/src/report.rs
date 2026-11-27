@@ -66,7 +66,16 @@ const PASTE_LINE: &str = "The details were too long for a link and are on your c
 
 /// The report for `input`.
 pub fn report(input: &Input) -> Report {
-    let text = redact(&build_text(input), input.machine);
+    finish(input, build_text(input, None))
+}
+
+/// The report for a crash (#278): the same, with the backtrace as its own section, redacted with the rest.
+pub fn report_with_backtrace(input: &Input, backtrace: &str) -> Report {
+    finish(input, build_text(input, Some(backtrace)))
+}
+
+fn finish(input: &Input, text: String) -> Report {
+    let text = redact(&text, input.machine);
     let title = redact(&title(input), input.machine);
     let url = links::new_issue(&title, &text);
     if url.len() <= MAX_URL_LEN {
@@ -121,7 +130,7 @@ pub fn problems(log: &str) -> Vec<&str> {
         .collect()
 }
 
-fn build_text(input: &Input) -> String {
+fn build_text(input: &Input, backtrace: Option<&str>) -> String {
     let m = input.machine;
     let mut out = String::from("## Diagnostics\n\n| Item | Value |\n|---|---|\n");
     let mut row =
@@ -156,6 +165,11 @@ fn build_text(input: &Input) -> String {
             out.push('\n');
         }
         out.push_str("```\n");
+    }
+    if let Some(trace) = backtrace {
+        out.push_str("\n## Backtrace\n\n```\n");
+        out.push_str(trace.trim_end());
+        out.push_str("\n```\n");
     }
     out
 }

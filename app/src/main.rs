@@ -32,6 +32,7 @@ use scopecreep::commands::{Command, Hotkey, Hotkeys, Key};
 use scopecreep::components::{
     self, AboutHit, AboutPopover, Align, MenuBar, Prim, State, Tooltip, UpdateDialog, UpdateHit,
 };
+use scopecreep::crash::{CrashStrip, StripHit};
 use scopecreep::display::{DisplaySet, Pointer};
 use scopecreep::dock::{self, Zone};
 use scopecreep::feed_loop::{FeedLoop, Texts};
@@ -176,6 +177,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The log (#275): always on, local, about 3 MB in the platform's data folder. The app runs without it.
     if let Some(dir) = scopecreep::platform::log_folder() {
         scopecreep::log::init(&dir);
+        // A panic also leaves a Crash report, for the strip at the next launch (#278).
+        if let Some(root) = scopecreep::platform::settings_folder() {
+            scopecreep::crash::install_hook(root, dir);
+        }
     }
     tracing::info!("{} starting", Build::current().line());
     let event_loop = EventLoop::<Wake>::with_user_event().build()?;
@@ -320,6 +325,8 @@ struct AppWindow {
     report: Option<ReportPreview>,
     /// Save a frame was clicked: the next draw leaves the preview out and writes the Window as a still (#279).
     still_pending: bool,
+    /// The quiet strip after a crash (#278): offered once, never modal.
+    crash_strip: Option<CrashStrip>,
     /// The GPU wgpu chose, for the report's Diagnostics.
     gpu: wgpu::AdapterInfo,
     /// The Hotkeys panel, while it shows in place of the Settings menu (#148).
@@ -639,6 +646,8 @@ impl AppWindow {
                 // `monitor` is dropped here: the app detaches from the Feed and the Sender stops copying.
             })?
         };
+        // A panic from here on writes its Crash report with the whole Diagnostics table.
+        scopecreep::crash::set_machine(scopecreep::machine::describe(&info, "unknown"));
         Ok(AppWindow {
             device,
             queue,
@@ -657,6 +666,9 @@ impl AppWindow {
             update_dialog: None,
             report: None,
             still_pending: false,
+            crash_strip: scopecreep::platform::settings_folder()
+                .and_then(|root| scopecreep::crash::take_unseen(&root))
+                .map(CrashStrip::new),
             gpu: info,
             hotkeys_panel: None,
             appearance_panel: None,
@@ -1568,6 +1580,54 @@ impl AppWindow {
     /// Help > Report a problem…: open the preview, built from this machine and the log so far. Nothing live stays
     /// behind it, as with the Update dialog.
     fn open_report(&mut self, command: Command) {
+        let (machine, log) = self.report_inputs();
+        self.report = report_preview::open_for(command, Build::current(), machine, log);
+        self.bar.open = None;
+        self.menu = None;
+        self.hover = None;
+        self.finish_rename(false);
+        self.reset_bar_menus();
+        self.window.request_redraw();
+    }
+
+    /// A click on the crash strip: Report opens the preview with the backtrace, Dismiss closes the strip. Returns
+    /// whether the click was the strip's (off it, the Window behind takes it).
+    fn crash_strip_click(&mut self) -> bool {
+        let Some(strip) = self.crash_strip.as_ref() else {
+            return false;
+        };
+        let scale = self.window.scale_factor() as f32;
+        let size = self.window.inner_size();
+        let window = [size.width as f32, size.height as f32];
+        let Some(hit) = strip.hit(window, self.cursor, scale) else {
+            return false;
+        };
+        match hit {
+            StripHit::Report => {
+                let crash = strip.crash.clone();
+                self.crash_strip = None;
+                let (machine, log) = self.report_inputs();
+                self.report = Some(ReportPreview::for_crash(
+                    Build::current(),
+                    machine,
+                    log,
+                    &crash,
+                ));
+                self.bar.open = None;
+                self.menu = None;
+                self.hover = None;
+                self.finish_rename(false);
+                self.reset_bar_menus();
+            }
+            StripHit::Dismiss => self.crash_strip = None,
+            StripHit::Inside => {}
+        }
+        self.window.request_redraw();
+        true
+    }
+
+    /// The machine and the log so far, for a report.
+    fn report_inputs(&self) -> (scopecreep::report::Machine, String) {
         let sender = self.texts.lock().unwrap().sender.clone();
         let machine = scopecreep::machine::describe(
             &self.gpu,
@@ -1587,13 +1647,7 @@ impl AppWindow {
         let log = scopecreep::platform::log_folder()
             .map(|dir| scopecreep::log::read(&dir))
             .unwrap_or_default();
-        self.report = report_preview::open_for(command, Build::current(), machine, log);
-        self.bar.open = None;
-        self.menu = None;
-        self.hover = None;
-        self.finish_rename(false);
-        self.reset_bar_menus();
-        self.window.request_redraw();
+        (machine, log)
     }
 
     /// A click with the Report a problem preview open: Open on GitHub opens the filled-in issue (the whole text
@@ -2262,6 +2316,10 @@ impl AppWindow {
         // The About popover takes every click while it is open.
         if self.about.is_some() {
             self.about_click();
+            return;
+        }
+        // The quiet strip after a crash takes only the clicks that land on it.
+        if self.crash_strip.is_some() && self.crash_strip_click() {
             return;
         }
         // The menu bar: with one of its menus open, the click is the menu's; on a title, it opens that menu (and
@@ -3096,6 +3154,9 @@ impl AppWindow {
         }
         if let Some((dialog, _)) = &self.update_dialog {
             over.extend(dialog.draw([width, height], self.cursor, scale));
+        }
+        if let Some(strip) = self.crash_strip.as_ref().filter(|_| !self.still_pending) {
+            over.extend(strip.draw([width, height], self.cursor, scale));
         }
         if let Some(report) = self.report.as_ref().filter(|_| !self.still_pending) {
             over.extend(report.draw([width, height], self.cursor, scale));

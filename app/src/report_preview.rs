@@ -76,6 +76,8 @@ pub struct ReportPreview {
     machine: Machine,
     log: String,
     sentence: String,
+    /// A crash's backtrace, when the preview was opened from the strip after a crash (#278).
+    backtrace: Option<String>,
     /// The first report line shown.
     scroll: usize,
     /// What the last action did ("Copied to the clipboard."), until the next edit.
@@ -89,19 +91,36 @@ impl ReportPreview {
             machine,
             log,
             sentence: String::new(),
+            backtrace: None,
             scroll: 0,
             notice: None,
         }
     }
 
+    /// The preview for the strip after a crash: the same preview, with the crash's backtrace filled in (#278).
+    pub fn for_crash(
+        build: Build,
+        machine: Machine,
+        log: String,
+        crash: &crate::crash::Crash,
+    ) -> ReportPreview {
+        let mut preview = ReportPreview::new(build, machine, log);
+        preview.backtrace = Some(crash.backtrace.clone());
+        preview
+    }
+
     /// The report as it stands, with what has been typed.
     pub fn report(&self) -> Report {
-        report::report(&Input {
+        let input = Input {
             build: &self.build,
             machine: &self.machine,
             log: &self.log,
             sentence: &self.sentence,
-        })
+        };
+        match &self.backtrace {
+            Some(trace) => report::report_with_backtrace(&input, trace),
+            None => report::report(&input),
+        }
     }
 
     pub fn sentence(&self) -> &str {
