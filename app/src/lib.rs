@@ -12,6 +12,7 @@ pub mod cie;
 pub mod colour_setup;
 pub mod commands;
 pub mod components;
+pub mod diagnostics;
 pub mod display;
 pub mod dock;
 pub mod feed_loop;

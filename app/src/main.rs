@@ -124,7 +124,7 @@ fn write_pages(pages: &Pages, keys: &[String]) {
     if let Some(path) = pages_file()
         && let Err(e) = scopecreep::settings::save(&path, &pages.to_text(&as_strs(keys)))
     {
-        eprintln!("ScopeCreep: cannot remember the pages: {e}");
+        tracing::warn!("cannot remember the pages: {e}");
     }
 }
 
@@ -376,6 +376,8 @@ struct AppWindow {
     grid_gap: f32,
     scale: f32,
     texts: Arc<Mutex<Texts>>,
+    /// The rows Report a problem adds to its Diagnostics, kept by the Feed loop.
+    diagnostics: Arc<Mutex<Vec<(String, String)>>>,
     font_system: FontSystem,
     swash_cache: SwashCache,
     viewport: Viewport,
@@ -459,7 +461,7 @@ impl AppWindow {
                 info.name, info.backend
             )
         })?;
-        device.on_uncaptured_error(Arc::new(|e| tracing::error!("graphics error: {e}")));
+        scopecreep::log::watch_device(&device);
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         // Not an sRGB surface: the Feed's values are shown as they are, with no extra encoding.
@@ -567,6 +569,7 @@ impl AppWindow {
             OutputConversion::new(&device, &queue),
         );
         let texts = feed_loop.texts();
+        let diagnostics = feed_loop.diagnostics();
         // The one start-up check, on its own thread (unless the setting is off); the Window is woken to take it in.
         let mut updates = Updates::new(
             updates_file().map_or_else(UpdatePrefs::default, |p| UpdatePrefs::load(&p)),
@@ -597,7 +600,7 @@ impl AppWindow {
                 if let Some(path) = std::env::var_os("SCOPECREEP_FRAME_LOG").filter(|p| !p.is_empty()) {
                     match std::fs::File::create(&path) {
                         Ok(f) => monitor.set_trace(Box::new(std::io::LineWriter::new(f))),
-                        Err(e) => eprintln!("ScopeCreep: cannot write the frame log: {e}"),
+                        Err(e) => tracing::warn!("cannot write the frame log: {e}"),
                     }
                 }
                 // SCOPECREEP_STATUS_LOG=1: one line a second on stderr with what the app made of the Feed (diagnostics).
@@ -608,7 +611,7 @@ impl AppWindow {
                         next_log += 1_000_000_000;
                         let s = monitor.status();
                         let fed = s.feed_stats.map_or(0, |f| f.frames_published);
-                        eprintln!(
+                        tracing::info!(
                             "status feed={:?} fed={} viewer_frames={} scope_frames={} repeats={} cache_ignored={} dropped={} frame={:?} project={:?} timeline={:?} colour={:?} project_state={:?} reads={} rate={} line={:?} notice={:?}",
                             s.feed,
                             fed,
@@ -692,6 +695,7 @@ impl AppWindow {
             grid_gap: 0.0,
             scale: 1.0,
             texts,
+            diagnostics,
             font_system,
             swash_cache: SwashCache::new(),
             viewport,
@@ -1094,7 +1098,7 @@ impl AppWindow {
         if let Some(path) = accent_file()
             && let Err(e) = accent::save(&path, self.accent)
         {
-            eprintln!("ScopeCreep: cannot remember the accent colour: {e}");
+            tracing::warn!("cannot remember the accent colour: {e}");
         }
     }
 
@@ -1103,7 +1107,7 @@ impl AppWindow {
         if let Some(path) = hotkeys_file()
             && let Err(e) = scopecreep::settings::save(&path, &self.hotkeys.to_text())
         {
-            eprintln!("ScopeCreep: cannot remember the hotkeys: {e}");
+            tracing::warn!("cannot remember the hotkeys: {e}");
         }
     }
 
@@ -1160,7 +1164,7 @@ impl AppWindow {
                 if let Some(path) = updates_file()
                     && let Err(e) = self.updates.prefs().save(&path)
                 {
-                    eprintln!("ScopeCreep: cannot remember the update setting: {e}");
+                    tracing::warn!("cannot remember the update setting: {e}");
                 }
                 self.close_bar();
             }
@@ -1573,6 +1577,13 @@ impl AppWindow {
                 &sender
             },
         );
+        let mut machine = machine;
+        machine
+            .extra
+            .extend(self.diagnostics.lock().unwrap().iter().cloned());
+        machine
+            .extra
+            .push(("Update check".to_string(), self.updates.status()));
         let log = scopecreep::platform::log_folder()
             .map(|dir| scopecreep::log::read(&dir))
             .unwrap_or_default();
@@ -1685,7 +1696,7 @@ impl AppWindow {
                 if let Some(path) = updates_file()
                     && let Err(e) = self.updates.prefs().save(&path)
                 {
-                    eprintln!("ScopeCreep: cannot remember the skipped version: {e}");
+                    tracing::warn!("cannot remember the skipped version: {e}");
                 }
                 self.update_dialog = None;
             }
@@ -2089,7 +2100,7 @@ impl AppWindow {
         let Some(path) = settings_file() else { return };
         let text = self.settings.lock().unwrap().to_text();
         if let Err(e) = scopecreep::settings::save(&path, &text) {
-            eprintln!("ScopeCreep: cannot remember the Panel settings: {e}");
+            tracing::warn!("cannot remember the Panel settings: {e}");
         }
     }
 
@@ -2836,7 +2847,7 @@ impl AppWindow {
             &mut self.swash_cache,
         );
         if let Err(e) = prepared {
-            eprintln!("ScopeCreep: text could not be prepared: {e}");
+            scopecreep::log::warn_once(format!("text could not be prepared: {e}"));
         }
 
         // The right-click menu, drawn as the popover component, over everything: its rectangles, then its own text
@@ -3154,7 +3165,7 @@ impl AppWindow {
             menu_text_areas,
             &mut self.swash_cache,
         ) {
-            eprintln!("ScopeCreep: menu text could not be prepared: {e}");
+            scopecreep::log::warn_once(format!("menu text could not be prepared: {e}"));
         }
 
         let frame = match self.surface.get_current_texture() {
@@ -3198,14 +3209,14 @@ impl AppWindow {
                 .text_renderer
                 .render(&self.atlas, &self.viewport, &mut pass)
             {
-                eprintln!("ScopeCreep: text could not be drawn: {e}");
+                scopecreep::log::warn_once(format!("text could not be drawn: {e}"));
             }
             self.flat.draw(&mut pass);
             if let Err(e) = self
                 .menu_renderer
                 .render(&self.atlas, &self.viewport, &mut pass)
             {
-                eprintln!("ScopeCreep: menu text could not be drawn: {e}");
+                scopecreep::log::warn_once(format!("menu text could not be drawn: {e}"));
             }
         }
         let still = self

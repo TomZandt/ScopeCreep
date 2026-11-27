@@ -97,6 +97,29 @@ pub fn subscriber(file: CappedFile, to_stderr: bool) -> impl Subscriber + Send +
     tracing_subscriber::registry().with(to_file).with(to_stderr)
 }
 
+/// A warning said once per distinct message: for a fault that repeats every frame, which would otherwise push
+/// everything else out of the log.
+pub fn warn_once(message: String) {
+    static SAID: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+    let first = SAID
+        .lock()
+        .map(|mut said| {
+            said.get_or_insert_with(Default::default)
+                .insert(message.clone())
+        })
+        .unwrap_or(true);
+    if first {
+        tracing::warn!("{message}");
+    }
+}
+
+/// Send the graphics device's uncaptured errors (validation, out of memory, device lost) to the log as errors.
+pub fn watch_device(device: &wgpu::Device) {
+    device.on_uncaptured_error(std::sync::Arc::new(|e| {
+        tracing::error!("graphics error: {e}")
+    }));
+}
+
 /// Turn the log on for this process: into `dir`, with warnings and errors on stderr too, and panics logged.
 /// Returns whether the file could be opened; the app runs without a log if not.
 pub fn init(dir: &Path) -> bool {
