@@ -7,7 +7,7 @@ use scopecreep::components::*;
 use scopecreep::menu_bar::{self, MenuAction, help_menu};
 use scopecreep::report::Machine;
 use scopecreep::report_preview::{
-    self, ATTACHMENT_LINE, PLAIN_LINE, ReportHit, ReportPreview, TOO_LONG_LINE,
+    ATTACHMENT_LINE, PLAIN_LINE, ReportHit, ReportPreview, TOO_LONG_LINE,
 };
 
 const SCALES: [f32; 2] = [1.0, 2.0];
@@ -60,25 +60,9 @@ fn help_report_a_problem_opens_the_preview() {
         panic!("the entry runs a Command");
     };
     assert_eq!(command, Command::ReportProblem);
-    let opened = report_preview::open_for(
-        command,
-        Build::new("1.2.3", "1.2"),
-        machine(),
-        String::new(),
-    );
-    let preview = opened.expect("it opens the preview");
+    let preview = ReportPreview::new(Build::new("1.2.3", "1.2"), machine(), String::new());
     let said = texts(&preview.draw(LEAST, [0.0, 0.0], 1.0));
     assert!(said.iter().any(|t| t == "Report a problem"));
-    assert!(
-        report_preview::open_for(
-            Command::About,
-            Build::new("1", "1"),
-            machine(),
-            String::new()
-        )
-        .is_none(),
-        "no other Command opens it"
-    );
     let _ = menu_bar::bar();
 }
 
@@ -89,7 +73,7 @@ fn it_shows_the_diagnostics_and_the_plain_line_about_what_they_are_for() {
     assert!(said.contains("Diagnostics"));
     assert!(said.contains("| OS | Linux |"));
     let mut scrolled = p.clone();
-    scrolled.scroll_by(100, LEAST, 1.0);
+    scrolled.scroll_by(100, 1.0);
     let end = texts(&scrolled.draw(LEAST, [0.0, 0.0], 1.0)).join("\n");
     assert!(
         end.contains("device lost"),
@@ -127,13 +111,6 @@ fn the_sentence_has_a_limit() {
     let mut p = preview("");
     p.type_text(&"a".repeat(5_000));
     assert_eq!(p.sentence().chars().count(), 280);
-}
-
-#[test]
-fn escape_closes_it_and_other_keys_do_not() {
-    let p = preview("");
-    assert!(p.key(true));
-    assert!(!p.key(false));
 }
 
 #[test]
@@ -189,11 +166,11 @@ fn a_long_report_scrolls_within_what_there_is() {
     let mut p = preview(&long);
     let window = LEAST;
     let first = p.layout(window, 1.0).lines[0].0.clone();
-    p.scroll_by(5, window, 1.0);
+    p.scroll_by(5, 1.0);
     assert_ne!(p.layout(window, 1.0).lines[0].0, first);
-    p.scroll_by(-1000, window, 1.0);
+    p.scroll_by(-1000, 1.0);
     assert_eq!(p.layout(window, 1.0).lines[0].0, first, "not above the top");
-    p.scroll_by(100_000, window, 1.0);
+    p.scroll_by(100_000, 1.0);
     let last_shown = p.layout(window, 1.0).lines.last().unwrap().0.clone();
     assert!(
         last_shown.is_empty()

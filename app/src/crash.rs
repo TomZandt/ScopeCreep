@@ -16,7 +16,6 @@ use std::sync::Mutex;
 pub const KEEP: usize = 5;
 const FOLDER: &str = "crashes";
 const SHOWN: &str = "shown";
-const HEADING: &str = "## Backtrace\n\n```\n";
 
 /// A Crash report that has not been offered before: what Report fills the preview with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,8 +89,11 @@ pub fn take_unseen(dir: &Path) -> Option<Crash> {
     let text = std::fs::read_to_string(&newest).ok()?;
     std::fs::write(marker(&newest), "").ok()?;
     let backtrace = text
-        .split_once(HEADING)?
+        .split_once(report::BACKTRACE_HEADING)?
         .1
+        .trim_start()
+        .strip_prefix("```")?
+        .trim_start()
         .trim_end()
         .trim_end_matches("```")
         .trim_end()
@@ -108,15 +110,9 @@ pub fn set_machine(machine: Machine) {
     }
 }
 
-fn env(names: &[&str]) -> String {
-    names
-        .iter()
-        .find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default()
-}
-
 /// What is known of the machine before the GPU is (a panic can come first).
 fn early_machine() -> Machine {
+    let (home, user) = crate::machine::owner();
     Machine {
         os: crate::platform::OS_NAME.to_string(),
         os_version: crate::platform::os_version(),
@@ -126,8 +122,8 @@ fn early_machine() -> Machine {
         backend: "unknown".to_string(),
         sender: "unknown".to_string(),
         extra: Vec::new(),
-        home: env(&["HOME", "USERPROFILE"]),
-        user: env(&["USER", "USERNAME", "LOGNAME"]),
+        home,
+        user,
     }
 }
 

@@ -268,3 +268,53 @@ fn a_user_name_in_the_sentence_never_reaches_the_title() {
     assert!(!r.title.to_lowercase().contains("jane"), "{}", r.title);
     assert!(!r.title.contains("/home"), "{}", r.title);
 }
+
+#[test]
+fn a_relative_path_with_no_extension_or_root_is_dropped() {
+    let r = run(
+        "2026-11-27T10:00:00.000000Z ERROR scopecreep: cannot open Projects/ClientX/grade now\n",
+        "",
+    );
+    assert!(!r.text.contains("ClientX"), "leaked:\n{}", r.text);
+    assert!(r.text.contains("cannot open <path> now"), "{}", r.text);
+}
+
+#[test]
+fn short_ratios_and_plain_numbers_are_not_taken_for_paths() {
+    let r = run(
+        "2026-11-27T10:00:00.000000Z  WARN scopecreep: rate 24/1 gamma N/A\n",
+        "",
+    );
+    assert!(r.text.contains("rate 24/1 gamma N/A"), "{}", r.text);
+}
+
+#[test]
+fn a_path_with_spaces_and_no_end_does_not_swallow_the_line() {
+    let r = run(
+        "2026-11-27T10:00:00.000000Z ERROR scopecreep: cannot open /home/jane/Grades/Secret Film Final and then the device was lost badly\n",
+        "",
+    );
+    let t = &r.text;
+    for secret in ["Grades", "Secret", "Film"] {
+        assert!(!t.contains(secret), "{secret:?} leaked:\n{t}");
+    }
+    assert!(
+        t.contains("the device was lost badly"),
+        "over-redacted:\n{t}"
+    );
+}
+
+#[test]
+fn a_one_or_two_letter_user_name_does_not_mangle_ordinary_words() {
+    let mut m = machine();
+    m.user = "al".into();
+    m.home = "/home/al".into();
+    let r = report::report(&Input {
+        build: &Build::new("1.2.3", "1.2"),
+        machine: &m,
+        log: "2026-11-27T10:00:00.000000Z ERROR scopecreep: al is a name, all is well, cannot read /home/al/x\n",
+        sentence: "",
+    });
+    assert!(r.text.contains("all is well"), "{}", r.text);
+    assert!(!r.text.contains("/home/al"), "{}", r.text);
+}

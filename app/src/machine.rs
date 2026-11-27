@@ -22,14 +22,23 @@ pub fn sender_state(state: &FeedState) -> String {
     }
 }
 
-/// The machine described, with the GPU wgpu chose and the Sender's state as the Feed loop last saw it.
-pub fn describe(gpu: &wgpu::AdapterInfo, sender: &str) -> Machine {
+/// The user's home folder and name, as the environment gives them: what a report leaves out.
+pub fn owner() -> (String, String) {
     let env = |names: &[&str]| {
         names
             .iter()
             .find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()))
             .unwrap_or_default()
     };
+    (
+        env(&["HOME", "USERPROFILE"]),
+        env(&["USER", "USERNAME", "LOGNAME"]),
+    )
+}
+
+/// The machine described, with the GPU wgpu chose and the Sender's state as the Feed loop last saw it.
+pub fn describe(gpu: &wgpu::AdapterInfo, sender: &str) -> Machine {
+    let (home, user) = owner();
     let driver = [gpu.driver.as_str(), gpu.driver_info.as_str()]
         .iter()
         .filter(|s| !s.is_empty())
@@ -49,7 +58,7 @@ pub fn describe(gpu: &wgpu::AdapterInfo, sender: &str) -> Machine {
         backend: format!("{:?}", gpu.backend),
         sender: sender.to_string(),
         extra: Vec::new(),
-        home: env(&["HOME", "USERPROFILE"]),
-        user: env(&["USER", "USERNAME", "LOGNAME"]),
+        home,
+        user,
     }
 }

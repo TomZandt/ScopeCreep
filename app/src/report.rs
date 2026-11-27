@@ -6,9 +6,8 @@
 //! Redaction happens once, here, over the finished report: whatever a later ticket adds to the table or the log,
 //! a home folder, a user name or a path cannot get out (colourists work under NDA and the issue is public).
 //!
-//! Later tickets extend it without reworking it: a row is one more entry in [`Machine::extra`] (the Panels, the
-//! Feed's state, the Resolve version, the Sender log's last lines), and a new section is one more call in
-//! [`report`]. The OS row is named `OS` and sits in a two-column table so a workflow can read it.
+//! A row is one more entry in [`Machine::extra`], and a section is one more call in `build_text`. The OS row is
+//! named `OS` and sits in a two-column table so a workflow can read it.
 use crate::build_info::Build;
 use crate::links;
 use crate::sender_log;
@@ -64,6 +63,9 @@ pub struct Report {
     pub clipboard: Option<String>,
     pub too_long: bool,
 }
+
+/// The heading of the backtrace section; the Crash report's reader finds the backtrace by it.
+pub const BACKTRACE_HEADING: &str = "## Backtrace";
 
 /// The line the link carries when the text did not fit in it.
 const PASTE_LINE: &str = "The details were too long for a link and are on your clipboard: paste them here (Ctrl+V, or Cmd+V on a Mac).";
@@ -149,7 +151,7 @@ fn build_text(input: &Input, backtrace: Option<&str>) -> String {
     row("Graphics backend", &m.backend);
     row("Sender", &m.sender);
     for (item, value) in &m.extra {
-        row(&cell(item), value);
+        row(item, value);
     }
     out.push_str("\n## What happened\n\n");
     let said = input.sentence.trim();
@@ -171,7 +173,7 @@ fn build_text(input: &Input, backtrace: Option<&str>) -> String {
         out.push_str("```\n");
     }
     if let Some(trace) = backtrace {
-        out.push_str("\n## Backtrace\n\n```\n");
+        out.push_str(&format!("\n{BACKTRACE_HEADING}\n\n```\n"));
         out.push_str(trace.trim_end());
         out.push_str("\n```\n");
     }
@@ -203,6 +205,9 @@ fn cell(value: &str) -> String {
         .replace('|', "\\|")
 }
 
+/// The shortest user name replaced as a word.
+const MIN_USER_NAME: usize = 3;
+
 /// `text` with the home folder, the user name and every path taken out.
 fn redact(text: &str, machine: &Machine) -> String {
     let mut text = text.to_string();
@@ -216,7 +221,10 @@ fn redact(text: &str, machine: &Machine) -> String {
             text = text.replace(&form, "~");
         }
     }
-    text = replace_word(&text, &machine.user, "<user>");
+    // A name of one or two letters would mangle ordinary words; the home folder and the paths cover it.
+    if machine.user.trim().chars().count() >= MIN_USER_NAME {
+        text = replace_word(&text, &machine.user, "<user>");
+    }
     text.split_inclusive('\n').map(drop_paths).collect()
 }
 
@@ -250,11 +258,18 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
     out
 }
 
-/// One line with each path replaced by `<path>`. A path may hold spaces (a project's folder), so once one starts
-/// it runs to the word that ends it: one ending in a file extension, or in a colon (the "path: message" form).
+/// How many more words a rooted path with no clear end (no extension, no colon) takes after its first word.
+const UNENDED_PATH_WORDS: usize = 2;
+/// How far ahead (in words) a rooted path looks for its end across spaces.
+const PATH_LOOKAHEAD: usize = 8;
+
+/// One line with each path replaced by `<path>`. A rooted path (`/home/..`, `~/..`, `C:\..`) may hold spaces (a
+/// project's folder), so it runs to the word that ends it: one ending in a file extension, or in a colon (the
+/// "path: message" form), if that comes within [`PATH_LOOKAHEAD`] words. With no such end it takes only
+/// [`UNENDED_PATH_WORDS`] more words (and stops at a word ending a clause), so it cannot swallow the rest of the
+/// line. A relative word with a separator (`Projects/ClientX/grade`) is one path on its own.
 fn drop_paths(line: &str) -> String {
-    let mut out = String::new();
-    let mut in_path = false;
+    let mut pieces: Vec<&str> = Vec::new();
     let mut rest = line;
     while !rest.is_empty() {
         let blank = rest.starts_with(char::is_whitespace);
@@ -262,39 +277,64 @@ fn drop_paths(line: &str) -> String {
             .find(|c: char| c.is_whitespace() != blank)
             .unwrap_or(rest.len());
         let (piece, tail) = rest.split_at(len);
+        pieces.push(piece);
         rest = tail;
-        if blank {
-            // Spaces inside a path go with it; a line's end never does.
-            if !in_path || piece.contains('\n') {
-                out.push_str(piece);
-            }
-            continue;
-        }
-        if piece == "|" {
-            // A table's edge ends a path.
-            in_path = false;
+    }
+    let mut out = String::new();
+    let mut i = 0;
+    while i < pieces.len() {
+        let piece = pieces[i];
+        let blank = piece.starts_with(char::is_whitespace);
+        if blank || piece == "|" || !(starts_path(piece) || is_relative_path(piece)) {
             out.push_str(piece);
+            i += 1;
             continue;
         }
-        if in_path || starts_path(piece) {
-            if !in_path {
-                out.push_str("<path>");
-            }
-            in_path = !ends_path(piece);
-            if !in_path {
-                // What follows the path in the same word (a colon, a comma, a bracket) stays.
-                out.push_str(path_tail(piece));
-            }
-            continue;
+        let mut last = i;
+        if starts_path(piece) && !ends_path(piece) {
+            last = path_end(&pieces, i);
         }
-        if looks_like_file(piece) {
-            out.push_str("<path>");
-            out.push_str(path_tail(piece));
-            continue;
-        }
-        out.push_str(piece);
+        out.push_str("<path>");
+        out.push_str(path_tail(pieces[last]));
+        i = last + 1;
     }
     out
+}
+
+/// The index of the last word of the rooted path that starts at `pieces[start]` (words are the even indexes,
+/// the gaps between them the odd ones).
+fn path_end(pieces: &[&str], start: usize) -> usize {
+    let continues =
+        |j: usize| j < pieces.len() && !pieces[j - 1].contains('\n') && pieces[j] != "|";
+    let mut j = start + 2;
+    while continues(j) && (j - start) / 2 <= PATH_LOOKAHEAD {
+        if ends_path(pieces[j]) {
+            return j;
+        }
+        j += 2;
+    }
+    // No end found: a few more words at most, not past a word that closes a clause.
+    let closes = |w: &str| w.ends_with([',', ';', '.', ')', ']']);
+    let mut last = start;
+    let mut j = start + 2;
+    while continues(j) && (last - start) / 2 < UNENDED_PATH_WORDS && !closes(pieces[last]) {
+        last = j;
+        j += 2;
+    }
+    last
+}
+
+/// A word with a folder separator but no root, like `Projects/ClientX/grade` or `src/main.rs:12:5`. Short words
+/// and plain numbers (`N/A`, `24/1`) are not paths.
+fn is_relative_path(word: &str) -> bool {
+    let w = word.trim_matches(|c: char| "\"'()[]<>,;:".contains(c));
+    if !(w.contains('/') || w.contains('\\')) || w.starts_with(['/', '\\']) {
+        return false;
+    }
+    if w.chars().all(|c| c.is_ascii_digit() || "/\\.".contains(c)) {
+        return false;
+    }
+    w.chars().count() >= 4 || has_extension(w)
 }
 
 /// Whether a word begins an absolute or home path, or a Windows drive or share path.
@@ -313,12 +353,6 @@ fn starts_path(word: &str) -> bool {
         || (first.is_some_and(|c| c.is_ascii_alphabetic())
             && second == Some(':')
             && matches!(third, Some('\\') | Some('/')))
-}
-
-/// A word with a folder separator and a file name with an extension, like `src/main.rs:12:5`.
-fn looks_like_file(word: &str) -> bool {
-    let w = word.trim_matches(|c: char| "\"'()[]<>,;:".contains(c));
-    (w.contains('/') || w.contains('\\')) && has_extension(w)
 }
 
 /// Whether `word` ends with `.ext` (letters and digits), optionally followed by `:line` and `:column`.

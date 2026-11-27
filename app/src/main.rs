@@ -50,7 +50,7 @@ use scopecreep::page_bar::{self, BarPart, PageBar};
 use scopecreep::page_edit::{self, Room};
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
-use scopecreep::report_preview::{self, ReportHit, ReportPreview};
+use scopecreep::report_preview::{ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
 use scopecreep::settings::{Amount, EditKey, Menu, PanelAction, PanelSettings};
 use scopecreep::style;
@@ -1579,9 +1579,14 @@ impl AppWindow {
 
     /// Help > Report a problem…: open the preview, built from this machine and the log so far. Nothing live stays
     /// behind it, as with the Update dialog.
-    fn open_report(&mut self, command: Command) {
+    fn open_report(&mut self) {
         let (machine, log) = self.report_inputs();
-        self.report = report_preview::open_for(command, Build::current(), machine, log);
+        self.show_report(ReportPreview::new(Build::current(), machine, log));
+    }
+
+    /// Open the preview over the Window, with every menu and popover behind it closed.
+    fn show_report(&mut self, preview: ReportPreview) {
+        self.report = Some(preview);
         self.bar.open = None;
         self.menu = None;
         self.hover = None;
@@ -1607,17 +1612,12 @@ impl AppWindow {
                 let crash = strip.crash.clone();
                 self.crash_strip = None;
                 let (machine, log) = self.report_inputs();
-                self.report = Some(ReportPreview::for_crash(
+                self.show_report(ReportPreview::for_crash(
                     Build::current(),
                     machine,
                     log,
                     &crash,
                 ));
-                self.bar.open = None;
-                self.menu = None;
-                self.hover = None;
-                self.finish_rename(false);
-                self.reset_bar_menus();
             }
             StripHit::Dismiss => self.crash_strip = None,
             StripHit::Inside => {}
@@ -1902,7 +1902,7 @@ impl AppWindow {
                 return;
             }
             Command::ReportProblem => {
-                self.open_report(command);
+                self.open_report();
                 return;
             }
             // The links went to the browser above.
@@ -2199,7 +2199,7 @@ impl AppWindow {
             let window = [size.width as f32, size.height as f32];
             let scale = self.window.scale_factor() as f32;
             if report.over_text(window, self.cursor, scale) {
-                report.scroll_by(-(lines * 3.0).round() as isize, window, scale);
+                report.scroll_by(-(lines * 3.0).round() as isize, scale);
                 self.window.request_redraw();
             }
             return;
@@ -3288,13 +3288,13 @@ impl AppWindow {
                 scopecreep::log::warn_once(format!("menu text could not be drawn: {e}"));
             }
         }
-        let still = self
-            .still_pending
-            .then(|| self.read_still(&mut encoder, &frame.texture));
+        let still = self.still_pending.then(|| {
+            scopecreep::still::queue(&self.device, &self.config, &mut encoder, &frame.texture)
+        });
         self.queue.submit([encoder.finish()]);
         if let Some(read) = still {
             self.still_pending = false;
-            let message = self.finish_still(read);
+            let message = scopecreep::still::finish(&self.device, read);
             if let Some(report) = self.report.as_mut() {
                 report.notice = Some(message);
             }
@@ -3302,96 +3302,6 @@ impl AppWindow {
         }
         self.queue.present(frame);
         self.atlas.trim();
-    }
-
-    /// Queue the copy of the drawn Window into a buffer (Save a frame, #279). None where the surface cannot be read.
-    fn read_still(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
-    ) -> Option<(wgpu::Buffer, u32, u32, usize)> {
-        if !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
-            || !matches!(
-                self.config.format,
-                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-            )
-        {
-            return None;
-        }
-        let (width, height) = (self.config.width, self.config.height);
-        let padded =
-            (width as usize * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("still readback"),
-            size: (padded * height as usize) as u64,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded as u32),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        Some((buffer, width, height, padded))
-    }
-
-    /// Write the still queued by `read_still` and reveal it; what to tell the user.
-    fn finish_still(&self, read: Option<(wgpu::Buffer, u32, u32, usize)>) -> String {
-        let Some((buffer, width, height, padded)) = read else {
-            return "A frame cannot be saved on this display. Use your system's screenshot tool."
-                .to_string();
-        };
-        buffer.map_async(wgpu::MapMode::Read, .., |_| {});
-        if self
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .is_err()
-        {
-            return "The frame could not be read from the GPU.".to_string();
-        }
-        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-        {
-            let data = buffer.get_mapped_range(..).expect("mapped");
-            for row in 0..height as usize {
-                pixels.extend_from_slice(&data[row * padded..row * padded + width as usize * 4]);
-            }
-        }
-        if self.config.format == wgpu::TextureFormat::Bgra8Unorm {
-            pixels = scopecreep::still::bgra_to_rgba(&pixels);
-        }
-        let seconds = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let saved = scopecreep::platform::frames_folder()
-            .ok_or_else(|| std::io::Error::other("no settings folder"))
-            .and_then(|dir| scopecreep::still::save(&dir, width, height, &pixels, seconds));
-        match saved {
-            Ok(path) => {
-                scopecreep::platform::reveal(path.parent().unwrap_or(&path));
-                format!("Saved {}: drag it into the issue.", path.display())
-            }
-            Err(e) => {
-                tracing::warn!("cannot save the frame: {e}");
-                "The frame could not be saved.".to_string()
-            }
-        }
     }
 
     fn close(&mut self) {

@@ -58,17 +58,6 @@ pub struct ReportLayout {
     pub close: [f32; 4],
 }
 
-/// What a Command opens: the preview for Report a problem, nothing for any other.
-pub fn open_for(
-    command: crate::commands::Command,
-    build: Build,
-    machine: Machine,
-    log: String,
-) -> Option<ReportPreview> {
-    (command == crate::commands::Command::ReportProblem)
-        .then(|| ReportPreview::new(build, machine, log))
-}
-
 /// The Report a problem preview, open.
 #[derive(Clone, Debug)]
 pub struct ReportPreview {
@@ -147,15 +136,9 @@ impl ReportPreview {
         self.notice = None;
     }
 
-    /// What a key does while the preview is open: it takes every key, so nothing behind it changes, and Escape
-    /// closes it. Returns whether it closes.
-    pub fn key(&self, escape: bool) -> bool {
-        escape
-    }
-
     /// Scroll the report text by `lines` (positive is down), within what there is.
-    pub fn scroll_by(&mut self, lines: isize, window: [f32; 2], scale: f32) {
-        let total = self.wrapped(window, scale).len();
+    pub fn scroll_by(&mut self, lines: isize, scale: f32) {
+        let total = self.wrapped(scale).len();
         let most = total.saturating_sub(style::REPORT_VISIBLE_LINES);
         self.scroll = self.scroll.saturating_add_signed(lines).min(most);
     }
@@ -181,7 +164,7 @@ impl ReportPreview {
     }
 
     /// Every line of the report as it shows, wrapped to the box.
-    fn wrapped(&self, _window: [f32; 2], scale: f32) -> Vec<String> {
+    fn wrapped(&self, scale: f32) -> Vec<String> {
         let fit = Self::fit(scale).saturating_sub(2).max(1);
         self.report()
             .text
@@ -200,7 +183,7 @@ impl ReportPreview {
         let chip_h = style::SPACE_CHIP_HEIGHT * scale;
         let fit = Self::fit(scale);
         let plain = wrap_hard(PLAIN_LINE, fit);
-        let shown = self.wrapped(window, scale);
+        let shown = self.wrapped(scale);
         let visible = style::REPORT_VISIBLE_LINES;
         let box_pad = style::SPACE_CHIP_GAP * 2.0 * scale;
         let box_h = row * visible as f32 + 2.0 * box_pad;

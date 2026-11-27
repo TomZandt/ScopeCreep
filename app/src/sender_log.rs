@@ -24,6 +24,10 @@ pub fn is_sender_line(line: &str) -> bool {
     line.split_whitespace().nth(2) == Some(MODULE)
 }
 
+/// The Resolve row's label. The number comes from the OFX host's version fields (21.2.0.6 in Stage 0) and is not
+/// yet confirmed to equal what Resolve's About box shows (#120's check), so the label says where it is from.
+const RESOLVE_ROW: &str = "Resolve version (from OFX host)";
+
 /// The Diagnostics rows for the Sender's log: the Resolve version and the OFX host version, from the latest
 /// `host` line, each "unknown" when the Sender never recorded one (or the host did not say).
 pub fn rows(text: &str) -> Vec<(String, String)> {
@@ -41,7 +45,7 @@ pub fn rows(text: &str) -> Vec<(String, String)> {
         .map_or_else(|| "unknown".to_string(), |v| v.replace('_', " "))
     };
     vec![
-        ("Resolve version".to_string(), value("resolve")),
+        (RESOLVE_ROW.to_string(), value("resolve")),
         ("OFX host version".to_string(), value("ofx_api")),
     ]
 }

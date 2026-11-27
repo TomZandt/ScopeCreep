@@ -39,7 +39,10 @@ fn run(log: &str, machine: &Machine) -> report::Report {
 #[test]
 fn the_report_shows_the_resolve_and_ofx_host_versions_from_the_sender_log() {
     let r = run(SENDER_LOG, &machine());
-    assert!(r.text.contains("| Resolve version | 21.2.0.6 |\n"));
+    assert!(
+        r.text
+            .contains("| Resolve version (from OFX host) | 21.2.0.6 |\n")
+    );
     assert!(r.text.contains("| OFX host version | 1.4 |\n"));
 }
 
@@ -53,7 +56,10 @@ fn the_versions_say_unknown_when_the_sender_never_logged_them() {
         assert_eq!(
             sender_log::rows(text),
             vec![
-                ("Resolve version".to_string(), "unknown".to_string()),
+                (
+                    "Resolve version (from OFX host)".to_string(),
+                    "unknown".to_string()
+                ),
                 ("OFX host version".to_string(), "unknown".to_string())
             ],
             "for {text:?}"
