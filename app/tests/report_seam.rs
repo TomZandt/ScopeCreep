@@ -217,3 +217,54 @@ fn a_pipe_in_a_value_does_not_break_the_table() {
     });
     assert!(r.text.contains("| GPU | Some \\| GPU second line |\n"));
 }
+
+#[test]
+fn the_title_starts_with_the_report_prefix_and_the_os_and_the_link_carries_it() {
+    let r = run(LOG, "Feed stalled on Resolve 21.1\nsecond line");
+    assert_eq!(r.title, "[Report][Linux] Feed stalled on Resolve 21.1");
+    assert!(
+        r.url
+            .contains("title=%5BReport%5D%5BLinux%5D%20Feed%20stalled")
+    );
+    assert_eq!(run(LOG, "").title, "[Report][Linux] Problem report");
+    let mut m = machine();
+    m.os = "Windows".into();
+    let w = report::report(&Input {
+        build: &Build::new("1.2.3", "1.2"),
+        machine: &m,
+        log: "",
+        sentence: "",
+    });
+    assert!(w.title.starts_with("[Report][Windows] "));
+    let long = run(LOG, &"x".repeat(500));
+    assert!(long.title.chars().count() <= 80, "{}", long.title);
+}
+
+#[test]
+fn the_link_opens_the_issue_template_whose_labels_github_applies() {
+    let r = run(LOG, "");
+    assert!(r.url.contains("?template=problem-report.md&"));
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../.github/ISSUE_TEMPLATE/problem-report.md"
+    );
+    let template = std::fs::read_to_string(path).expect("the issue template exists");
+    assert!(
+        template.contains("labels: user-report, needs-triage"),
+        "{template}"
+    );
+    // A too-long report still opens the template, with the title.
+    let long: String = (0..400)
+        .map(|i| format!("2026-11-27T10:00:00.000000Z ERROR scopecreep: failure number {i}\n"))
+        .collect();
+    let t = run(&long, "");
+    assert!(t.url.contains("template=problem-report.md"));
+    assert!(t.url.contains("title=%5BReport%5D"));
+}
+
+#[test]
+fn a_user_name_in_the_sentence_never_reaches_the_title() {
+    let r = run(LOG, "jane could not open /home/jane/x.mov");
+    assert!(!r.title.to_lowercase().contains("jane"), "{}", r.title);
+    assert!(!r.title.contains("/home"), "{}", r.title);
+}

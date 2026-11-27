@@ -21,9 +21,18 @@ pub fn address(command: Command) -> Option<String> {
     })
 }
 
-/// The link that opens a new GitHub issue with `body` filled in (#275). The Report seam builds the body.
-pub fn new_issue(body: &str) -> String {
-    format!("{REPO}/issues/new?body={}", encode(body))
+/// The issue template Report a problem opens (`.github/ISSUE_TEMPLATE/`). GitHub applies its labels
+/// (`user-report`, `needs-triage`) to anyone, which a `labels=` link parameter would not (#276).
+const REPORT_TEMPLATE: &str = "problem-report.md";
+
+/// The link that opens a new GitHub issue from the report template with `title` and `body` filled in (#275,
+/// #276). The Report seam builds both.
+pub fn new_issue(title: &str, body: &str) -> String {
+    format!(
+        "{REPO}/issues/new?template={REPORT_TEMPLATE}&title={}&body={}",
+        encode(title),
+        encode(body)
+    )
 }
 
 /// The Releases page, which the Help menu's update entry opens when nothing newer is known.

@@ -50,6 +50,8 @@ pub struct Input<'a> {
 /// What Report a problem shows and does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
+    /// The issue title: `[Report][<OS>]` and a short line (#276). Redacted like the text.
+    pub title: String,
     /// The whole report, redacted: what the preview shows.
     pub text: String,
     /// The GitHub link that fills in the issue. Never longer than [`MAX_URL_LEN`].
@@ -65,9 +67,11 @@ const PASTE_LINE: &str = "The details were too long for a link and are on your c
 /// The report for `input`.
 pub fn report(input: &Input) -> Report {
     let text = redact(&build_text(input), input.machine);
-    let url = links::new_issue(&text);
+    let title = redact(&title(input), input.machine);
+    let url = links::new_issue(&title, &text);
     if url.len() <= MAX_URL_LEN {
         return Report {
+            title,
             text,
             url,
             clipboard: None,
@@ -75,11 +79,35 @@ pub fn report(input: &Input) -> Report {
         };
     }
     Report {
-        url: links::new_issue(PASTE_LINE),
+        url: links::new_issue(&title, PASTE_LINE),
+        title,
         clipboard: Some(text.clone()),
         text,
         too_long: true,
     }
+}
+
+/// The longest summary the title carries after the prefix, in characters.
+const TITLE_SUMMARY_MAX: usize = 60;
+
+/// `[Report][<OS>] ` and the first line of what the user said (cut short), or `Problem report`. The OS in the
+/// title keeps an issue identifiable when the OS-label workflow does not run or the table is edited (#276).
+fn title(input: &Input) -> String {
+    let first = input
+        .sentence
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty());
+    let summary: String = first
+        .unwrap_or("Problem report")
+        .chars()
+        .take(TITLE_SUMMARY_MAX)
+        .collect();
+    format!(
+        "[Report][{}] {}",
+        cell(&input.machine.os),
+        summary.trim_end()
+    )
 }
 
 /// The lines of `log` marked as warnings or errors (a panic is logged as an error), oldest first.
