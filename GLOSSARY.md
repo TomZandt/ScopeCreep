@@ -81,7 +81,7 @@ The app's one look, at start-up, for a newer Release that has an Installer for i
 _Avoid_: Auto-update (nothing installs without the user), phone home
 
 **Diagnostics**:
-The facts and recent log lines Report a problem can attach: app version, Feed protocol, operating system, CPU, GPU and driver, whether Resolve and the Sender are connected (and the Sender's version), non-identifying settings and the last lines of the app's log, with the home folder and user name redacted. Never project or clip names, file paths or picture data. It fills in the public GitHub issue, so the user reads all of it before submitting.
+The facts and recent log lines Report a problem can attach: app version, Feed protocol, operating system, CPU, GPU and driver, whether Resolve and the Sender are connected (and the Sender's version), non-identifying settings and the Resolve and OFX host versions the Sender recorded, the last lines of the app's log and of the Sender's own log (a small capped file the Sender writes into the same folder), with the home folder and user name redacted. Never project or clip names, file paths or picture data. It fills in the public GitHub issue, so the user reads all of it before submitting.
 _Avoid_: Telemetry, analytics, phone home
 
 **Crash report**:

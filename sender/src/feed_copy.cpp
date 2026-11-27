@@ -12,6 +12,7 @@
 
 #include "platform.h"
 #include "scopecreep_feed.h"
+#include "sender_log.h"
 
 #include <atomic>
 #include <chrono>
@@ -33,6 +34,29 @@
 
 namespace scopecreep {
 namespace {
+
+using sender_log::Level;
+
+// The log (sender_log.h) is for rare events, so the frequent ones are cut down here. An error is logged when it
+// differs from the last one that is still showing, a drop summary at most every kDropLogNs, and the app
+// connecting or leaving when it changes.
+constexpr uint64_t kDropLogNs = 10ull * 1000000000ull;
+std::atomic<uint64_t> gNextDropLogNs{0};
+std::atomic<bool> gReaderSeen{false};
+std::mutex gErrorLogMu;
+std::string gLastLoggedError;
+
+void logError(const std::string& text)
+{
+    std::unique_lock<std::mutex> lock(gErrorLogMu, std::try_to_lock);
+    if (!lock.owns_lock()) return;  // never wait on the render path; the next call says it again
+    if (text.empty()) {
+        gLastLoggedError.clear();
+    } else if (text != gLastLoggedError) {
+        gLastLoggedError = text;
+        sender_log::write(Level::Error, "%s", text.c_str());
+    }
+}
 
 constexpr uint32_t kSlots = 4;                         // Stage 0: four slots held UHD at 60 fps with no drops
 constexpr uint64_t kRetryNs = 5ull * 1000000000ull;    // after a failed ring build, leave Resolve alone for a while
@@ -93,9 +117,11 @@ bool publishEmptyFeed()
     Ring* r = new Ring();
     if (scfeed_writer_create(&r->w, scfeed_path(), 0, 0, SCOPECREEP_SENDER_VERSION, gHostName.c_str()) != SCFEED_OK) {
         std::fprintf(stderr, "ScopeCreep: cannot create the Feed at %s: %s\n", scfeed_path(), lastOsError().c_str());
+        sender_log::write(Level::Error, "cannot create the Feed at %s: %s", scfeed_path(), lastOsError().c_str());
         delete r;
         return false;
     }
+    sender_log::write(Level::Info, "created the Feed at %s", scfeed_path());
     if (Ring* old = gRing.exchange(r, std::memory_order_acq_rel)) {
         old->retiredNs = scfeed_now_ns();
         gRetired.push_back(old);
@@ -130,6 +156,7 @@ std::string outOfGpuMemory(size_t bytes)
 
 void setError(Ring* r, const std::string& text)
 {
+    logError(text);
     if (!r || !r->w.hdr) return;
     scfeed_set_text(r->w.hdr->sender_error, sizeof r->w.hdr->sender_error, text.c_str());
     gErrorShown.store(!text.empty(), std::memory_order_relaxed);
@@ -271,6 +298,7 @@ void growRing(size_t frameBytes)
         return;
     }
     swapIn(fresh);
+    sender_log::write(Level::Info, "built a ring of %u slots of %zu bytes for frames of %zu bytes", kSlots, (size_t)fresh->w.hdr->slot_capacity, frameBytes);
 }
 
 // A guest's once-a-second look at the Feed: has the owner replaced its Feed file or quit? The scanning and
@@ -328,6 +356,7 @@ void feedOpen(const char* hostName)
         if (scfeed_header* owner = scfeed_live_feed_of_another(scfeed_path(), myPid(), &gGuestHeld)) {
             gGuest.store(owner, std::memory_order_release);
             gNextGuestCheckNs.store(scfeed_now_ns() + kGuestCheckNs, std::memory_order_relaxed);
+            sender_log::write(Level::Info, "another Resolve owns the Feed: this one joins it as a guest");
             return;
         }
         publishEmptyFeed();
@@ -368,9 +397,15 @@ bool feedReaderPresent()
 {
     // A guest reports the owner's app too, so Resolve keeps calling render and the renders can be registered
     // (the app flags them). A guest never copies a frame.
-    if (const scfeed_header* g = gGuest.load(std::memory_order_acquire)) return scfeed_reader_present(g, scfeed_now_ns());
-    const Ring* r = gRing.load(std::memory_order_acquire);
-    return r && scfeed_reader_present(r->w.hdr, scfeed_now_ns());
+    bool present = false;
+    if (const scfeed_header* g = gGuest.load(std::memory_order_acquire)) {
+        present = scfeed_reader_present(g, scfeed_now_ns());
+    } else if (const Ring* r = gRing.load(std::memory_order_acquire)) {
+        present = scfeed_reader_present(r->w.hdr, scfeed_now_ns());
+    }
+    if (gReaderSeen.exchange(present, std::memory_order_relaxed) != present)
+        sender_log::write(Level::Info, present ? "app connected" : "app disconnected");
+    return present;
 }
 
 void feedCount(Render what, uint64_t renderNs, uint64_t callNs)
@@ -400,6 +435,19 @@ bool cudaPassthrough(void* hostStream, void* dst, size_t dstRowBytes, const void
     return cudaMemcpy2DAsync(dst, dstRowBytes, src, srcRowBytes, widthBytes, height, cudaMemcpyDeviceToDevice, (cudaStream_t)hostStream) == cudaSuccess;
 }
 
+namespace {
+// A frame was dropped because the Sender was busy: counted in the Feed, and now and then said in the log.
+void noteBusyDrop(Ring* r)
+{
+    scfeed_add64(&r->w.hdr->drops_busy, 1);
+    const uint64_t now = scfeed_now_ns();
+    uint64_t next = gNextDropLogNs.load(std::memory_order_relaxed);
+    if (now >= next && gNextDropLogNs.compare_exchange_strong(next, now + kDropLogNs, std::memory_order_relaxed))
+        sender_log::write(Level::Info, "dropped frames so far: %llu busy, %llu overwritten", (unsigned long long)scfeed_load64(&r->w.hdr->drops_busy),
+                          (unsigned long long)scfeed_load64(&r->w.hdr->drops_overwritten));
+}
+}  // namespace
+
 bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const FrameInfo& info)
 {
     if (feedIsGuest()) return false;  // a guest sends no frames
@@ -407,7 +455,7 @@ bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const
     if (!r || info.width <= 0 || info.height <= 0) return false;
     std::unique_lock<std::mutex> lock(gMu, std::try_to_lock);
     if (!lock.owns_lock()) {  // another render thread is in here: do not wait for it
-        scfeed_add64(&r->w.hdr->drops_busy, 1);
+        noteBusyDrop(r);
         return false;
     }
     r = gRing.load(std::memory_order_acquire);
@@ -421,7 +469,7 @@ bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const
             while (frameBytes > was && !gWantFrameBytes.compare_exchange_weak(was, frameBytes, std::memory_order_acq_rel)) {}
             wakeWorker();
         }
-        scfeed_add64(&r->w.hdr->drops_busy, 1);
+        noteBusyDrop(r);
         return false;
     }
     if (!r->pinned) return false;  // the error is already in the Feed header
@@ -434,7 +482,7 @@ bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const
     }
     if (stg < 0) {  // every staging buffer still has a copy in flight
         cudaGetLastError();  // cudaEventQuery reports "not ready" as an error; do not leave it for Resolve to find
-        scfeed_add64(&r->w.hdr->drops_busy, 1);
+        noteBusyDrop(r);
         return false;
     }
     cudaGetLastError();

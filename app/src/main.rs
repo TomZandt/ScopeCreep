@@ -1629,7 +1629,7 @@ impl AppWindow {
     /// The machine and the log so far, for a report.
     fn report_inputs(&self) -> (scopecreep::report::Machine, String) {
         let sender = self.texts.lock().unwrap().sender.clone();
-        let machine = scopecreep::machine::describe(
+        let mut machine = scopecreep::machine::describe(
             &self.gpu,
             if sender.is_empty() {
                 "not connected"
@@ -1637,16 +1637,24 @@ impl AppWindow {
                 &sender
             },
         );
-        let mut machine = machine;
         machine
             .extra
             .extend(self.diagnostics.lock().unwrap().iter().cloned());
         machine
             .extra
             .push(("Update check".to_string(), self.updates.status()));
-        let log = scopecreep::platform::log_folder()
-            .map(|dir| scopecreep::log::read(&dir))
+        let (mut log, sender_log) = scopecreep::platform::log_folder()
+            .map(|dir| {
+                (
+                    scopecreep::log::read(&dir),
+                    scopecreep::sender_log::read(&dir),
+                )
+            })
             .unwrap_or_default();
+        machine
+            .extra
+            .extend(scopecreep::sender_log::rows(&sender_log));
+        log.push_str(&sender_log);
         (machine, log)
     }
 

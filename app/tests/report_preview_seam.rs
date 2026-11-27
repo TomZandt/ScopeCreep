@@ -199,6 +199,7 @@ fn a_long_report_scrolls_within_what_there_is() {
         last_shown.is_empty()
             || last_shown.contains("```")
             || last_shown.contains("failure number 59")
+            || last_shown.contains("The Sender has not logged anything")
     );
     assert!(p.over_text(window, centre(p.layout(window, 1.0).text_box), 1.0));
 }

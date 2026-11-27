@@ -11,10 +11,14 @@
 //! [`report`]. The OS row is named `OS` and sits in a two-column table so a workflow can read it.
 use crate::build_info::Build;
 use crate::links;
+use crate::sender_log;
 
 /// The longest issue link the app opens. Windows' link opener and some browsers refuse about 2,000 characters,
 /// and GitHub allows more, so the least of them is the limit.
 pub const MAX_URL_LEN: usize = 2000;
+
+/// How many of the Sender log's last lines the report carries (#280).
+const SENDER_LOG_LINES: usize = 15;
 
 /// What the Machine is, as text, and who it belongs to (so the report can leave the owner out).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +174,22 @@ fn build_text(input: &Input, backtrace: Option<&str>) -> String {
         out.push_str("\n## Backtrace\n\n```\n");
         out.push_str(trace.trim_end());
         out.push_str("\n```\n");
+    }
+    out.push_str("\n## Sender log\n\n");
+    let sender: Vec<&str> = input
+        .log
+        .lines()
+        .filter(|l| sender_log::is_sender_line(l))
+        .collect();
+    if sender.is_empty() {
+        out.push_str("The Sender has not logged anything on this machine.\n");
+    } else {
+        out.push_str("```\n");
+        for line in &sender[sender.len().saturating_sub(SENDER_LOG_LINES)..] {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("```\n");
     }
     out
 }

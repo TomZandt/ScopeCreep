@@ -54,6 +54,7 @@ pub mod resolve_helper;
 pub mod saturation_heatmap;
 pub mod scale_bar;
 pub mod scope_shader;
+pub mod sender_log;
 pub mod senders;
 pub mod settings;
 pub mod showcase;

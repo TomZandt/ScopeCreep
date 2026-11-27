@@ -13,6 +13,7 @@
 #include "ofxProperty.h"
 
 #include "scopecreep_feed.h"
+#include "../src/sender_log.h"
 #include "test_platform.h"
 
 #include <cuda_runtime.h>
@@ -22,7 +23,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -131,6 +135,54 @@ static int gFails = 0;
 static OfxPlugin* gPlugin = nullptr;
 static OfxImageEffectHandle gEffect = (OfxImageEffectHandle)&gEffectProps;
 static cudaStream_t gHostStream = nullptr;
+// The whole text of a file, or "" when there is none.
+static std::string slurp(const std::filesystem::path& p)
+{
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+static bool has(const std::string& text, const std::string& needle) { return text.find(needle) != std::string::npos; }
+
+// The Sender's log (#280): what is in it after a run, and that it cannot grow past its cap.
+static void logChecks(const std::filesystem::path& dir)
+{
+    namespace sl = scopecreep::sender_log;
+    std::printf("the Sender writes its own capped log\n");
+    const std::string log = slurp(dir / sl::kFile);
+    CHECK(!log.empty(), "a log file is written in the log folder");
+    CHECK(has(log, " INFO sender: loaded "), "it records the load");
+    CHECK(has(log, " gpu=CUDA"), "it records the GPU path");
+    CHECK(has(log, "host name=MockHost resolve=unknown ofx_api=1.4"), "it records the host and OFX versions, and says unknown for a host that is not Resolve");
+    CHECK(has(log, "created the Feed"), "it records the Feed being created");
+    CHECK(has(log, "ring of 4 slots"), "it records ring growth");
+    CHECK(has(log, "app connected") && has(log, "app disconnected"), "it records the app connecting and disconnecting");
+    CHECK(has(log, " ERROR sender: Resolve is not rendering this effect with ") && has(log, " ERROR sender: Not enough GPU memory"), "it records the errors that are raised");
+    size_t errors = 0;
+    for (size_t at = log.find(" ERROR sender: Resolve is not rendering"); at != std::string::npos; at = log.find(" ERROR sender: Resolve is not rendering", at + 1)) ++errors;
+    CHECK(errors == 1, "and records the same error once, not once per frame");
+
+    const int resolve[4] = {21, 2, 0, 6};
+    CHECK(sl::hostSummary("DaVinciResolve", "", resolve, 4, "1.4") == "host name=DaVinciResolve resolve=21.2.0.6 ofx_api=1.4",
+          "Resolve's version is read from its OFX version numbers");
+    CHECK(sl::hostSummary("DaVinciResolve", "", nullptr, 0, "") == "host name=DaVinciResolve resolve=unknown ofx_api=unknown", "and is unknown when the host gives none");
+
+    // The cap: far more than it can hold goes in, the newest stays and the oldest is thrown away.
+    const std::filesystem::path capDir = dir / "cap";
+    std::filesystem::remove_all(capDir);
+    const std::string filler(200, 'x');
+    const int lines = 5000;  // about a megabyte
+    bool wrote = true;
+    for (int i = 0; i < lines; ++i) wrote &= sl::append(capDir.string(), sl::Level::Info, "line " + std::to_string(i) + " " + filler);
+    const auto size = [&](const char* name) { std::error_code e; auto n = std::filesystem::file_size(capDir / name, e); return e ? 0 : (long)n; };
+    CHECK(wrote, "a long run of lines is written");
+    CHECK(size(sl::kFile) > 0 && size(sl::kPreviousFile) > 0, "it keeps a current and a previous page");
+    CHECK(size(sl::kFile) + size(sl::kPreviousFile) <= sl::kCapBytes, "together they stay within the cap");
+    const std::string newest = slurp(capDir / sl::kFile);
+    CHECK(has(newest, "line " + std::to_string(lines - 1) + " "), "the newest line is kept");
+    CHECK(!has(newest + slurp(capDir / sl::kPreviousFile), "line 0 "), "the oldest line is thrown away");
+}
 static double nowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // Is a parameter enabled (editable) in the host's UI? kOfxParamPropEnabled defaults to 1.
@@ -338,6 +390,9 @@ int main(int argc, char** argv)
     const char* feed = feedPath.c_str();
     testos::setEnv(SCFEED_PATH_ENV, feed);
     testos::removeFeed(feed);
+    const std::filesystem::path logDir = std::filesystem::temp_directory_path() / ("scopecreep-sender-log-test-" + std::to_string(scfeed_pid()));
+    std::filesystem::remove_all(logDir);
+    testos::setEnv(scopecreep::sender_log::kFolderEnv, logDir.string().c_str());
     if (cudaStreamCreateWithFlags(&gHostStream, cudaStreamNonBlocking) != cudaSuccess) {
         std::printf("CUDA is not available (is the GPU out of memory?): cannot run the Sender test\n");
         return 2;
@@ -357,6 +412,8 @@ int main(int argc, char** argv)
     Props hostProps;
     setS((OfxPropertySetHandle)&hostProps, kOfxPropName, 0, "MockHost");
     setS((OfxPropertySetHandle)&hostProps, kOfxPropVersionLabel, 0, "9.9");
+    setI((OfxPropertySetHandle)&hostProps, kOfxPropAPIVersion, 0, 1);
+    setI((OfxPropertySetHandle)&hostProps, kOfxPropAPIVersion, 1, 4);
     OfxHost host{(OfxPropertySetHandle)&hostProps, fetchSuite};
     gPlugin->setHost(&host);
     if (guest) {
@@ -647,6 +704,8 @@ int main(int argc, char** argv)
 
     gPlugin->mainEntry(kOfxActionDestroyInstance, gEffect, nullptr, nullptr);
     testos::removeFeed(feed);
+    logChecks(logDir);
+    std::filesystem::remove_all(logDir);
     std::printf(gFails ? "\nSender test: %d FAILED\n" : "\nSender test: all passed\n", gFails);
     return gFails ? 1 : 0;
 }
