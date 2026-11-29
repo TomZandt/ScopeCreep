@@ -8,4 +8,12 @@ DUMPS = os.path.join(ROOT, "dumps")
 SHOTS = os.path.join(ROOT, "screenshots")
 
 PROJECT_PREFIX = "scopecreep-test-"
-PROJECT_FOLDER = "scopecreep"  # Project Manager folder (at the root) holding every test project
+
+
+def project_folder(environ):
+    """The Project Manager folder (at the root) holding every test project: SCOPECREEP_PROJECT_FOLDER, else
+    scopecreep."""
+    return environ.get("SCOPECREEP_PROJECT_FOLDER") or "scopecreep"
+
+
+PROJECT_FOLDER = project_folder(os.environ)

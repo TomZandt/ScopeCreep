@@ -1,4 +1,5 @@
 """Build the test projects in the running Resolve. Only ever touches projects named scopecreep-test-*."""
+import os
 import time
 
 from . import paths, setups, testmedia
@@ -13,10 +14,17 @@ def _is_ours(name):
     return name.startswith(paths.PROJECT_PREFIX)
 
 
-def enter_folder(pm):
+def enter_folder(pm, environ=os.environ):
     """Go to the scopecreep folder at the root of the Project Manager, creating it if needed.
 
-    Every scopecreep-test-* project lives there, apart from the user's own projects."""
+    Every scopecreep-test-* project lives there, apart from the user's own projects. When SCOPECREEP_RESOLVE_DATABASE
+    names a project database, nothing is made or opened unless it is Resolve's current one, so test projects never
+    land in a database kept for real work."""
+    wanted = environ.get("SCOPECREEP_RESOLVE_DATABASE")
+    current = (pm.GetCurrentDatabase() or {}).get("DbName")
+    if wanted and current != wanted:
+        raise RuntimeError("Resolve's current project database is %r, not %r (SCOPECREEP_RESOLVE_DATABASE): "
+                           "switch to it in the Project Manager first" % (current, wanted))
     pm.GotoRootFolder()
     if FOLDER not in (pm.GetFolderListInCurrentFolder() or []) and not pm.CreateFolder(FOLDER):
         raise RuntimeError("Resolve would not create the project folder %s" % FOLDER)

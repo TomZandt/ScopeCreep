@@ -1,6 +1,6 @@
 import unittest
 
-from scopecreep_harness import projects
+from scopecreep_harness import paths, projects
 
 
 class FakeProject:
@@ -64,6 +64,11 @@ class FakePM:
     def SaveProject(self):
         return True
 
+    database = "Local Database"
+
+    def GetCurrentDatabase(self):
+        return {"DbType": "Disk", "DbName": self.database}
+
 
 class ProjectFolderTest(unittest.TestCase):
     def test_test_projects_open_from_the_scopecreep_folder(self):
@@ -96,6 +101,26 @@ class ProjectFolderTest(unittest.TestCase):
         self.assertEqual(pm.tree["scopecreep"], [])
         self.assertEqual(pm.tree[""], ["mine", "scopecreep-test-stray-at-root"])
         self.assertEqual(pm.current.GetName(), "mine")
+
+
+class WhereTestProjectsLiveTest(unittest.TestCase):
+    def test_the_folder_is_scopecreep_unless_the_environment_names_another(self):
+        self.assertEqual(paths.project_folder({}), "scopecreep")
+        self.assertEqual(paths.project_folder({"SCOPECREEP_PROJECT_FOLDER": "ScopeCreepTesting"}),
+                         "ScopeCreepTesting")
+
+    def test_nothing_is_touched_in_another_database_than_the_one_named(self):
+        pm = FakePM(root=["mine"])
+        pm.database = "Client Work"
+        with self.assertRaises(RuntimeError):
+            projects.enter_folder(pm, {"SCOPECREEP_RESOLVE_DATABASE": "Local Database"})
+        self.assertEqual(list(pm.tree), [""], "no folder made in the wrong database")
+
+    def test_the_named_database_or_none_lets_the_folder_open(self):
+        pm = FakePM(root=["mine"])
+        projects.enter_folder(pm, {"SCOPECREEP_RESOLVE_DATABASE": "Local Database"})
+        projects.enter_folder(pm, {})
+        self.assertEqual(pm.folder, paths.PROJECT_FOLDER)
 
 
 if __name__ == "__main__":

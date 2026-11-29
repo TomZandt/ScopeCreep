@@ -1,12 +1,30 @@
 """Build the UHD 50 fps benchmark project in the scopecreep folder: one timeline with the Sender on its timeline
 node (from the s19 .drp; needs the Sender on that node, see README "Test projects") and a matching
-timeline "no-sender" without it. Then turn on loop playback in Resolve and run run.py."""
+timeline "no-sender" without it. Then turn on loop playback in Resolve and run run.py.
+
+Without the .drp (a machine that never built the s19 projects, such as a new Windows machine) the project is made
+by script with the same Colour Setup (yrgb-rec709g24 in setups.py) and an empty "sender" timeline: add ScopeCreep
+to that timeline's timeline node by hand once (a script cannot add an OpenFX plugin), then run run.py."""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from scopecreep_harness import paths, projects  # noqa: E402
-from scopecreep_harness.resolve_api import connect  # noqa: E402
+from scopecreep_harness import paths, projects, setups  # noqa: E402
+from scopecreep_harness.resolve_api import connect, set_checked  # noqa: E402
+
+DRP = os.path.join(paths.ROOT, "drp", "s19-yrgb-rec709g24.drp")
+
+
+def create_without_drp(pm, name):
+    """The s19 project's Colour Setup on a new project with one empty timeline named "sender"."""
+    project = pm.CreateProject(name)
+    assert project, "Resolve would not create project %s" % name
+    setup = next(s for s in setups.SETUPS if s.key == "yrgb-rec709g24")
+    for k, v in setup.settings:
+        set_checked(project, k, v)
+    assert project.GetMediaPool().CreateEmptyTimeline("sender"), "could not create the sender timeline"
+    pm.SaveProject()
+
 
 NAME = "scopecreep-test-bench50"
 r = connect()
@@ -20,7 +38,11 @@ for stale in ("scopecreep-test-bench-yrgb-50-plain", "scopecreep-test-scratch", 
         projects.enter_folder(pm)
         print("deleted", stale, pm.DeleteProject(stale))
 projects.enter_folder(pm)
-assert pm.ImportProject(os.path.join(paths.ROOT, "drp", "s19-yrgb-rec709g24.drp"), NAME)
+if os.path.exists(DRP):
+    assert pm.ImportProject(DRP, NAME)
+else:
+    print("no", DRP, "- making the project by script; add ScopeCreep to the sender timeline's node after")
+    create_without_drp(pm, NAME)
 p = projects.load(pm, NAME)
 tls = {p.GetTimelineByIndex(i).GetName(): p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)}
 print("timelines", list(tls))

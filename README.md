@@ -67,7 +67,7 @@ The installed copy doesn't update itself: run the line above again after changin
 
 ### Test projects
 
-The `scopecreep-test-*` projects (in Resolve's `scopecreep` project folder) were built with the Stage 0 probe on their timeline node, and that plugin is no longer loaded, so each one needs ScopeCreep put there once (a script cannot add or swap an OpenFX plugin on a node). Install the Sender with `make -C sender install`, restart Resolve, then in each project open the Color page, select the timeline node labelled `sender`, remove the probe from its OpenFX tab and add ScopeCreep from Effects > OpenFX. `python3 harness/harness.py clone-sender --verify-only` then checks every project has the Sender on that node.
+The `scopecreep-test-*` projects (in Resolve's `scopecreep` project folder) were built with the Stage 0 probe on their timeline node, and that plugin is no longer loaded, so each one needs ScopeCreep put there once (a script cannot add or swap an OpenFX plugin on a node). Install the Sender with `make -C sender install`, restart Resolve, then in each project open the Color page, select the timeline node labelled `sender`, remove the probe from its OpenFX tab and add ScopeCreep from Effects > OpenFX. `python3 harness/harness.py clone-sender --verify-only` then checks every project has the Sender on that node. `SCOPECREEP_PROJECT_FOLDER` names another folder than `scopecreep`, and `SCOPECREEP_RESOLVE_DATABASE` (such as `Local Database`) makes the harness refuse to touch any other project database.
 
 ## How it works
 
