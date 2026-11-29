@@ -1,6 +1,7 @@
 """UHD 50: Sender off (timeline without the Sender node) / on / on + app. Each: 15 s warm-up loop pass, then 60 s measured while looping.
 
 Rate with the Sender in the chain: Sender renders per second from the Feed header (no scripting during play).
+With the app, its frame log gives the frames it read, missed and showed; the run ends with PASS or FAIL.
 Resolve's own fps indicator is screenshotted every 5 s in every config, and the GPU sampled by nvidia-smi.
 
 Linux and Windows. On Windows the app's window is not moved off Resolve: place it before the run (it opens where
@@ -12,7 +13,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from scopecreep_harness import feed_header, gpu, viewer  # noqa: E402
+from scopecreep_harness import feed_header, frame_log, gpu, viewer  # noqa: E402
 from scopecreep_harness.resolve_api import connect  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -82,7 +83,16 @@ def run(label, sender_on, with_app):
         viewer.grab(os.path.join(OUT, label + "-screen.png"))
         app.terminate()
         app.wait(10)
+        with open(os.path.join(OUT, label + ".frames.log")) as f:
+            APP_SUMMARY[0] = frame_log.summarize(f, skip_s=WARM)
+        log("%s: %s" % (label, APP_SUMMARY[0].text()))
+    if sender_on:
+        SENDER_RATES[label] = rate
     time.sleep(2)
+
+
+SENDER_RATES = {}  # config -> the Sender's renders per second, for the verdict
+APP_SUMMARY = [None]  # the with-app run's frame-log summary
 
 
 log("start; timeline %s at %s fps" % (tl.GetName(), tl.GetSetting("timelineFrameRate")))
@@ -91,4 +101,7 @@ try:
         run(cfg, cfg != "off", cfg == "app")
 finally:
     project.SetCurrentTimeline(SENDER_TL)
+passed, why = frame_log.verdict(SENDER_RATES, APP_SUMMARY[0])
+log("%s: %s. Also check Resolve's own fps readout in the screenshots (green 50 throughout)."
+    % ("PASS" if passed else "FAIL", why))
 log("done: " + OUT)
