@@ -13,11 +13,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from scopecreep_harness import feed_header, frame_log, gpu, viewer  # noqa: E402
+from scopecreep_harness import feed_header, frame_log, gpu, paths, viewer  # noqa: E402
 from scopecreep_harness.resolve_api import connect  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
-OUT = os.path.expanduser("~/scopecreep-testdata/bench/uhd50-" + time.strftime("%Y%m%d-%H%M%S"))
+OUT = os.path.join(paths.BENCH, "uhd50-" + time.strftime("%Y%m%d-%H%M%S"))
 os.makedirs(OUT, exist_ok=True)
 APP = os.environ.get("SCOPECREEP_BENCH_APP") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "target", "release",

@@ -68,7 +68,7 @@ Anything learned by testing (how Resolve behaves, what a measurement showed) is 
 - **Known limitations** a user would care about go in the changelog and README at each release.
 - **One commit per ticket on the integration branch:** ticket branches are squash-merged with a Conventional Commit message (`feat(app): luma waveform (#15)`).
 - **Merged branches and worktrees are deleted** once their work is on the integration branch or `main`.
-- **No generated data in git:** test media, renders, dumps and logs live outside the repo (`~/scopecreep-testdata/`). Build outputs are git-ignored.
+- **No generated data in git:** test media, renders, dumps, bench results and logs live in `.testdata/` inside the repo folder, git-ignored, so deleting the folder cleans up (CI fails on a tracked file that `.gitignore` covers). Build outputs are git-ignored too.
 - **Enforced:** run `git config core.hooksPath .githooks` once per clone; the `commit-msg` hook and the `conventions` CI workflow both run `scripts/check-commits.sh`.
 - **`main` is always releasable:** it only receives finished, reviewed work, with the changelog up to date.
 

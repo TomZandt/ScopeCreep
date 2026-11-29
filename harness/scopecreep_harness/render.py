@@ -12,7 +12,7 @@ from . import exr, paths, setups, state, testmedia
 
 # Resolve refuses render paths outside its Media Storage locations ("Render Path Inaccessible"), and on this
 # machine the only one is ~/Videos. Render there, then move the frames into the test-data directory.
-STAGING = os.environ.get("SCOPECREEP_RENDER_STAGING") or os.path.expanduser("~/Videos/scopecreep-test-render-tmp")
+STAGING = paths.STAGING
 
 FORMATS = [("exr", "RGBFloat"), ("tif", "RGB16")]
 DONE = {"Complete"}

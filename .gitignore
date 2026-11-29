@@ -1,5 +1,6 @@
-# Test media, render outputs and Resolve dumps live outside git (default: ~/scopecreep-testdata)
-scopecreep-testdata/
+# Everything the dev workflow generates lives in the repo folder, ignored: delete the folder to clean up
+# (test media, renders, dumps, screenshots, bench results, render staging)
+/.testdata/
 # Build outputs
 /target/
 /sender/build/

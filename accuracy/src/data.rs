@@ -16,7 +16,10 @@ pub fn testdata_root() -> PathBuf {
     if let Some(p) = std::env::var_os("SCOPECREEP_TESTDATA") {
         return PathBuf::from(p);
     }
-    PathBuf::from(std::env::var_os("HOME").expect("HOME not set")).join("scopecreep-testdata")
+    // .testdata/ in the repo folder, git-ignored: the same default as harness/scopecreep_harness/paths.py.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(".testdata")
 }
 
 fn first_file(dir: &Path, ext: &str) -> Result<PathBuf, String> {

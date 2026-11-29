@@ -4,7 +4,7 @@
 //!
 //!   cargo run -p scopecreep --example style_showcase [-- <output folder>]
 //!
-//! Writes `style-showcase-1x.png` and `style-showcase-2x.png` (default folder: ~/scopecreep-testdata). PNG is made
+//! Writes `style-showcase-1x.png` and `style-showcase-2x.png` (default folder: .testdata/ in the repo folder). PNG is made
 //! with ImageMagick's `convert`.
 use glyphon::{
     Attrs, Buffer, Cache, Color, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping,
@@ -24,8 +24,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join("scopecreep-testdata")
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join(".testdata")
         });
     std::fs::create_dir_all(&folder)?;
     let instance = wgpu::Instance::new(

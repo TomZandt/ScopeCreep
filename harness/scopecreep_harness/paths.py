@@ -1,7 +1,17 @@
-"""Where generated data lives. Never inside the git repo."""
+"""Where generated data lives: .testdata/ in the repo folder, git-ignored, so deleting the repo folder cleans up."""
 import os
 
-ROOT = os.environ.get("SCOPECREEP_TESTDATA") or os.path.expanduser("~/scopecreep-testdata")
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def testdata_root(environ):
+    """SCOPECREEP_TESTDATA, else .testdata/ inside the repo (the Rust side, accuracy/src/data.rs, picks the same)."""
+    return environ.get("SCOPECREEP_TESTDATA") or os.path.join(REPO, ".testdata")
+
+
+ROOT = testdata_root(os.environ)
+BENCH = os.path.join(ROOT, "bench")
+STAGING = os.environ.get("SCOPECREEP_RENDER_STAGING") or os.path.join(ROOT, "render-staging")
 MEDIA = os.path.join(ROOT, "media")
 RENDERS = os.path.join(ROOT, "renders")
 DUMPS = os.path.join(ROOT, "dumps")

@@ -27,6 +27,11 @@ jobs:
         run: |
           bad=$(git ls-files -s -- '*.sh' | awk '$1 != "100755" {print $4}')
           [ -z "$bad" ] || { echo "Not executable in git (git update-index --chmod=+x <file>):"; echo "$bad"; exit 1; }
+      # Generated data (.testdata/, builds, probe outputs) stays on the machine that made it.
+      - name: No tracked file is git-ignored
+        run: |
+          bad=$(git ls-files -ci --exclude-standard)
+          [ -z "$bad" ] || { echo "Tracked although .gitignore covers them (git rm --cached):"; echo "$bad"; exit 1; }
       - name: Changelog has an Unreleased section
         run: grep -q '^## \[Unreleased\]' CHANGELOG.md
       - name: Definition-of-done records

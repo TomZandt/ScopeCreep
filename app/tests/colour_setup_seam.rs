@@ -70,7 +70,7 @@ fn answer(lines: &[(&str, &str)]) -> Answer {
 }
 
 /// The helper's answer for a project, with the settings Resolve 21.2 reported for it (#6's closing comment and
-/// ~/scopecreep-testdata/dumps): only the keys that differ from YRGB defaults are given per setup.
+/// .testdata/dumps): only the keys that differ from YRGB defaults are given per setup.
 fn project_answer(project: &str, settings: &[(&str, &str)]) -> Answer {
     let mut a = answer(&[
         ("result", "ok"),

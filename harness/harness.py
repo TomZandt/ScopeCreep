@@ -27,7 +27,7 @@ Commands (Resolve must be running, Preferences > System > General > External scr
   play|stop  start/stop playback by sending keystrokes to the Resolve window (Hyprland)
   shot [P]   screenshot the Resolve window to P (default: test-data/screenshots)
 
-Test data root: $SCOPECREEP_TESTDATA, default ~/scopecreep-testdata (never inside git).
+Test data root: $SCOPECREEP_TESTDATA, default .testdata/ in the repo folder (git-ignored).
 Options: --only KEY[,KEY]  limit to some setups (e.g. dwg-rec709); --force  regenerate media.
 """
 import argparse

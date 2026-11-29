@@ -4,7 +4,7 @@ The probe (prototype/probe-sender) writes a float EXR of the next full-size fram
 $PROBE_DIR/dump.trigger exists, named frame_inst<N>_t<time>_<W>x<H>.exr, where <time> is the render time in
 frames from the timeline start. For each project and each test clip this arms the trigger, moves the playhead
 onto frame 1 of that clip, waits for a dump whose <time> and size match, and stores it as
-~/scopecreep-testdata/dumps-feed/<project>/<clip>.exr. Dumps that belong to a different frame (a background
+.testdata/dumps-feed/<project>/<clip>.exr. Dumps that belong to a different frame (a background
 cache render won the race) are discarded and the attempt is repeated.
 
 Only scopecreep-test-* projects are opened. The hand-built dwg-p3d65 project is used read-only: only its

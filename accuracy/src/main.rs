@@ -15,7 +15,7 @@
 //!   cargo run --release -p scopecreep-accuracy -- probe <clip> <key>   pixel dump for debugging
 //!
 //! Its inputs come from the harness (`python3 harness/harness.py all` then `clone-sender`, then
-//! `dump-timeline-frames`). All data lives under $SCOPECREEP_TESTDATA (default ~/scopecreep-testdata).
+//! `dump-timeline-frames`). All data lives under $SCOPECREEP_TESTDATA (default .testdata/ in the repo folder).
 
 use scopecreep_accuracy::compare::{self, Stats};
 use scopecreep_accuracy::data::{self, CLIPS};

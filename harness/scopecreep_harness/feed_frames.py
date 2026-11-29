@@ -13,7 +13,7 @@ project per call under the shared Resolve lock, so each locked step stays short:
 
   cargo build --release -p scopecreep --example capture_converted
   for k in yrgb-rec709g24 dwg-rec709 ...; do
-    flock -o ~/scopecreep-testdata/resolve.lock python3 harness/harness.py feed-frames --only $k
+    flock -o .testdata/resolve.lock python3 harness/harness.py feed-frames --only $k
   done
 """
 import os
