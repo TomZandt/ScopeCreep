@@ -390,6 +390,11 @@ struct AppWindow {
     stop: Arc<AtomicBool>,
     /// The Update check (#245): what it found, and the Window's wake-up for a check on its own thread.
     updates: Updates,
+    /// An in-place update on its own thread (#259): its answer, and the Release page to open if it failed.
+    installing: Option<(
+        std::sync::mpsc::Receiver<Result<(), updates::InstallError>>,
+        String,
+    )>,
     proxy: EventLoopProxy<Wake>,
     feed_thread: Option<std::thread::JoinHandle<()>>,
     // Last, so it outlives the surface made from it.
@@ -681,6 +686,7 @@ impl AppWindow {
             status_hover: String::new(),
             stop,
             updates,
+            installing: None,
             proxy: window_proxy,
             feed_thread: Some(feed_thread),
             window,
@@ -1514,8 +1520,8 @@ impl AppWindow {
         }
     }
 
-    /// A click with the Update dialog open: What's new and Update open the Release's page (Update does only that
-    /// for now, #259), Skip remembers the version, and Later or a click outside closes it.
+    /// A click with the Update dialog open: What's new and Update open the Release's page. Update installs in place
+    /// where the platform can (Windows; the app quits once the Installer is open) and opens the page elsewhere. Skip remembers the version, and Later or a click outside closes it.
     fn update_dialog_click(&mut self) {
         let Some((dialog, offer)) = self.update_dialog.as_ref() else {
             return;
@@ -1528,7 +1534,21 @@ impl AppWindow {
         match hit {
             UpdateHit::WhatsNew => links::open_in_browser(&page),
             UpdateHit::Update => {
-                links::open_in_browser(&page);
+                let platform = Platform::current();
+                if !platform.installs_in_place() {
+                    links::open_in_browser(&page);
+                } else if self.installing.is_none() {
+                    // Download, check and open the Installer on a thread of its own: the Window and the Feed go
+                    // on. The answer arrives as a Wake (see `user_event`).
+                    let (offer, running) = (offer.clone(), self.updates.running().to_string());
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(updates::install_for_real(&offer, platform, &running));
+                        let _ = proxy.send_event(Wake);
+                    });
+                    self.installing = Some((rx, page));
+                }
                 self.update_dialog = None;
             }
             UpdateHit::Skip => {
@@ -3071,8 +3091,31 @@ impl ApplicationHandler<Wake> for App {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _wake: Wake) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _wake: Wake) {
         if let Some(w) = &mut self.window {
+            // A finished in-place update: the Installer is open, so quit as on a normal close; or it failed
+            // anywhere, and the Release page opens instead.
+            if let Some((rx, page)) = &w.installing {
+                match rx.try_recv() {
+                    Ok(Ok(())) => {
+                        w.close();
+                        event_loop.exit();
+                        return;
+                    }
+                    Ok(Err(e)) => {
+                        eprintln!(
+                            "ScopeCreep: cannot update in place ({e:?}); opening the Release page"
+                        );
+                        links::open_in_browser(page);
+                        w.installing = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        links::open_in_browser(page);
+                        w.installing = None;
+                    }
+                }
+            }
             // A finished Update check: the Help entry may have asked for it, and then opens a page.
             if let Some(url) = w.updates.poll() {
                 links::open_in_browser(&url);

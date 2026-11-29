@@ -14,6 +14,13 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const REPLY_LIMIT: u64 = 4 * 1024 * 1024;
 /// The checksums asset every Release carries beside its Installers.
 const SUMS_NAME: &str = "SHA256SUMS";
+/// How long an Installer download may take in all (it is tens of megabytes; the check's 5 s would be too short).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// The most of an Installer that is read.
+const INSTALLER_LIMIT: u64 = 1024 * 1024 * 1024;
+/// The environment variable that points the check at another list of Releases (a local server, for trying the
+/// Update by hand). Unset, the check asks GitHub.
+pub const RELEASES_URL_ENV: &str = "SCOPECREEP_RELEASES_URL";
 
 /// The platforms Installers are made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +31,12 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// Whether Update downloads and runs the Installer here. Linux opens the Release page; macOS does too until
+    /// its platform module and Installer exist (#236).
+    pub fn installs_in_place(self) -> bool {
+        self == Platform::Windows
+    }
+
     /// The platform this build runs on.
     pub fn current() -> Platform {
         if cfg!(target_os = "windows") {
@@ -182,6 +195,14 @@ pub fn user_agent(version: &str) -> String {
 /// The Accept header the check sends, as GitHub asks of its API. The only header besides the User-Agent.
 pub const ACCEPT: &str = "application/vnd.github+json";
 
+/// Where the list of Releases is read: GitHub's, or `SCOPECREEP_RELEASES_URL` when set and not empty.
+fn releases_url() -> String {
+    std::env::var(RELEASES_URL_ENV)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(links::releases_api)
+}
+
 /// Fetch the list of Releases: one HTTPS GET with a short timeout. `None` on any failure.
 pub fn fetch_releases(version: &str) -> Option<String> {
     use std::io::Read;
@@ -191,7 +212,7 @@ pub fn fetch_releases(version: &str) -> Option<String> {
         .build()
         .into();
     let mut reply = agent
-        .get(links::releases_api())
+        .get(releases_url())
         .header("Accept", ACCEPT)
         .call()
         .ok()?;
@@ -203,6 +224,137 @@ pub fn fetch_releases(version: &str) -> Option<String> {
         .read_to_string(&mut text)
         .ok()?;
     Some(text)
+}
+
+/// Why an in-place update did not open the Installer. Every one means: open the Release page instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallError {
+    /// This platform opens the Release page (Linux; macOS for now).
+    Unsupported,
+    /// The Installer or the checksums could not be downloaded.
+    Download,
+    /// The checksums have no usable line for the Installer.
+    NoChecksum,
+    /// The Installer is not the file the Release's checksums describe.
+    ChecksumMismatch,
+    /// The Installer could not be written to disk.
+    Save,
+    /// The system would not open the Installer.
+    Launch,
+}
+
+/// The SHA-256 (lower-case hex) `sums` lists for `name`: lines of `<64 hex digits> *<name>` (binary mode, which
+/// `scripts/package-*.sh` write) or `<hex>  <name>` (text mode).
+fn sum_for(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hex, rest) = line.trim_end().split_once(' ')?;
+        let file = rest.strip_prefix(['*', ' '])?;
+        (file == name && hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hex.to_ascii_lowercase())
+    })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Update in place: fetch the checksums and the Installer, check the Installer against them, save it, and only
+/// then `launch` it. Nothing unverified is ever saved or launched. `fetch` answers a download's bytes (or `None`),
+/// `save` writes the verified bytes under the Installer's name and answers where, `launch` opens that file.
+/// Any `Err` means the caller opens the Release page instead.
+pub fn install(
+    offer: &Offer,
+    platform: Platform,
+    fetch: impl Fn(&str) -> Option<Vec<u8>>,
+    save: impl FnOnce(&str, &[u8]) -> std::io::Result<std::path::PathBuf>,
+    launch: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+) -> Result<(), InstallError> {
+    if !platform.installs_in_place() {
+        return Err(InstallError::Unsupported);
+    }
+    let name = installer_name(platform, &offer.version);
+    let sums = fetch(&offer.sums_url).ok_or(InstallError::Download)?;
+    let bytes = fetch(&offer.installer_url).ok_or(InstallError::Download)?;
+    let want = sum_for(&String::from_utf8_lossy(&sums), &name).ok_or(InstallError::NoChecksum)?;
+    if sha256_hex(&bytes) != want {
+        return Err(InstallError::ChecksumMismatch);
+    }
+    let path = save(&name, &bytes).map_err(|_| InstallError::Save)?;
+    launch(&path).map_err(|_| InstallError::Launch)
+}
+
+/// A new, empty folder in the system's temp folder for one download, so a file left by an earlier update (or
+/// planted there) can never be the one that is opened.
+pub fn fresh_download_folder() -> std::io::Result<std::path::PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    for attempt in 0..100u32 {
+        let folder = std::env::temp_dir().join(format!(
+            "scopecreep-update-{}-{stamp:x}-{attempt}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no free download folder"))
+}
+
+/// Write `bytes` as `name` in `folder`. `name` must be a bare file name, never a path.
+pub fn save_download(
+    folder: &std::path::Path,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+        return Err(std::io::Error::other("not a file name"));
+    }
+    let path = folder.join(name);
+    std::fs::write(&path, bytes)?;
+    Ok(path)
+}
+
+/// Download `url`: a GET with the generic User-Agent, a long timeout and a size limit. `None` on any failure.
+pub fn download(url: &str, version: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .user_agent(user_agent(version))
+        .build()
+        .into();
+    let mut reply = agent.get(url).call().ok()?;
+    let mut bytes = Vec::new();
+    reply
+        .body_mut()
+        .as_reader()
+        .take(INSTALLER_LIMIT)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
+}
+
+/// The whole in-place update as the app runs it, on its own thread: real downloads into a fresh temp folder, and
+/// [`crate::platform::open_installer`] to launch.
+pub fn install_for_real(
+    offer: &Offer,
+    platform: Platform,
+    running: &str,
+) -> Result<(), InstallError> {
+    let folder = fresh_download_folder().map_err(|_| InstallError::Save)?;
+    install(
+        offer,
+        platform,
+        |url| download(url, running),
+        |name, bytes| save_download(&folder, name, bytes),
+        crate::platform::open_installer,
+    )
 }
 
 /// What the user chose about updates, kept in its own file next to the accent.

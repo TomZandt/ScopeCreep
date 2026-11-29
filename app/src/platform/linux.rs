@@ -42,6 +42,14 @@ pub fn open_url(url: &str) -> std::io::Result<Child> {
     Command::new("xdg-open").arg(url).spawn()
 }
 
+/// Open a downloaded Installer. Linux never does (its Update opens the Release page): always an error.
+pub fn open_installer(_path: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Linux updates from the Release page",
+    ))
+}
+
 /// The window's platform attributes: the Wayland app id, so the desktop can match the app launcher's entry.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     use winit::platform::wayland::WindowAttributesExtWayland;

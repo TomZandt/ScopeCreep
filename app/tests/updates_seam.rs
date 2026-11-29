@@ -513,3 +513,170 @@ fn the_settings_menu_has_the_start_up_check_marked_when_on() {
         assert_eq!(menu.action(entry.0), Some(MenuAction::ToggleUpdateCheck));
     }
 }
+
+// Update in place (#259): download, verify against SHA256SUMS, launch. The download, the disk and the launch are
+// closures, so nothing here touches the network or runs a file.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+
+/// SHA-256 of the three bytes "abc", from FIPS 180-2's worked example.
+const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn windows_offer() -> Offer {
+    offer("0.3.1", Platform::Windows, &[windows("0.4.0")], None).unwrap()
+}
+
+/// What an in-place update did, with the downloads it was served from `files` (address, bytes).
+fn run_install(
+    files: &[(&str, &[u8])],
+    platform: Platform,
+) -> (Result<(), InstallError>, Vec<String>, Vec<PathBuf>) {
+    let saved = RefCell::new(Vec::new());
+    let launched = RefCell::new(Vec::new());
+    let result = install(
+        &windows_offer(),
+        platform,
+        |url| {
+            files
+                .iter()
+                .find(|(u, _)| *u == url)
+                .map(|(_, bytes)| bytes.to_vec())
+        },
+        |name, _bytes| {
+            saved.borrow_mut().push(name.to_string());
+            Ok(PathBuf::from("tmp").join(name))
+        },
+        |path: &Path| {
+            launched.borrow_mut().push(path.to_path_buf());
+            Ok(())
+        },
+    );
+    (result, saved.into_inner(), launched.into_inner())
+}
+
+const SETUP: &str = "https://dl.example/v0.4.0/scopecreep-0.4.0-windows-x86_64-setup.exe";
+const SUMS: &str = "https://dl.example/v0.4.0/SHA256SUMS";
+
+#[test]
+fn a_verified_installer_is_saved_then_launched() {
+    let sums = format!(
+        "{} *scopecreep-0.4.0-linux-x86_64.tar.gz\n{ABC_SHA256} *scopecreep-0.4.0-windows-x86_64-setup.exe\n",
+        "0".repeat(64)
+    );
+    let (result, saved, launched) = run_install(
+        &[(SETUP, b"abc"), (SUMS, sums.as_bytes())],
+        Platform::Windows,
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(saved, ["scopecreep-0.4.0-windows-x86_64-setup.exe"]);
+    assert_eq!(
+        launched,
+        [PathBuf::from("tmp").join("scopecreep-0.4.0-windows-x86_64-setup.exe")]
+    );
+}
+
+#[test]
+fn text_mode_sums_lines_and_upper_case_hex_also_verify() {
+    let sums = format!(
+        "{}  scopecreep-0.4.0-windows-x86_64-setup.exe\r\n",
+        ABC_SHA256.to_uppercase()
+    );
+    let (result, _, launched) = run_install(
+        &[(SETUP, b"abc"), (SUMS, sums.as_bytes())],
+        Platform::Windows,
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(launched.len(), 1);
+}
+
+#[test]
+fn a_checksum_mismatch_never_saves_or_opens_the_file() {
+    let sums = format!("{ABC_SHA256} *scopecreep-0.4.0-windows-x86_64-setup.exe\n");
+    let (result, saved, launched) = run_install(
+        &[(SETUP, b"abd"), (SUMS, sums.as_bytes())],
+        Platform::Windows,
+    );
+    assert_eq!(result, Err(InstallError::ChecksumMismatch));
+    assert!(saved.is_empty() && launched.is_empty());
+}
+
+#[test]
+fn no_checksum_line_for_the_installer_is_a_failure() {
+    let sums = format!("{ABC_SHA256} *scopecreep-0.4.0-linux-x86_64.tar.gz\n");
+    for text in [
+        sums.as_str(),
+        "",
+        "garbage\n",
+        "abc *scopecreep-0.4.0-windows-x86_64-setup.exe\n",
+    ] {
+        let (result, saved, launched) = run_install(
+            &[(SETUP, b"abc"), (SUMS, text.as_bytes())],
+            Platform::Windows,
+        );
+        assert_eq!(result, Err(InstallError::NoChecksum), "{text:?}");
+        assert!(saved.is_empty() && launched.is_empty());
+    }
+}
+
+#[test]
+fn a_failed_download_of_either_file_is_a_failure_and_nothing_opens() {
+    let sums = format!("{ABC_SHA256} *scopecreep-0.4.0-windows-x86_64-setup.exe\n");
+    let (result, _, launched) = run_install(&[(SUMS, sums.as_bytes())], Platform::Windows);
+    assert_eq!(result, Err(InstallError::Download));
+    let (result, _, launched2) = run_install(&[(SETUP, b"abc")], Platform::Windows);
+    assert_eq!(result, Err(InstallError::Download));
+    assert!(launched.is_empty() && launched2.is_empty());
+}
+
+#[test]
+fn a_failed_save_or_launch_is_a_failure() {
+    let sums = format!("{ABC_SHA256} *scopecreep-0.4.0-windows-x86_64-setup.exe\n");
+    let fetch = |url: &str| match url {
+        SETUP => Some(b"abc".to_vec()),
+        SUMS => Some(sums.clone().into_bytes()),
+        _ => None,
+    };
+    let broken = || std::io::Error::other("no");
+    let result = install(
+        &windows_offer(),
+        Platform::Windows,
+        fetch,
+        |_, _| Err(broken()),
+        |_: &Path| panic!("launched an unsaved file"),
+    );
+    assert_eq!(result, Err(InstallError::Save));
+    let result = install(
+        &windows_offer(),
+        Platform::Windows,
+        fetch,
+        |n, _| Ok(PathBuf::from(n)),
+        |_: &Path| Err(broken()),
+    );
+    assert_eq!(result, Err(InstallError::Launch));
+}
+
+#[test]
+fn only_windows_installs_in_place_for_now() {
+    assert!(Platform::Windows.installs_in_place());
+    // Linux opens the Release page; macOS waits for its platform module and Installer (#236).
+    assert!(!Platform::Linux.installs_in_place());
+    assert!(!Platform::MacOs.installs_in_place());
+    let (result, saved, launched) = run_install(&[], Platform::Linux);
+    assert_eq!(result, Err(InstallError::Unsupported));
+    assert!(saved.is_empty() && launched.is_empty());
+}
+
+#[test]
+fn the_download_is_to_a_fresh_folder_and_the_name_is_never_a_path() {
+    let folder = scopecreep::updates::fresh_download_folder().unwrap();
+    let again = scopecreep::updates::fresh_download_folder().unwrap();
+    assert_ne!(folder, again);
+    let path = scopecreep::updates::save_download(&folder, "setup.exe", b"abc").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    assert!(path.starts_with(&folder));
+    assert!(scopecreep::updates::save_download(&folder, r"..\evil.exe", b"x").is_err());
+    assert!(scopecreep::updates::save_download(&folder, "a/b.exe", b"x").is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::remove_dir_all(&again);
+}

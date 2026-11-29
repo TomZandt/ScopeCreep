@@ -160,6 +160,39 @@ pub fn open_url(url: &str) -> std::io::Result<Child> {
         .spawn()
 }
 
+/// Open a downloaded Installer so that Windows asks for the administrator rights it needs (UAC). A plain process
+/// start of an exe that requires elevation fails (ERROR_ELEVATION_REQUIRED), so this is ShellExecute's "open"
+/// verb, which honours the exe's manifest. Returns once Windows has taken the request (or refused it); it does
+/// not wait for the Installer.
+pub fn open_installer(path: &std::path::Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let verb = wide(OsStr::new("open"));
+    let file = wide(path.as_os_str());
+    // SAFETY: both strings are NUL-terminated and outlive the call; the other arguments are null.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecute answers a value above 32 on success, an error code up to 32 otherwise.
+    if (result as usize) > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "Windows would not open the Installer (code {})",
+            result as usize
+        )))
+    }
+}
+
 /// The window's platform attributes: none needed. winit makes the app per-monitor DPI aware, so the Window's
 /// scale factor follows the display it is on.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
