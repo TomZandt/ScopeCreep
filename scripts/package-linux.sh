@@ -28,7 +28,7 @@ mkdir -p "$stage/$name" "$out"
 install -m755 "$app" "$stage/$name/scopecreep"
 cp -r "$bundle" "$stage/$name/scopecreep_sender.ofx.bundle"
 install -m755 "$src/install.sh" "$stage/$name/install.sh"
-install -m644 "$src/INSTALL.txt" "$stage/$name/INSTALL.txt"
+"$root/scripts/doc-fragments.sh" install-txt "$src/INSTALL.txt" "$stage/$name/INSTALL.txt"
 # The launcher entry and the icon at each size, in the hicolor theme's layout, made from the one source image.
 install -Dm644 "$src/scopecreep.desktop" "$stage/$name/share/applications/scopecreep.desktop"
 for size in 16 24 32 48 64 128 256 512; do

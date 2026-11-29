@@ -6,9 +6,8 @@ plugin that sends DaVinci Resolve's picture to the app) in
 /Library/OFX/Plugins, where Resolve looks for plugins.
 
 What you need
-  A Mac with an Apple Silicon chip (M1 or later) and DaVinci Resolve. Intel
-  Macs are not supported: the installer stops with a message on one.
-  Resolve's GPU processing can stay on Metal (the default).
+  @requirements@
+  The installer stops with a message on an Intel Mac.
 
 Opening the installer
   The installer is not signed or notarised yet, so after you download it in a
@@ -24,11 +23,12 @@ Opening the installer
 Install
   1. Close DaVinci Resolve. If it stays open it will not load the new Sender.
   2. Open the installer as above and follow it.
-  3. Start DaVinci Resolve. On the Color page, add ScopeCreep from
-     Effects > OpenFX to a node (a serial node at the end of your grade),
-     then open ScopeCreep from Launchpad, Spotlight or the Applications
-     folder.
+  3. Set up DaVinci Resolve as below. ScopeCreep is in the Applications
+     folder, Launchpad and Spotlight.
   Installing a newer version over an older one replaces it.
+
+Set up Resolve
+  @set-up-resolve@
 
 Uninstall
   Close DaVinci Resolve, then delete these two items in Finder (Go > Go to

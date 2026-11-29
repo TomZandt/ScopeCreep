@@ -1,6 +1,6 @@
 # ScopeCreep is free to use and modify; selling, sharing or bundling needs a commercial licence
 
-Date: 2026-11-22.
+Date: 2026-11-22. Numbered 0042 until 2026-11-29, when it was renumbered because a second ADR (the view block) already had that number.
 
 ScopeCreep was "Proprietary. All rights reserved." with no terms for anyone else. The product owner wants colourists and companies to use it freely, including on paid work, and to adapt it to how they work, while keeping the right to sell, share or bundle it for themselves. Donations and payments go through Buy Me a Coffee.
 

@@ -36,3 +36,14 @@ jobs:
         run: grep -q '^## \[Unreleased\]' CHANGELOG.md
       - name: Definition-of-done records
         run: CI=true scripts/check-done.sh
+
+  # Every relative link and #anchor in the Markdown points at something that exists. Offline: web links are not
+  # fetched, so a site being down never fails a build.
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --include-fragments --no-progress './**/*.md'
+          fail: true

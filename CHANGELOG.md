@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+- The install notes in each Installer and the README say the same things, written once: what you need (DaVinci Resolve 21, free with the Colour Setup set by hand or Studio reading it from the project; NVIDIA with CUDA on Linux and Windows, Apple Silicon on a Mac) and how to set Resolve up, with ScopeCreep on the last timeline node, since it sees the picture as it is at its node. The README is now written for the people who use ScopeCreep; building it moved to CONTRIBUTING.md.
+
 ## [0.5.1] - 2026-11-29
 
 ### Fixed

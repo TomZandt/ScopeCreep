@@ -37,6 +37,12 @@ mkdir -p Output
 """
 
 
+def with_fragments(path):
+    """An INSTALL.txt with each @name@ marker replaced by packaging/shared/name.md, unwrapped (doc-fragments.sh wraps)."""
+    shared = pathlib.Path(ROOT, "packaging", "shared")
+    return re.sub(r"@([a-z0-9-]+)@", lambda m: (shared / f"{m.group(1)}.md").read_text(), pathlib.Path(path).read_text())
+
+
 def run(cmd, env=None):
     e = dict(os.environ)
     e.update(env or {})
@@ -198,7 +204,7 @@ class InnoSetupScriptTest(unittest.TestCase):
 
 class InstallTxtTest(unittest.TestCase):
     def test_explains_smartscreen_and_that_nvidia_and_cuda_are_needed(self):
-        text = pathlib.Path(INSTALL_TXT).read_text()
+        text = with_fragments(INSTALL_TXT)
         for words in ("Windows protected your PC", "More info", "Run anyway", "NVIDIA", "CUDA",
                       "AMD and Intel", "Add or Remove Programs", "Restart"):
             self.assertIn(words, text)

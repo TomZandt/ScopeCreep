@@ -1,0 +1,3 @@
+- DaVinci Resolve 21, free or Studio. With Resolve Studio, ScopeCreep reads the project's Colour Setup by itself. With the free Resolve, you set the Colour Setup by hand on the ScopeCreep node. Both are fully supported.
+- Linux or Windows (x86-64): an NVIDIA GPU, with Resolve's GPU Processing Mode set to CUDA. AMD and Intel GPUs are not supported.
+- macOS: a Mac with Apple Silicon (M1 or later), with Resolve on Metal (the default). Intel Macs are not supported.

@@ -62,6 +62,12 @@ def run(cmd, env=None):
     return subprocess.run(cmd, capture_output=True, text=True, env=e)
 
 
+def with_fragments(path):
+    """An INSTALL.txt with each @name@ marker replaced by packaging/shared/name.md, unwrapped (doc-fragments.sh wraps)."""
+    shared = pathlib.Path(ROOT, "packaging", "shared")
+    return re.sub(r"@([a-z0-9-]+)@", lambda m: (shared / f"{m.group(1)}.md").read_text(), pathlib.Path(path).read_text())
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -181,7 +187,7 @@ class PackageMacosFakeToolsTest(Fixture):
 
 class InstallTxtTest(unittest.TestCase):
     def setUp(self):
-        self.text = pathlib.Path(SRC, "INSTALL.txt").read_text()
+        self.text = with_fragments(os.path.join(SRC, "INSTALL.txt"))
 
     def test_explains_opening_an_unsigned_pkg(self):
         for words in ("right-click", "Open", "Privacy & Security", "Open Anyway"):
