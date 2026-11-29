@@ -59,7 +59,7 @@ make -C sender test              # drive the built Sender with a fake CUDA host 
 make -C sender install           # developer install into /usr/OFX/Plugins, then restart Resolve
 ```
 
-On Windows the Sender builds with CMake and MSVC instead (commands at the top of `sender/CMakeLists.txt`).
+**Developing.** One script per OS sets a machine up (it installs what is missing) and one builds the Sender: `scripts/setup-dev-windows.cmd` and `scripts/build-sender-windows.cmd`, `scripts/setup-dev-linux.sh` and `scripts/build-sender-linux.sh`, and `scripts/setup-dev-macos.sh` (the shared toolchain; the macOS Sender build is #236's). Everything the workflow generates (test media, renders, dumps, bench results, builds) lives in the repo folder, git-ignored (`.testdata/`, `target/`, `sender/build/`), so deleting the folder cleans up. Two things stay outside it: the system toolchains, and the `ScopeCreepTesting` projects in Resolve, which `python3 harness/harness.py clean` removes. The Installer's own state (`%APPDATA%\ScopeCreep`) is the end user's. How a port is run: `docs/porting-workflow.md`.
 
 In Resolve, put **ScopeCreep** (Effects > OpenFX > ScopeCreep, the Sender) on its own last timeline node, with no grade on that node. GPU processing must be CUDA.
 

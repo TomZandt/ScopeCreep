@@ -25,4 +25,14 @@ A ticket whose criteria need the target machine stays open until a person has co
 
 ## Setting up a target machine (once)
 
-Rust (the platform's default toolchain), the C++ build tools, the GPU toolkit the Sender needs, Python, Git, and Resolve Studio with external scripting set to Local (see `docs/findings/05-external-scripting.md`). Clone the repo and `git config core.hooksPath .githooks`.
+Run the platform's script, which installs what is missing and skips what is there: `scripts/setup-dev-windows.cmd`, `scripts/setup-dev-linux.sh` or `scripts/setup-dev-macos.sh` (the shared toolchain; the macOS Sender build is #236's). Then build the Sender with `scripts/build-sender-windows.cmd` or `scripts/build-sender-linux.sh`. By hand: the GPU driver, Resolve Studio with external scripting set to Local (see `docs/findings/05-external-scripting.md`) and your GitHub noreply address as the commit identity. The agent's step-by-step brief for Windows is `docs/windows-agent-brief.md`.
+
+Everything the workflow generates (builds, test data, bench results) lives inside the repo folder, git-ignored, so deleting the folder cleans up. The system toolchains and the `ScopeCreepTesting` projects in Resolve (the harness's `clean` command) are the two things outside it.
+
+## Lessons that apply to any port
+
+- **Tests run on the app's own GPU backend.** Tests and examples take their instance from `platform::graphics`, the call the app uses. A helper that allowed every backend let the Windows tests pass on Vulkan while the app ran DirectX 12, and hid two bugs.
+- **Scripts made on Windows lose the executable bit.** A new `.sh` is stored 644 and CI cannot run it: `git update-index --chmod=+x <file>`. CI checks every `.sh`.
+- **Line endings are set in `.gitattributes`:** `*.sh` stay LF and `*.cmd` stay CRLF on every checkout, whatever a machine's `core.autocrlf` says.
+- **Commit identity:** a GitHub noreply address on every machine, checked by the pre-commit hook and CI (`scripts/check-identity.sh`).
+- **The bench verdict is the result.** `uhd50_bench` ends with PASS or FAIL and why; a platform joins the included platforms only on a pass, with the numbers in `docs/findings/`. A first run can fail in the app rather than in Resolve or the Sender (Windows on DirectX 12, ADR 0056): measure before deciding what to change, and judge a graphics backend on speed as well as correctness.

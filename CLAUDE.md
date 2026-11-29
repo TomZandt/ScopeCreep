@@ -9,6 +9,7 @@ cargo test --workspace                          # all Rust tests; plain `cargo t
 make -C sender test                             # the Sender against a fake CUDA host (GPU, no Resolve)
 cd harness && python3 -m unittest discover -s tests
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings   # CI runs both; the pre-commit hook runs fmt --check
+scripts/setup-dev-<os>.*                        # set a machine up (windows.cmd, linux.sh, macos.sh); scripts/build-sender-<os>.* builds the Sender; generated data goes in .testdata/ (git-ignored)
 scripts/check-done.sh                           # the mechanical Definition-of-done items
 cargo run -p scopecreep-feed --bin feed-synth   # a moving test card into the Feed, no Resolve needed
 git config core.hooksPath .githooks             # once per clone (commit-msg and pre-commit hooks)
