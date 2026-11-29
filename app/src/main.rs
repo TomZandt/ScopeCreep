@@ -1406,8 +1406,8 @@ impl AppWindow {
         self.window.request_redraw();
     }
 
-    /// A key: a hotkey does its command (by default Ctrl+1 to 9 shows a layout and Ctrl+Shift+1 to 9 saves one;
-    /// the Window is still, nothing shows); while a layout name is being typed, the keys type it. winit gives keys
+    /// A key: a hotkey does its command (the defaults are in `commands.rs`, such as Ctrl+1 to 9 going to a page);
+    /// while a name is being typed, the keys type it. winit gives keys
     /// only to the focused window, so the app never takes keys from Resolve.
     fn key(&mut self, event: &winit::event::KeyEvent) {
         if event.state != ElementState::Pressed {

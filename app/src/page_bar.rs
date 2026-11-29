@@ -1,6 +1,6 @@
 //! The Page bar (#212, spec #196, ADR 0041): between the menu bar row and the Panels, a tab for each page, a **+**
 //! after the last one and the Auto layout, Auto resize and Add panel buttons at its right end. The first nine tabs read "[1] Colour": the number is
-//! the tab's position, so the Ctrl+number that goes to it shows, and a tenth page onward has none. Pure: no GPU, no
+//! the tab's position, so the Ctrl+number that goes to it shows; there are at most nine pages (`MAX_PAGES`). Pure: no GPU, no
 //! window. Tabs, "+" and Add panel are chips, so they draw through the style tokens.
 //!
 //! The bar always shows the current page's tab: with more tabs than room, it starts at the first tab that lets the

@@ -3,7 +3,8 @@
 #   no   only Test builds do, so it can be tried on its machine first
 # Set a platform to yes only once its UHD 50 check has passed on that build (GLOSSARY, Release; macOS's 1080p 50
 # exception is ADR 0059), and in the same change name it in packaging/shared/requirements.md (then
-# scripts/doc-fragments.sh sync) and the GitHub repo's description and topics (`gh repo edit --description ... --add-topic <platform>`).
+# scripts/doc-fragments.sh sync), give it a badge at the top of README.md (check-done.sh checks), and add it to the
+# GitHub repo's description and topics (`gh repo edit --description ... --add-topic <platform>`).
 #
 # platform  in Releases
 linux       yes

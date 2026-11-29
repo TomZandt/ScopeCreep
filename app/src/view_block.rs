@@ -1,8 +1,8 @@
 //! The view block (#224, spec #196, ADR 0042): Fit, the Panel's zoom readout and Link, at the top right of every
-//! Panel's title bar, between the Panel's own chips and the settings button. Pure: no GPU, no window. The block is on
-//! every Panel, scopes included, so it is always in the same place; where nothing zooms (a Scope, or a picture
-//! before its first frame) it is drawn disabled and greyed and hits nothing. Its layout depends on the title bar's
-//! right edge and the display scale alone, never on what the readout says.
+//! picture Panel's title bar (never a Scope's, ADR 0044), between the Panel's own chips and the settings button. Pure:
+//! no GPU, no window. Before a picture's first frame nothing zooms, so the block is drawn disabled and greyed and hits
+//! nothing. Its layout depends on the title bar's right edge and the display scale alone, never on what the readout
+//! says.
 use crate::components::{Align, Chip, Face, Prim, State, contains, text, text_width};
 use crate::style;
 

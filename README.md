@@ -1,12 +1,24 @@
 # ScopeCreep
 
-[![Release](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases)](https://github.com/TomZandt/ScopeCreep/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/TomZandt/ScopeCreep/rust.yml?branch=main&label=build)](https://github.com/TomZandt/ScopeCreep/actions/workflows/rust.yml)
-[![License: ScopeCreep Licence 1.0](https://img.shields.io/badge/license-ScopeCreep%20Licence%201.0-blue)](LICENSE.md)
+[![Linux](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=Linux)](https://github.com/TomZandt/ScopeCreep/releases)
+[![macOS](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=macOS)](https://github.com/TomZandt/ScopeCreep/releases)
+[![Windows](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=Windows)](https://github.com/TomZandt/ScopeCreep/releases)
 
 Real-time video scopes for DaVinci Resolve, on their own screen. For Linux, Windows and macOS.
 
-ScopeCreep shows the picture Resolve is playing in a window of its own, next to its scopes: a luma waveform with Colorise, a vectorscope, false colour, skin tone, saturation, gamut warning and more. Put it on a second monitor and arrange the Panels the way you work.
+ScopeCreep shows the picture Resolve is playing in a window of its own, next to its scopes. Put it on a second monitor and arrange the Panels the way you work: the layout is fully flexible (add, move, tab, resize and copy Panels), and each layout you build is kept as a page you can switch to. Panels include:
+
+- **Channel Viewer:** the picture itself, with Y, R, G and B channel chips and a Loupe
+- **Waveform:** luma, or Y R G B, with Colorise
+- **Vectorscope:** 100 % and 200 % side by side
+- **False Colour - Arri** and **False Colour - Stops**
+- **Skin Tone**
+- **Saturation**
+- **Gamut Warning**
+- **Neutrals**
+- **Chromaticity:** the CIE 1931 diagram with your colour spaces' gamuts
+
+It is built to be:
 
 - **Accurate.** Every pixel is measured at full resolution in 32-bit float, in your project's own colour space. Anything that isn't exact is labelled as approximated.
 - **Invisible.** Turning ScopeCreep on does not change Resolve's playback frame rate.
