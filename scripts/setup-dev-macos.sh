@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Set up a macOS machine with the toolchain shared by every OS (spec #235): installs whatever of these is missing and
 # skips what is there. The Sender is then built with scripts/build-sender-macos.sh.
-#   Xcode command line tools, Homebrew, then with Homebrew: git, gh, rustup, cmake, python3.
+#   Xcode command line tools, Homebrew, then with Homebrew: git, gh, rustup, cmake, python3; then the licence tools
+#   (scripts/install-licence-tools.sh).
 #   scripts/setup-dev-macos.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,6 +30,7 @@ if have rustup && ! have cargo; then
   echo "Add rustup's bin folder to PATH if cargo is still not found (brew prints it)."
 fi
 have rustup && rustup component add rustfmt clippy >/dev/null 2>&1 || true
+bash scripts/install-licence-tools.sh
 
 git config core.hooksPath .githooks
 

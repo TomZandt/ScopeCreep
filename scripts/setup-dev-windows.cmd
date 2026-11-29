@@ -26,6 +26,7 @@ if not defined CUDA_PATH if not exist "%ProgramFiles%\NVIDIA GPU Computing Toolk
 if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" if not exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" %W% JRSoftware.InnoSetup
 
 where rustup >nul 2>&1 && rustup default stable-msvc >nul
+where cargo >nul 2>&1 && bash scripts/install-licence-tools.sh
 git config core.hooksPath .githooks
 where nvidia-smi >nul 2>&1 || echo No nvidia-smi: install a current NVIDIA driver.
 echo.

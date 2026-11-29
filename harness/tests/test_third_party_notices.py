@@ -86,3 +86,11 @@ class ScriptTest(unittest.TestCase):
         self.assertNotIn("&quot;", crates)
         # Only the crates of the target asked for: no Windows or macOS-only crate in Linux's notices.
         self.assertNotRegex(crates, r"\n  (windows-sys|muda) \d")
+
+
+class LicenceToolVersionsTest(unittest.TestCase):
+    def test_setup_installs_the_cargo_about_ci_uses(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        ci = re.search(r"tool: cargo-about@([0-9.]+)", (root / ".github/workflows/release.yml").read_text()).group(1)
+        local = re.search(r"want cargo-about ([0-9.]+)", (root / "scripts/install-licence-tools.sh").read_text()).group(1)
+        self.assertEqual(ci, local)

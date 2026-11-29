@@ -84,6 +84,7 @@ jobs:
       # the app is built from on this platform, generated from Cargo.lock. cargo-about pinned, as a prebuilt binary.
       - uses: taiki-e/install-action@v2.90.11
         with:
+          # The same version as scripts/install-licence-tools.sh (a harness test checks).
           tool: cargo-about@0.9.3
       - name: Third-party notices
         run: scripts/third-party-notices.sh target/THIRD-PARTY-NOTICES.txt
