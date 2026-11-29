@@ -1,6 +1,6 @@
 # View controls live in a view strip on the menu bar, and title bars are three fixed zones
 
-> **Superseded in part by [ADR 0042](0042-view-controls-return-to-every-panel-title-bar.md) (#224):** the view strip is gone; Fit, the zoom readout and Link are a block on every Panel's title bar. The three zones and the chip-order rule below stand.
+> **Superseded in part by [ADR 0042](0042-view-controls-return-to-every-panel-title-bar.md) (#224):** the view strip is gone; Fit, the zoom readout and Link are a block on every picture Panel's title bar (never a scope's, [ADR 0044](0044-the-brand-accent-and-the-hairline-look.md)). The three zones and the chip-order rule below stand.
 
 Date: 2026-11-20 (spec #196). See ADR 0013, ADR 0035.
 

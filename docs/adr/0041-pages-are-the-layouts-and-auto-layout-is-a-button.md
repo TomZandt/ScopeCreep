@@ -1,5 +1,7 @@
 # Pages are the layouts, and Auto layout and Auto resize are one-shot buttons per page
 
+> **Note, 2026-11-29:** there are at most nine pages (`MAX_PAGES` in `app/src/pages.rs`), so every tab shows its number and "a tenth page onward" below never happens. The Page bar sits under the menu bar row, since the Colour Setup line moved into that row ([ADR 0042](0042-view-controls-return-to-every-panel-title-bar.md)).
+
 Date: 2026-11-20 (spec #196). See ADR 0030, ADR 0036, ADR 0038.
 
 The nine named layouts (ADR 0030) are a menu and a hotkey: nothing on screen says they exist, and recalling one replaces the arrangement being worked on. Separately, a layout drawn for 16:9 fits other footage badly, and the product owner wanted one press to fit the page to the footage, not a Window that moves by itself.

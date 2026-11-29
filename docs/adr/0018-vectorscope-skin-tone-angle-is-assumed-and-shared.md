@@ -1,5 +1,7 @@
 # The skin-tone line's angle is assumed, held in one shared constant, and never labelled as matching Resolve
 
+> **Superseded in part by the update at the end (#60, 2026-11-17):** the angle is no longer assumed. It was measured from Resolve 21.2's own vectorscope and is 123° (`SKIN_TONE_LINE_DEGREES` in `app/src/skin_tone.rs`); the 134.5° and the `TODO(#60)` below are gone. Keeping it in one shared constant stands.
+
 Spec #49 asks for a skin-tone line "at the same angle as Resolve's vectorscope". That angle has not been measured: the ticket that will (#60) needs a person at Resolve, and it blocked the vectorscope.
 
 ## Decision

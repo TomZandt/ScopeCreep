@@ -1,5 +1,7 @@
 # The Feed keeps its bytes and takes each platform's shared-memory name
 
+> **Note, 2026-11-29:** macOS is the one exception to the UHD 50 rule in the last decision: it joined the Releases on a 1080p 50 check ([ADR 0059](0059-macos-ships-on-a-1080p50-check.md)).
+
 The Feed lives at `/dev/shm/scopecreep-feed`, a path that exists only on Linux. ScopeCreep is coming to Windows (NVIDIA, CUDA) and macOS (Apple Silicon, Metal), so the Sender and the app need another way to find the same memory on those platforms without adding any cost to Resolve's render (ADR 0003).
 
 ## Decision

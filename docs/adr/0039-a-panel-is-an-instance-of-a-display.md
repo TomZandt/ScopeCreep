@@ -1,5 +1,7 @@
 # A Panel is an instance of a display, so a display can be on the Window more than once
 
+> **Note, 2026-11-29:** since #222 the Add list offers ten displays (Gamut Warning, Neutrals and Chromaticity came back), listed A to Z.
+
 Date: 2026-11-20 (spec #196). See ADR 0013, ADR 0015, ADR 0038.
 
 A colourist wants four clean pictures, each on its own channel or crop, or two Vectorscopes. Today a Panel is its display: one of each, and the settings, the Loupe's state and the saved layout all name the display.

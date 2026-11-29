@@ -1,5 +1,7 @@
 # The last Sender in the frame drives the Feed, and more than one active Sender is a warning
 
+> **Note, 2026-11-29: decided but not built yet (#38).** The Sender and the app still follow milestone 1's rule: among Senders in one Resolve rendering the same frames in step, the one created first (the lowest instance number) drives and the others are flagged, and every in-step Sender still copies (`app/src/senders.rs`, `feed/PROTOCOL.md` "More than one Sender").
+
 A project can hold more than one Sender: one left on a clip node, another on the timeline node, or two in step on a grade. Each frame Resolve renders then reaches several Senders, and the app needs one picture. Milestone 1 settled this with a rule colourists cannot see (the instance Resolve created first in its process, #19), and every Sender copied every frame, so two Senders in step could drop frames as "Sender busy" (#38).
 
 ## Decision

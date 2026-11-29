@@ -1,5 +1,9 @@
 # 0036: Every app command is in one table, and the user's hotkeys are kept as changes from its defaults
 
+> **Superseded in part by [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md):** the layout-slot Commands are gone. The default hotkeys are now Ctrl+1 to 9 (go to page 1 to 9), Z (the Fit toggle), Ctrl+F (fill the Window) and Ctrl+Z (Undo layout change); Ctrl+Shift+1 to 9 are no longer defaults. Ctrl is Cmd on a Mac: a hotkey is stored as Ctrl, so a file written on Linux reads the same on a Mac (#254). The one table, the key-position rule, the reserved keys and the file format stand.
+>
+> **Note, 2026-11-29:** `~/.config/scopecreep` below is the Linux settings folder (`$XDG_CONFIG_HOME/scopecreep` when that is set). On macOS it is `~/Library/Application Support/ScopeCreep` and on Windows `%APPDATA%\ScopeCreep` (`app/src/platform/`).
+
 Date: 2026-11-20 (#146, spec #142). See ADR 0030.
 
 ## Decision

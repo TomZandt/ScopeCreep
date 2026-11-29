@@ -1,5 +1,7 @@
 # Panel settings are lists of choices, kept by display name in a plain-text file, in a menu the app draws itself
 
+> **Note, 2026-11-29:** `~/.config/scopecreep` below is the Linux settings folder (`$XDG_CONFIG_HOME/scopecreep` when that is set). On macOS it is `~/Library/Application Support/ScopeCreep` and on Windows `%APPDATA%\ScopeCreep` (`app/src/platform/`).
+
 _Since 2026-11-19 a setting may also be an amount set with a slider; see the last note. "Never free numbers" below holds for lists; an amount is bounded by its range._
 
 ## Decision

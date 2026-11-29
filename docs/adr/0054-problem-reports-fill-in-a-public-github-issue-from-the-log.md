@@ -1,5 +1,7 @@
 # Problem reports fill in a public GitHub issue from the log, and the user only has to submit it
 
+> **Note, 2026-11-29:** Report a problem's preview has an optional "What happened" box the user may type into before Open on GitHub (`app/src/report_preview.rs`), so "there is no typing" below holds only for the crash strip's Report.
+
 Date: 2026-11-27. Amends the "one network call" line in ADR 0048 and the Help menu entry in GLOSSARY.md.
 
 Public builds for Linux, macOS and Windows reach people we cannot ask "what GPU, what OS, what happened?". Report a problem sent only the version and Feed protocol.

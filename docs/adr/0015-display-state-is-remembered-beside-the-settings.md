@@ -1,5 +1,7 @@
 # What a display moves by hand is remembered beside the settings, not as a setting
 
+> **Note, 2026-11-29:** `~/.config/scopecreep` below is the Linux settings folder (`$XDG_CONFIG_HOME/scopecreep` when that is set). On macOS it is `~/Library/Application Support/ScopeCreep` and on Windows `%APPDATA%\ScopeCreep` (`app/src/platform/`).
+
 ## Decision
 
 - A display can remember values the user changes by hand and the menu does not offer: the Loupe's position and zoom. They are *state*, not settings: free values that the display checks itself and replaces with its default when they are not sensible (a zoom outside 100 to 800 %, a position outside the Panel).
