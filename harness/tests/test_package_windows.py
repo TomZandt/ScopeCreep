@@ -225,9 +225,9 @@ class TestBuildPlatformsTest(unittest.TestCase):
     def test_a_value_other_than_yes_or_no_fails(self):
         self.assertNotEqual(self.read("windows maybe\n").returncode, 0)
 
-    def test_windows_is_in_test_builds_but_not_in_releases_until_its_bench_passes(self):
-        # #252 sets windows to yes in packaging/platforms.txt once uhd50_bench passes there, and changes this test.
-        self.assertNotIn("windows", run([PLATFORMS]).stdout.split())
+    def test_windows_is_in_test_builds_and_releases_now_its_bench_has_passed(self):
+        # #252: uhd50_bench passed on Windows, so packaging/platforms.txt has windows yes.
+        self.assertIn("windows", run([PLATFORMS]).stdout.split())
         self.assertIn("windows", run([PLATFORMS, "--test-builds"]).stdout.split())
 
 
