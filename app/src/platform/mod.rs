@@ -37,23 +37,6 @@ fn window_icon_from(rgba: &[u8]) -> Option<winit::window::Icon> {
     winit::window::Icon::from_rgba(rgba.to_vec(), side, side).ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::window_icon_from;
-
-    #[test]
-    fn a_square_rgba_image_makes_a_window_icon() {
-        assert!(window_icon_from(&[255; 64 * 64 * 4]).is_some());
-    }
-
-    #[test]
-    fn nothing_or_a_wrong_length_makes_no_icon() {
-        assert!(window_icon_from(&[]).is_none());
-        assert!(window_icon_from(&[0; 64 * 64 * 4 - 1]).is_none());
-        assert!(window_icon_from(&[0; 64 * 63 * 4]).is_none());
-    }
-}
-
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("the app has no platform module for this OS yet (app/src/platform)");
 
@@ -105,5 +88,22 @@ fn feed_text(mut command: Command, text: &str) -> std::io::Result<()> {
         Err(std::io::Error::other(format!(
             "the clipboard tool said {status}"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_icon_from;
+
+    #[test]
+    fn a_square_rgba_image_makes_a_window_icon() {
+        assert!(window_icon_from(&[255; 64 * 64 * 4]).is_some());
+    }
+
+    #[test]
+    fn nothing_or_a_wrong_length_makes_no_icon() {
+        assert!(window_icon_from(&[]).is_none());
+        assert!(window_icon_from(&[0; 64 * 64 * 4 - 1]).is_none());
+        assert!(window_icon_from(&[0; 64 * 63 * 4]).is_none());
     }
 }

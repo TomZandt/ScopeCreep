@@ -3354,9 +3354,7 @@ impl ApplicationHandler<Wake> for App {
                         return;
                     }
                     Ok(Err(e)) => {
-                        eprintln!(
-                            "ScopeCreep: cannot update in place ({e:?}); opening the Release page"
-                        );
+                        tracing::warn!("cannot update in place ({e:?}); opening the Release page");
                         links::open_in_browser(page);
                         w.installing = None;
                     }
