@@ -390,9 +390,11 @@ struct AppWindow {
     stop: Arc<AtomicBool>,
     /// The Update check (#245): what it found, and the Window's wake-up for a check on its own thread.
     updates: Updates,
-    /// An in-place update on its own thread (#259): its answer, and the Release page to open if it failed.
+    /// An in-place update on its own thread (#259): its answer, the Release page to open if it failed, and the
+    /// version being downloaded (the status line says so while it runs).
     installing: Option<(
         std::sync::mpsc::Receiver<Result<(), updates::InstallError>>,
+        String,
         String,
     )>,
     proxy: EventLoopProxy<Wake>,
@@ -1537,17 +1539,21 @@ impl AppWindow {
                 let platform = Platform::current();
                 if !platform.installs_in_place() {
                     links::open_in_browser(&page);
-                } else if self.installing.is_none() {
+                } else if let Some((_, _, version)) = &self.installing {
+                    self.layout_notice =
+                        Some(format!("ScopeCreep {version} is already downloading."));
+                } else {
                     // Download, check and open the Installer on a thread of its own: the Window and the Feed go
                     // on. The answer arrives as a Wake (see `user_event`).
                     let (offer, running) = (offer.clone(), self.updates.running().to_string());
+                    let version = offer.version.clone();
                     let (tx, rx) = std::sync::mpsc::channel();
                     let proxy = self.proxy.clone();
                     std::thread::spawn(move || {
                         let _ = tx.send(updates::install_for_real(&offer, platform, &running));
                         let _ = proxy.send_event(Wake);
                     });
-                    self.installing = Some((rx, page));
+                    self.installing = Some((rx, page, version));
                 }
                 self.update_dialog = None;
             }
@@ -2293,9 +2299,18 @@ impl AppWindow {
         let texts = self.texts.lock().unwrap().clone();
         // Along the bottom, under the Panels: the status line, and above it, while a picture is on screen, a
         // notice in the same quiet size (it never covers the picture).
-        let notice_text = self.layout_notice.clone().or_else(|| texts.notice.clone());
-        let notice_in_status =
-            notice_text.is_some() && (texts.has_picture || self.layout_notice.is_some());
+        // An update being downloaded says so, since nothing else in the Window changes meanwhile.
+        let downloading = self
+            .installing
+            .as_ref()
+            .map(|(_, _, version)| format!("Downloading ScopeCreep {version}\u{2026}"));
+        let own_notice = self.layout_notice.is_some() || downloading.is_some();
+        let notice_text = self
+            .layout_notice
+            .clone()
+            .or(downloading)
+            .or_else(|| texts.notice.clone());
+        let notice_in_status = notice_text.is_some() && (texts.has_picture || own_notice);
         let row = style::SPACE_STATUS_ROW * scale;
         let status_height = row * if notice_in_status { 2.0 } else { 1.0 };
         // The Panels fill the window above the status line, with a margin round them and between them.
@@ -3095,7 +3110,7 @@ impl ApplicationHandler<Wake> for App {
         if let Some(w) = &mut self.window {
             // A finished in-place update: the Installer is open, so quit as on a normal close; or it failed
             // anywhere, and the Release page opens instead.
-            if let Some((rx, page)) = &w.installing {
+            if let Some((rx, page, _)) = &w.installing {
                 match rx.try_recv() {
                     Ok(Ok(())) => {
                         w.close();
