@@ -656,6 +656,8 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(EDGE * (1.0 - drawn.w) + drawn.xyz, 1.0);
     }
     discard;
+    // Never reached, but DirectX's shader compiler (FXC) rejects a function that can end without a return.
+    return vec4<f32>(0.0);
 }
 "#;
 
