@@ -8,6 +8,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Every crate's licence is one deny.toml allows (ADR 0062). Licences only: an advisory published overnight
+  # never fails a build.
+  licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          command: check
+          command-arguments: licenses
+
   fmt-clippy:
     runs-on: ubuntu-latest
     steps:

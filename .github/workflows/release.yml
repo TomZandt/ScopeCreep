@@ -61,6 +61,9 @@ jobs:
     defaults:
       run:
         shell: bash
+    # An Installer is never made without its third-party notices (ADR 0062): the package scripts fail without them.
+    env:
+      SCOPECREEP_REQUIRE_NOTICES: '1'
     steps:
       # Windows' Git would check text out with CRLF line ends, which bash and the scripts' sed do not expect.
       - name: Keep LF line ends
@@ -76,6 +79,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the app
         run: cargo build --release -p scopecreep
+
+      # The third-party notices every Installer carries (ADR 0062): THIRD-PARTY.md and the licence of every crate
+      # the app is built from on this platform, generated from Cargo.lock. cargo-about pinned, as a prebuilt binary.
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-about@0.9.3
+      - name: Third-party notices
+        run: scripts/third-party-notices.sh target/THIRD-PARTY-NOTICES.txt
 
       # The Sender needs only the CUDA runtime headers and libcudart_static.a, so the dev package
       # (no nvcc, no driver, no GPU) is enough. Ubuntu 22.04 ships it as CUDA 11.5, pinned by the runner image.
@@ -143,7 +154,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           scripts/package-linux.sh "${{ steps.version.outputs.version }}" \
-            target/release/scopecreep sender/build/scopecreep_sender.ofx.bundle dist
+            target/release/scopecreep sender/build/scopecreep_sender.ofx.bundle dist target/THIRD-PARTY-NOTICES.txt
 
       # Inno Setup 6, pinned; packaging/windows/scopecreep.iss needs 6.3 or later.
       - name: Inno Setup
@@ -156,14 +167,14 @@ jobs:
           SCOPECREEP_ISCC: '/c/Program Files (x86)/Inno Setup 6/ISCC.exe'
         run: |
           scripts/package-windows.sh "${{ steps.version.outputs.version }}" \
-            target/release/scopecreep.exe sender/build/scopecreep_sender.ofx.bundle dist
+            target/release/scopecreep.exe sender/build/scopecreep_sender.ofx.bundle dist target/THIRD-PARTY-NOTICES.txt
 
       # Unsigned: pkgbuild and productbuild come with macOS.
       - name: Package the Installer (macOS)
         if: matrix.platform == 'macos'
         run: |
           scripts/package-macos.sh "${{ steps.version.outputs.version }}" \
-            target/release/scopecreep sender/build/scopecreep_sender.ofx.bundle dist
+            target/release/scopecreep sender/build/scopecreep_sender.ofx.bundle dist target/THIRD-PARTY-NOTICES.txt
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Make the macOS Installer from a built app and a built Sender bundle (run on a Mac: it needs pkgbuild and
 # productbuild, which come with macOS).
-#   scripts/package-macos.sh VERSION APP SENDER_BUNDLE OUT_DIR
+#   scripts/package-macos.sh VERSION APP SENDER_BUNDLE OUT_DIR [NOTICES]
+# NOTICES is the third-party notices file (scripts/third-party-notices.sh), shipped as THIRD-PARTY-NOTICES.txt.
+# Without it the script warns and goes on, unless SCOPECREEP_REQUIRE_NOTICES=1 (the release workflow sets it).
 # Writes OUT_DIR/scopecreep-VERSION-macos-arm64.pkg and OUT_DIR/SHA256SUMS (a line for every Installer in
 # OUT_DIR). Fails if an input is missing. The .pkg is unsigned: it installs ScopeCreep.app to /Applications, the
-# Sender bundle to /Library/OFX/Plugins and INSTALL.txt to /Library/Application Support/ScopeCreep, and refuses
-# an Intel Mac (packaging/macos/distribution.xml).
+# Sender bundle to /Library/OFX/Plugins and INSTALL.txt and THIRD-PARTY-NOTICES.txt to /Library/Application
+# Support/ScopeCreep, and refuses an Intel Mac (packaging/macos/distribution.xml).
 set -euo pipefail
 
-if [[ $# -ne 4 ]]; then
-  echo "usage: $0 VERSION APP SENDER_BUNDLE OUT_DIR" >&2
+if [[ $# -lt 4 || $# -gt 5 ]]; then
+  echo "usage: $0 VERSION APP SENDER_BUNDLE OUT_DIR [NOTICES]" >&2
   exit 2
 fi
 version=$1 app=$2 bundle=$3 out=$4
@@ -27,6 +29,16 @@ for tool in pkgbuild productbuild; do
   command -v "$tool" >/dev/null || { echo "package-macos: $tool not found (this script runs on macOS)" >&2; exit 1; }
 done
 
+notices=${5:-}
+if [[ -n $notices ]]; then
+  [[ -s $notices ]] || { echo "package-macos: the third-party notices file is missing or empty: $notices" >&2; exit 1; }
+elif [[ ${SCOPECREEP_REQUIRE_NOTICES:-} == 1 ]]; then
+  echo "package-macos: no third-party notices given (make them with scripts/third-party-notices.sh)" >&2
+  exit 1
+else
+  echo "package-macos: WARNING: no third-party notices given, so this Installer lacks THIRD-PARTY-NOTICES.txt and must not be shared (make them with scripts/third-party-notices.sh)" >&2
+fi
+
 name=scopecreep-$version-macos-arm64
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -39,6 +51,7 @@ cp -R "$stage/app/ScopeCreep.app" "$payload/Applications/ScopeCreep.app"
 cp -R "$bundle" "$payload/Library/OFX/Plugins/scopecreep_sender.ofx.bundle"
 "$root/scripts/doc-fragments.sh" install-txt "$src/INSTALL.txt" "$stage/resources/INSTALL.txt"
 install -m644 "$stage/resources/INSTALL.txt" "$payload/Library/Application Support/ScopeCreep/INSTALL.txt"
+[[ -z $notices ]] || install -m644 "$notices" "$payload/Library/Application Support/ScopeCreep/THIRD-PARTY-NOTICES.txt"
 install -m644 "$src/welcome.txt" "$stage/resources/"
 sed "s/@VERSION@/$version/g" "$src/distribution.xml" > "$stage/distribution.xml"
 

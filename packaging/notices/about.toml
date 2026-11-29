@@ -1,0 +1,10 @@
+# cargo-about: which crates the generated third-party notices list (ADR 0062). The licences it accepts are not
+# here: scripts/third-party-notices.sh adds deny.toml's allow list as `accepted`, so there is one licence policy.
+
+# Crates that only build the app (build scripts and their dependencies) or test it are not shipped.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# The workspace's own crates (publish = false) are ScopeCreep itself.
+private = { ignore = true }
+# cargo-about's built-in fixes for crates whose licence files it cannot read on its own.
+workarounds = ["ring", "rustls", "rustix", "linux-raw-sys", "unicode-ident"]

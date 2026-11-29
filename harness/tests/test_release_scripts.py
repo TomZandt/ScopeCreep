@@ -65,8 +65,9 @@ class Fakes(unittest.TestCase):
             f.write("fake plugin")
         self.out = os.path.join(self.tmp, "out")
 
-    def package(self, version="1.2.3", app=None, bundle=None):
-        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out])
+    def package(self, version="1.2.3", app=None, bundle=None, notices=None, env=None):
+        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out, *([notices] if notices else [])],
+                   env=env)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "tests the Linux packaging and install scripts (GNU tar, Linux paths)")
@@ -87,6 +88,32 @@ class PackagingTest(Fakes):
                 self.assertIn(f"{top}/{n}", names)
             for n in ("scopecreep", "install.sh"):
                 self.assertTrue(t.getmember(f"{top}/{n}").mode & stat.S_IXUSR)
+
+    def test_the_installer_holds_the_third_party_notices_beside_install_txt_when_given_them(self):
+        notices = os.path.join(self.tmp, "notices.txt")
+        pathlib.Path(notices).write_text("the notices")
+        r = self.package(notices=notices)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with tarfile.open(os.path.join(self.out, "scopecreep-1.2.3-linux-x86_64.tar.gz")) as t:
+            member = t.getmember("scopecreep-1.2.3-linux-x86_64/THIRD-PARTY-NOTICES.txt")
+            self.assertEqual(t.extractfile(member).read(), b"the notices")
+
+    def test_without_notices_it_warns_and_with_them_required_it_fails(self):
+        r = self.package()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WARNING", r.stderr)
+        with tarfile.open(os.path.join(self.out, "scopecreep-1.2.3-linux-x86_64.tar.gz")) as t:
+            self.assertNotIn("scopecreep-1.2.3-linux-x86_64/THIRD-PARTY-NOTICES.txt", t.getnames())
+        r = self.package("1.2.4", env={"SCOPECREEP_REQUIRE_NOTICES": "1"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "scopecreep-1.2.4-linux-x86_64.tar.gz")))
+
+    def test_fails_when_the_notices_file_given_is_missing_or_empty(self):
+        self.assertNotEqual(self.package(notices=os.path.join(self.tmp, "nope.txt")).returncode, 0)
+        empty = os.path.join(self.tmp, "empty.txt")
+        open(empty, "w").close()
+        self.assertNotEqual(self.package(notices=empty).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "SHA256SUMS")))
 
     def test_sha256sums_matches_the_installer(self):
         self.package()

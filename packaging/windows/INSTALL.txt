@@ -41,4 +41,9 @@ Check your download
   and compare it with the line in SHA256SUMS (the file is on the Releases
   page).
 
+Licences
+  The third-party components ScopeCreep includes and their licences are
+  listed in THIRD-PARTY-NOTICES.txt in the folder ScopeCreep is installed
+  in (C:\Program Files\ScopeCreep unless you chose another).
+
 Help: https://github.com/TomZandt/ScopeCreep

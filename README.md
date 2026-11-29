@@ -54,7 +54,7 @@ ScopeCreep is free to use, and one person builds and maintains it. If it saves y
 
 ## Licence
 
-Free to use, including for paid work, under the [ScopeCreep Licence](LICENSE.md): use it on client work, install it across your company and change it for your own use. Selling it, sharing copies outside your company or bundling it with something else needs a commercial licence. [LICENSING.md](LICENSING.md) explains it with examples. The fonts and icons ScopeCreep bundles keep their own licences ([THIRD-PARTY.md](THIRD-PARTY.md)).
+Free to use, including for paid work, under the [ScopeCreep Licence](LICENSE.md): use it on client work, install it across your company and change it for your own use. Selling it, sharing copies outside your company or bundling it with something else needs a commercial licence. [LICENSING.md](LICENSING.md) explains it with examples. The open-source components ScopeCreep includes (fonts, icons, Rust crates, the OpenFX headers) and NVIDIA's CUDA runtime keep their own licences: [THIRD-PARTY.md](THIRD-PARTY.md) lists them, and each Installer carries the full notices as `THIRD-PARTY-NOTICES.txt`.
 
 ## How it works
 

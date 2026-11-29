@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Every Installer now includes `THIRD-PARTY-NOTICES.txt`, the licence notices of every third-party component ScopeCreep includes: the fonts and icons, the Rust crates compiled into the app on that platform, the OpenFX headers, NVIDIA's CUDA runtime in the Sender, and Inno Setup on Windows (ADR 0062). It sits beside `INSTALL.txt` in the Linux download, in the install folder on Windows and in `/Library/Application Support/ScopeCreep` on macOS.
+
 ### Changed
 - The install notes in each Installer and the README say the same things, written once: what you need (DaVinci Resolve 21, free with the Colour Setup set by hand or Studio reading it from the project; NVIDIA with CUDA on Linux and Windows, Apple Silicon on a Mac) and how to set Resolve up, with ScopeCreep on the last timeline node, since it sees the picture as it is at its node. The README is now written for the people who use ScopeCreep; building it moved to CONTRIBUTING.md.
 
