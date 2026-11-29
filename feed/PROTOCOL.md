@@ -22,7 +22,7 @@ The layout below is the same on every platform; only where the Feed lives differ
 | macOS | the POSIX shared-memory object `/scopecreep-feed` (`shm_open`): a locator naming the Feed now published (below) |
 | Windows | the named file mapping `Local\scopecreep-feed`, backed by the paging file: a locator naming the Feed now published (below) |
 
-`SCOPECREEP_FEED=<path>` overrides the location for both sides on every platform (tests use this); on Windows it is a mapping name such as `Local\scopecreep-feed-test`, on macOS a shared-memory name such as `/scopecreep-feed-test` (at most 31 bytes including the `/`, and the `.N` of a Feed's name must fit). Linux, Windows and macOS are built (the C header has code for all three, and `feed/tests/c_interop.rs` checks it against the Rust crate on Linux and macOS); the Rust crate keeps its platform calls in `feed/src/platform/`, the C header in its `scfeed_os_*` functions.
+`SCOPECREEP_FEED=<path>` overrides the location for both sides on every platform (tests use this); on Windows it is a mapping name such as `Local\scopecreep-feed-test`, on macOS a shared-memory name such as `/scopecreep-feed-test` (at most 31 bytes including the `/`, and the `.N` of a Feed's name must fit). Linux, Windows and macOS are built (the C header has code for all three, and `feed/tests/c_interop.rs` checks it against the Rust crate on Linux, macOS and Windows); the Rust crate keeps its platform calls in `feed/src/platform/`, the C header in its `scfeed_os_*` functions.
 
 ### Locator (Windows and macOS)
 
@@ -205,7 +205,7 @@ Frames are therefore delivered in order, and a slow reader loses the oldest fram
 
 ## Opening a Feed (reader)
 
-1. Open the path (on Windows, through the locator). Missing file: there is no Sender. This is a normal state, not an error.
+1. Open the path (on Windows and macOS, through the locator). Missing file: there is no Sender. This is a normal state, not an error.
 2. Map the first 4096 bytes. If `magic` does not match, the file is not a Feed.
 3. If `version_major` differs from the reader's, **stop and report both versions**. Do not read anything else.
    A different `version_minor` is compatible: minor versions only give meaning to reserved bytes.

@@ -71,8 +71,9 @@ Every commit message follows [Conventional Commits 1.0.0](https://www.convention
 | `build` | Build system, dependencies, packaging | if it affects users |
 | `ci` | CI configuration | no |
 | `chore` | Anything else (tooling, housekeeping) | no |
+| `revert` | Undoing an earlier commit | as the reverted change |
 
-**Scopes** name the part of the repo: `sender`, `feed`, `app`, `waveform`, `colour`, `accuracy`, `harness`, `prototype`, `docs`. Omit the scope when a change spans many.
+**Scopes** name the part of the repo, as in the history so far: `app`, `sender`, `feed`, `harness`, `colour`, `waveform`, `accuracy`, `packaging`, `findings`, `adr`, `readme`, and `release` for `chore(release)`. Nothing checks the scope. Omit it when a change spans many.
 
 **Breaking changes** add `!` after the type or scope (`feat(feed)!: ...`) and a `BREAKING CHANGE:` footer saying what breaks and how to move on.
 
@@ -110,6 +111,7 @@ Anything learned by testing (how Resolve behaves, what a measurement showed) is 
 - **Known limitations** a user would care about go in the changelog's release section, which becomes the Release notes. The README points there and does not repeat them.
 - **One commit per ticket on the integration branch:** ticket branches are squash-merged with a Conventional Commit message (`feat(app): luma waveform (#15)`).
 - **Merged branches and worktrees are deleted** once their work is on the integration branch or `main`.
+- **A `prototype/*` branch may be kept unmerged** while an open issue cites it; once none does, delete it.
 - **No generated data in git:** test media, renders, dumps, bench results and logs live in `.testdata/` inside the repo folder, git-ignored, so deleting the folder cleans up (CI fails on a tracked file that `.gitignore` covers). Build outputs are git-ignored too.
 - **Enforced:** run `git config core.hooksPath .githooks` once per clone; the `commit-msg` hook and the `conventions` CI workflow both run `scripts/check-commits.sh`.
 - **`main` is always releasable:** it only receives finished, reviewed work, with the changelog up to date.
@@ -147,7 +149,7 @@ Actions, "release", "Run workflow" on any branch builds the Installer for every 
 
 ### A release
 
-1. **Performance check passes, per platform:** `harness/experiments/uhd50_bench` (ADR 0003) on the build being released, on each platform marked `yes` in `packaging/platforms.txt`, before its tag. A platform is set to `yes` there only once its check has passed on that build (GLOSSARY, Release). A Test build gives the Installer to try on a platform's machine first.
+1. **Performance check passes, per platform:** `harness/experiments/uhd50_bench` (ADR 0003) on the build being released, on each platform marked `yes` in `packaging/platforms.txt`, before its tag. A platform is set to `yes` there only once its check has passed on that build (GLOSSARY, Release). The one exception is macOS, which ships on a 1080p 50 pass until UHD 50 is checked on a capable Mac (ADR 0059). A Test build gives the Installer to try on a platform's machine first.
 2. **Versioned:** the Unreleased lines moved under `## [X.Y.Z] - date` (known limitations in their own section), the version bumped, `chore(release): vX.Y.Z` merged to `main`.
 3. **Tagged:** `git tag vX.Y.Z` on that commit and push the tag. CI does the rest: the `release` workflow builds the Installer for every platform marked `yes` in `packaging/platforms.txt`, and its `publish` job fails, publishing nothing, if the tag does not match the workspace version or `CHANGELOG.md` has no section for it (`scripts/check-release-tag.sh`). Otherwise it publishes a GitHub pre-release (while `0.y.z`) named by the version, with the changelog section as notes, a Full changelog link, the platforms included, each Installer and `SHA256SUMS`. A platform not in the list is never attached. Check the Release page afterwards.
 4. **Docs current:** README (what a user needs, platforms), ADR list, findings index; the spec issue closed or its remaining tickets said.

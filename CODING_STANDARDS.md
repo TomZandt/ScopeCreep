@@ -1,6 +1,6 @@
 # Coding standards
 
-Read at review, not at implementation. Mechanical rules are checks, not text here: `cargo fmt`, `cargo clippy -D warnings`, `app/tests/style_check.rs` (style tokens) and `scripts/check-commits.sh` run in the pre-commit hook and CI. This file holds the judgement calls.
+Read at review, not at implementation. Mechanical rules are checks, not text here: `cargo fmt`, `cargo clippy -D warnings`, `app/tests/style_check.rs` (style tokens) and `scripts/check-commits.sh` run in CI; the `pre-commit` hook runs `cargo fmt --check` and the `commit-msg` hook `scripts/check-commits.sh`. This file holds the judgement calls.
 
 ## Reversal
 
