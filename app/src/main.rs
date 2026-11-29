@@ -557,6 +557,11 @@ impl AppWindow {
             &Build::current().version,
             Platform::current(),
         );
+        // Folders an earlier in-place update left in the temp folder (its Installer has long closed): swept off the
+        // Window's thread.
+        std::thread::spawn(|| {
+            updates::sweep_stale_downloads(&std::env::temp_dir(), std::process::id());
+        });
         let update_proxy = proxy.clone();
         updates.start_up(
             || updates::fetch_releases(&Build::current().version),

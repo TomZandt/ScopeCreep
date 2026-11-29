@@ -680,3 +680,155 @@ fn the_download_is_to_a_fresh_folder_and_the_name_is_never_a_path() {
     let _ = std::fs::remove_dir_all(&folder);
     let _ = std::fs::remove_dir_all(&again);
 }
+
+// --- Which URLs the app will trust to choose an Installer it runs elevated
+
+#[test]
+fn the_releases_override_accepts_github_over_https_and_this_machine() {
+    for url in [
+        "https://api.github.com/repos/TomZandt/ScopeCreep/releases",
+        "https://github.com/x",
+        "http://localhost:8000/releases.json",
+        "http://127.0.0.1:8123/releases.json",
+        "https://127.0.0.1/r",
+        "http://[::1]:9000/r",
+    ] {
+        assert!(releases_url_allowed(url), "{url}");
+    }
+}
+
+#[test]
+fn the_releases_override_refuses_every_other_server() {
+    for url in [
+        "http://api.github.com/repos/x/releases",
+        "https://evil.example/releases.json",
+        "https://github.com.evil.example/releases",
+        "https://github.com@evil.example/releases",
+        "http://192.168.1.5/releases.json",
+        "ftp://evil.example/x",
+        "api.github.com/repos",
+        "",
+    ] {
+        assert!(!releases_url_allowed(url), "{url}");
+    }
+}
+
+#[test]
+fn installer_and_checksums_come_from_github_over_https() {
+    let list = "https://api.github.com/repos/TomZandt/ScopeCreep/releases";
+    assert!(asset_url_allowed(
+        list,
+        "https://github.com/TomZandt/ScopeCreep/releases/download/v1.0.0/SHA256SUMS"
+    ));
+    assert!(asset_url_allowed(
+        list,
+        "https://objects.githubusercontent.com/x"
+    ));
+    assert!(!asset_url_allowed(list, "http://github.com/x"));
+    assert!(!asset_url_allowed(list, "https://evil.example/setup.exe"));
+    assert!(!asset_url_allowed(list, "http://localhost:8000/setup.exe"));
+}
+
+#[test]
+fn a_local_list_may_point_at_local_assets_as_well_as_github() {
+    let list = "http://localhost:8000/releases.json";
+    assert!(asset_url_allowed(list, "http://localhost:8000/setup.exe"));
+    assert!(asset_url_allowed(list, "http://127.0.0.1:8000/setup.exe"));
+    assert!(!asset_url_allowed(list, "http://evil.example/setup.exe"));
+}
+
+// --- The temporary download folders
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("scopecreep-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_sweep_chooses_old_update_folders_and_nothing_else() {
+    let temp = scratch("sweep-choice");
+    for dir in [
+        "scopecreep-update-111-aa-0",
+        "scopecreep-update-222-bb-0",
+        "scopecreep-update-2222-bb-0",
+        "scopecreep-other",
+        "unrelated",
+    ] {
+        std::fs::create_dir(temp.join(dir)).unwrap();
+    }
+    std::fs::write(temp.join("scopecreep-update-333-file"), b"x").unwrap();
+    let mut chosen: Vec<String> = stale_download_folders(&temp, 222)
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    chosen.sort();
+    // not this process's (222-), though 2222 is another process's; not a file; not another name
+    assert_eq!(
+        chosen,
+        ["scopecreep-update-111-aa-0", "scopecreep-update-2222-bb-0"]
+    );
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn the_sweep_removes_what_it_chose() {
+    let temp = scratch("sweep-remove");
+    let old = temp.join("scopecreep-update-111-aa-0");
+    let mine = temp.join(format!("scopecreep-update-{}-aa-0", std::process::id()));
+    for dir in [&old, &mine] {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join("setup.exe"), b"x").unwrap();
+    }
+    sweep_stale_downloads(&temp, std::process::id());
+    assert!(!old.exists());
+    assert!(mine.exists());
+    let _ = std::fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn a_failed_install_removes_its_folder_and_a_launched_one_keeps_it() {
+    let offer = Offer {
+        version: "1.2.3".into(),
+        release_url: String::new(),
+        installer_url: "installer".into(),
+        sums_url: "sums".into(),
+    };
+    let temp = scratch("install-into");
+    let failed = temp.join("failed");
+    std::fs::create_dir(&failed).unwrap();
+    let result = install_into(&failed, &offer, Platform::Windows, |_| None, |_| Ok(()));
+    assert_eq!(result, Err(InstallError::Download));
+    assert!(!failed.exists());
+
+    let digest = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(b"abc")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let sums = format!("{digest}  scopecreep-1.2.3-windows-x86_64-setup.exe\n");
+    let kept = temp.join("kept");
+    std::fs::create_dir(&kept).unwrap();
+    let result = install_into(
+        &kept,
+        &offer,
+        Platform::Windows,
+        |url| {
+            Some(if url == "sums" {
+                sums.clone().into_bytes()
+            } else {
+                b"abc".to_vec()
+            })
+        },
+        |_| Ok(()),
+    );
+    assert_eq!(result, Ok(()));
+    assert!(
+        kept.join("scopecreep-1.2.3-windows-x86_64-setup.exe")
+            .exists()
+    );
+    let _ = std::fs::remove_dir_all(&temp);
+}

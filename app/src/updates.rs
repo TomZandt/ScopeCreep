@@ -195,11 +195,58 @@ pub fn user_agent(version: &str) -> String {
 /// The Accept header the check sends, as GitHub asks of its API. The only header besides the User-Agent.
 pub const ACCEPT: &str = "application/vnd.github+json";
 
-/// Where the list of Releases is read: GitHub's, or `SCOPECREEP_RELEASES_URL` when set and not empty.
+/// The scheme and host of `url` (lower-case, no port), when it is a plain `scheme://host[:port]/...` with no
+/// user information. `None` for anything else, so a trick like `https://github.com@evil.example/` is refused.
+fn scheme_and_host(url: &str) -> Option<(String, String)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.contains('@') || scheme.is_empty() {
+        return None;
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split_once(']')?.0
+    } else {
+        authority.split(':').next()?
+    };
+    (!host.is_empty()).then(|| (scheme.to_ascii_lowercase(), host.to_ascii_lowercase()))
+}
+
+fn is_local_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+/// May `SCOPECREEP_RELEASES_URL` point the check at `url`? Whoever sets it chooses the Installer the app runs
+/// elevated, so only GitHub over https is accepted, or a server on this machine (any scheme), which is what
+/// trying the Update by hand needs.
+pub fn releases_url_allowed(url: &str) -> bool {
+    scheme_and_host(url).is_some_and(|(scheme, host)| {
+        is_local_host(&host)
+            || (scheme == "https" && (host == "github.com" || host == "api.github.com"))
+    })
+}
+
+/// May the Installer or the checksums be fetched from `asset_url`, given the list of Releases came from
+/// `list_url`? From GitHub's own hosts over https (a Release asset is on github.com and served from
+/// githubusercontent.com), or from this machine when the list itself came from this machine.
+pub fn asset_url_allowed(list_url: &str, asset_url: &str) -> bool {
+    let Some((scheme, host)) = scheme_and_host(asset_url) else {
+        return false;
+    };
+    let github = scheme == "https"
+        && (host == "github.com"
+            || host == "api.github.com"
+            || host.ends_with(".githubusercontent.com"));
+    let local = is_local_host(&host)
+        && scheme_and_host(list_url).is_some_and(|(_, list_host)| is_local_host(&list_host));
+    github || local
+}
+
+/// Where the list of Releases is read: GitHub's, or `SCOPECREEP_RELEASES_URL` when set, not empty and allowed
+/// ([`releases_url_allowed`]; any other value is ignored).
 fn releases_url() -> String {
     std::env::var(RELEASES_URL_ENV)
         .ok()
-        .filter(|v| !v.is_empty())
+        .filter(|v| releases_url_allowed(v))
         .unwrap_or_else(links::releases_api)
 }
 
@@ -348,13 +395,69 @@ pub fn install_for_real(
     running: &str,
 ) -> Result<(), InstallError> {
     let folder = fresh_download_folder().map_err(|_| InstallError::Save)?;
-    install(
+    let list_url = releases_url();
+    install_into(
+        &folder,
         offer,
         platform,
-        |url| download(url, running),
-        |name, bytes| save_download(&folder, name, bytes),
+        |url| {
+            if asset_url_allowed(&list_url, url) {
+                download(url, running)
+            } else {
+                None
+            }
+        },
         crate::platform::open_installer,
     )
+}
+
+/// [`install`] with the downloads saved in `folder`, which is removed again if the install fails. After a
+/// success the Installer is running from it, so it stays until a later start-up sweeps it
+/// ([`sweep_stale_downloads`]).
+pub fn install_into(
+    folder: &std::path::Path,
+    offer: &Offer,
+    platform: Platform,
+    fetch: impl Fn(&str) -> Option<Vec<u8>>,
+    launch: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+) -> Result<(), InstallError> {
+    let result = install(
+        offer,
+        platform,
+        fetch,
+        |name, bytes| save_download(folder, name, bytes),
+        launch,
+    );
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+    result
+}
+
+/// The `scopecreep-update-*` folders in `temp` that an earlier run left (every one not made by process
+/// `current_pid`, whose own download may be in progress).
+pub fn stale_download_folders(temp: &std::path::Path, current_pid: u32) -> Vec<std::path::PathBuf> {
+    let own = format!("scopecreep-update-{current_pid}-");
+    let Ok(entries) = std::fs::read_dir(temp) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("scopecreep-update-") && !name.starts_with(&own)
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// Remove the folders [`stale_download_folders`] finds. A folder whose Installer is still running cannot be
+/// removed; it stays and is tried again at the next start-up.
+pub fn sweep_stale_downloads(temp: &std::path::Path, current_pid: u32) {
+    for folder in stale_download_folders(temp, current_pid) {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 /// What the user chose about updates, kept in its own file next to the accent.

@@ -11,7 +11,7 @@ On Windows the Update button used to open the Release page and leave the downloa
 - Any failure (download, missing or wrong checksum, write, launch) opens the Release page instead, so the user is never left with nothing.
 - Windows opens the Installer with ShellExecute's "open" verb (`platform::open_installer`), so Windows shows its administrator prompt for the per-machine Installer. A plain process start of an exe that requires elevation fails. Once the request is accepted the app quits as on a normal close; the Installer closes any copy still running.
 - Linux keeps opening the Release page. macOS does too until its platform module and Installer exist (#236); then only `Platform::installs_in_place` and `open_installer` change.
-- The downloads send the same generic User-Agent as the check. `SCOPECREEP_RELEASES_URL` (unset in normal use) points the check at another list of Releases, so an update can be tried by hand against a local server.
+- The downloads send the same generic User-Agent as the check. `SCOPECREEP_RELEASES_URL` (unset in normal use) points the check at another list of Releases, so an update can be tried by hand against a local server. Whoever sets it chooses the Installer the app runs elevated, so it is honoured only for an https GitHub address or a server on this machine (localhost, 127.0.0.1, ::1), and the Installer and SHA256SUMS addresses must be GitHub's over https (or on this machine when the list is); anything else is ignored. A failed update removes its temporary folder, and start-up removes the ones earlier runs left.
 
 ## Considered options
 
