@@ -11,7 +11,10 @@ def testdata_root(environ):
 
 ROOT = testdata_root(os.environ)
 BENCH = os.path.join(ROOT, "bench")
-STAGING = os.environ.get("SCOPECREEP_RENDER_STAGING") or os.path.join(ROOT, "render-staging")
+# Resolve renders only into its Media Storage locations ("Render Path Inaccessible" elsewhere), so render staging
+# cannot live in .testdata/: it defaults to ~/Videos, the Linux reference machine's location, and the render step
+# empties it afterwards. SCOPECREEP_RENDER_STAGING overrides it for a machine whose Media Storage differs.
+STAGING = os.environ.get("SCOPECREEP_RENDER_STAGING") or os.path.join(os.path.expanduser("~"), "Videos", "scopecreep-test-render-tmp")
 MEDIA = os.path.join(ROOT, "media")
 RENDERS = os.path.join(ROOT, "renders")
 DUMPS = os.path.join(ROOT, "dumps")

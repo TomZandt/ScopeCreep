@@ -24,6 +24,11 @@ class TestDataRoot(unittest.TestCase):
         for p in (paths.MEDIA, paths.RENDERS, paths.DUMPS, paths.SHOTS, paths.BENCH):
             self.assertEqual(os.path.commonpath([p, paths.ROOT]), paths.ROOT)
 
+    def test_render_staging_is_outside_the_repo_where_resolve_can_render(self):
+        # Resolve only renders into its Media Storage locations (~/Videos by default), never into .testdata/
+        self.assertFalse(os.path.abspath(paths.STAGING).startswith(os.path.abspath(paths.ROOT)))
+        self.assertEqual(paths.STAGING, os.path.join(os.path.expanduser("~"), "Videos", "scopecreep-test-render-tmp"))
+
 
 if __name__ == "__main__":
     unittest.main()
