@@ -3,8 +3,8 @@
 Answers, on an Apple Silicon Mac, before the macOS Sender is designed (#236): how does Resolve hand a plugin each
 frame under Metal (buffer type, storage mode, command queue), what does it cost to copy a UHD float frame (about 132.7 MB)
 into POSIX shared memory, and is it better to blit into our own buffer first or straight into the shared memory?
-Only the findings carry forward; this code does not. **It was written on Linux and has never been compiled.** Expect
-to fix a small compile error or two; send them back and they get fixed.
+Only the findings carry forward; this code does not. It was written on Linux, then built and run on an Apple M4 Mac on
+2026-11-27 (`docs/findings/253-metal-handoff.md`). The real Sender's Metal path came after it, in #255.
 
 The probe passes the picture through unchanged (a GPU blit on Resolve's own queue, not waited for), logs every render, and for
 the first 30 full-size renders times the copy into shared memory three ways. Those timing copies wait for the GPU, so
