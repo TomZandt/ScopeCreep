@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases)](https://github.com/TomZandt/ScopeCreep/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/TomZandt/ScopeCreep/rust.yml?branch=main&label=build)](https://github.com/TomZandt/ScopeCreep/actions/workflows/rust.yml)
 ![Linux: released](https://img.shields.io/badge/Linux-released-brightgreen)
-![Windows: testing](https://img.shields.io/badge/Windows-testing-yellow)
+![Windows: released](https://img.shields.io/badge/Windows-released-brightgreen)
 ![macOS: in development](https://img.shields.io/badge/macOS-in%20development-lightgrey)
 ![Requires DaVinci Resolve Studio](https://img.shields.io/badge/requires-DaVinci%20Resolve%20Studio-informational)
 
