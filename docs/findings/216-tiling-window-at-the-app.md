@@ -1,5 +1,7 @@
 # 216: the tiling Window at the app (first looks, 2026-11-22)
 
+> **Since then (2026-11-29):** the least Window is now 1420 x 764, not the 1420 x 833 below (ADR 0047, `app/tests/min_window.rs`).
+
 Copied from the product owner's checks at the app, a UHD monitor, with the Feed from `feed-synth` (no Resolve). Two looks: the first, on the build of the 20 tickets of spec #196; the second, a guided pass of ten steps on the build after #224 and #225.
 
 ## First look: what was wrong, and where it went

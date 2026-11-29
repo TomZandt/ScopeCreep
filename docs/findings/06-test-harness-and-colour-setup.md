@@ -1,5 +1,7 @@
 # #6 Stage 0: Resolve test harness and Colour Setup by script
 
+> **Since then (2026-11-29):** of the keys listed below, `colorSpaceOutputToneMapping` is dead in Resolve 21.2: it reads back but changes nothing, and tone mapping is `outputDRT` (#21, finding [10](10-published-maths-accuracy.md)). The app still reads only the dead key: open bug [#218](https://github.com/TomZandt/scopecreep/issues/218).
+
 > Copied from the GitHub issue comments on TomZandt/scopecreep#6 so the findings live in the repo. The issue is the original; this is the durable record.
 
 ## Comment (2026-11-13)

@@ -1,5 +1,7 @@
 # #171: the toolbar at the minimum Panel width
 
+> **Since then (2026-11-29):** the least Panel width is now 255 px, not 120 (ADR 0044; `SPACE_MIN_PANEL_WIDTH` in `app/src/style.rs`). The fitting rule below still applies.
+
 What ticket #171 showed on 2026-11-20, at the pure toolbar seam (`app/tests/toolbar.rs`) and the picture Panel seam (`app/tests/picture_panels_zoom_seam.rs`, GPU, headless).
 
 - Before: `Toolbar::fit_to` only shortened the zoom chip ("Fit 75 %" to "75 %"), and the title bar's layout pinned the chip row to the left pad when it was too wide, so on a narrow Panel the chips ran under the settings button and past the bar. The old test checked 190 px, where the clean picture's five chips just about fit without its zoom and link chips; in the app, with them, the clean picture needs about 290 px.

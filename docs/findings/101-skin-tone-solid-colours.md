@@ -1,4 +1,4 @@
-# 101: Skin Tone colours strong enough to read at a glance
+# #101: Skin Tone colours strong enough to read at a glance
 
 Proven at the Feed seam (`app/tests/skin_tone_seam.rs`), not at Resolve:
 

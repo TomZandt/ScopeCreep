@@ -1,5 +1,7 @@
 # #17 Output Conversion on the GPU: accuracy against Resolve
 
+> **Since then (2026-11-29):** the tone-mapping key `colorSpaceOutputToneMapping` used below is dead in Resolve 21.2: it reads back but changes nothing, and tone mapping is the Output DRT, script key `outputDRT` (#21, finding [10](10-published-maths-accuracy.md)). So the `dwg-pq-tmon` row was in fact tone mapping off. The app still reads only the dead key, so a project with an Output DRT is labelled exact: open bug [#218](https://github.com/TomZandt/scopecreep/issues/218).
+
 What ticket #17 measured while building the Output Conversion. DaVinci Resolve 21.2.0.6 Studio on Linux, RTX 3070 Ti, with the real Sender (probe-alias dev build) on every `scopecreep-test-*` timeline node. Every Resolve step ran under the shared `~/scopecreep-testdata/resolve.lock`.
 
 ## Method

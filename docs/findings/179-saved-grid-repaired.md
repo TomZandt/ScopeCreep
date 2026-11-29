@@ -1,5 +1,7 @@
 # #179: a saved Panel grid from a large window is repaired, not refused
 
+> **Since then (2026-11-29):** the grid and the named layouts were replaced by a layout tree of tab groups and pages (ADR 0038 to 0041; findings [204](204-layout-tree.md) and [212](212-pages.md)); a saved grid is converted to a tree when it is read.
+
 What ticket #179 showed on 2026-11-20, at the pure seam (`app/tests/panel_grid.rs`, `app/tests/layouts_seam.rs`), headless.
 
 - The bug was real: a row dragged to its minimum (105 px) in a 2560 x 1440 window's Panel area (2536 x 1400) has a weight of about 0.077, which is about 52 px in the reference area (1256 x 716, the default window). `PanelGrid::from_text` refused that, so the whole saved grid, and a named layout saved that way, came back as the default.

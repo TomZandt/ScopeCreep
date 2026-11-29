@@ -1,5 +1,7 @@
 # #16 Reading the Colour Setup by script while Resolve runs
 
+> **Since then (2026-11-29):** the tone-mapping key `colorSpaceOutputToneMapping` behind the `dwg-pq-tmon` project is dead in Resolve 21.2: it reads back but changes nothing, and tone mapping is the Output DRT, script key `outputDRT` (#21, finding [10](10-published-maths-accuracy.md)). The app still reads only the dead key: open bug [#218](https://github.com/TomZandt/scopecreep/issues/218).
+
 What ticket #16 learned by testing DaVinci Resolve 21.2.0.6 Studio on Linux, with the app, its scripting helper (`app/resolve/colour_setup_helper.py`, ADR 0006) and the real Sender (probe-alias build) on the timeline node. Scripts used are described below; every Resolve step ran under the shared `~/scopecreep-testdata/resolve.lock`.
 
 ## Every harness test project reads correctly
