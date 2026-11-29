@@ -15,6 +15,9 @@ Verified on the reference machine (Windows 11, RTX 3070 Ti, Resolve Studio 21.2)
 
 - **Commit identity.** Commits use your GitHub noreply address (`git config --local user.email <id>+<user>@users.noreply.github.com`), never a personal or work one; the pre-commit hook and CI check it (`scripts/check-identity.sh`, CONTRIBUTING.md).
 - You cannot restart Resolve. Ask the user to when a check needs it.
+- You cannot answer a UAC prompt: an install that needs admin rights (the CUDA toolkit, Visual Studio, the setup `.exe`, `cmake --install` into Program Files) fails from your shell (a silent `winget` install exits with code 8). Ask the user to run it from an administrator prompt.
+- You may not be allowed to capture the screen or inspect other processes' windows: ask the user for a screenshot instead of working around it.
+- The setup `.exe` starts the app when it finishes: close it before a UHD 50 run, or the "Sender on, no app" case has the app attached.
 - Work on a branch off `integration/235-windows-port` (e.g. `windows-fixes`). Never push to `main`. Push fixes to that branch only when the user says to.
 - Conventional Commits, one fix per commit, `(#<ticket>)` in the subject. Fix Windows-only bugs yourself, keep Linux behaviour unchanged, and never weaken a test to make it pass.
 - Resolve never waits for ScopeCreep (ADR 0003): if a fix risks Resolve's playback rate, stop and report.

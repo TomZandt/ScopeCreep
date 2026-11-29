@@ -60,6 +60,9 @@ Before reporting a ticket, a spec run or a release finished, run `scripts/check-
 
 Follow "Keeping the repo clean" in `CONTRIBUTING.md`: work to do lives only in GitHub issues; ticket branches are squash-merged with one Conventional Commit; merged branches and worktrees are deleted; no generated data in git; `main` is always releasable. `scripts/check-commits.sh` checks commit messages (also run by the `commit-msg` hook and CI).
 
+- **Single source of truth:** each fact lives in one place (a script, an ADR, CONTRIBUTING, a finding); every other doc points to it instead of repeating it.
+- **Self-contained:** anyone can develop on Linux, macOS or Windows from the repo's scripts alone, with nothing tied to one person or machine (no user names, drive letters, personal paths or emails). Everything generated stays inside the repo folder, git-ignored, so deleting the folder cleans up; the Installer is the end user's way in, and its state is not dev state.
+
 ## Review
 
 The reviewer reads `CODING_STANDARDS.md` (judgement calls only; mechanical rules are checks).
