@@ -174,7 +174,7 @@ static void logChecks(const std::filesystem::path& dir)
     const std::string filler(200, 'x');
     const int lines = 5000;  // about a megabyte
     bool wrote = true;
-    for (int i = 0; i < lines; ++i) wrote &= sl::append(capDir.string(), sl::Level::Info, "line " + std::to_string(i) + " " + filler);
+    for (int i = 0; i < lines; ++i) wrote &= sl::append(capDir.native(), sl::Level::Info, "line " + std::to_string(i) + " " + filler);
     const auto size = [&](const char* name) { std::error_code e; auto n = std::filesystem::file_size(capDir / name, e); return e ? 0 : (long)n; };
     CHECK(wrote, "a long run of lines is written");
     CHECK(size(sl::kFile) > 0 && size(sl::kPreviousFile) > 0, "it keeps a current and a previous page");
