@@ -193,10 +193,11 @@ pub fn open_installer(path: &std::path::Path) -> io::Result<()> {
     }
 }
 
-/// The window's platform attributes: none needed. winit makes the app per-monitor DPI aware, so the Window's
-/// scale factor follows the display it is on.
+/// The window's platform attributes: the title-bar icon (the exe carries the same one for the taskbar and Start
+/// menu, `app/build.rs`). winit makes the app per-monitor DPI aware, so the Window's scale factor follows the
+/// display it is on.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
+    attributes.with_window_icon(super::window_icon())
 }
 
 /// The graphics backend: DirectX 12, its shaders compiled by DXC built into the app. FXC, the older compiler

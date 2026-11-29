@@ -81,6 +81,9 @@ class PackagingTest(Fakes):
             for n in ("scopecreep", "install.sh", "INSTALL.txt",
                       "scopecreep_sender.ofx.bundle/Contents/Linux-x86-64/scopecreep_sender.ofx"):
                 self.assertIn(f"{top}/{n}", names)
+            for n in ("share/applications/scopecreep.desktop", "share/icons/hicolor/16x16/apps/scopecreep.png",
+                      "share/icons/hicolor/512x512/apps/scopecreep.png"):
+                self.assertIn(f"{top}/{n}", names)
             for n in ("scopecreep", "install.sh"):
                 self.assertTrue(t.getmember(f"{top}/{n}").mode & stat.S_IXUSR)
 
@@ -139,7 +142,9 @@ class InstallScriptTest(Fakes):
         with open(self.sudo, "w") as f:
             f.write(f'#!/bin/sh\necho "$@" >> "{self.sudo_log}"\nexec "$@"\n')
         os.chmod(self.sudo, 0o755)
-        self.env = {"SCOPECREEP_BIN_DIR": self.bin, "SCOPECREEP_OFX_DIR": self.ofx, "SCOPECREEP_SUDO": self.sudo}
+        self.data = os.path.join(self.tmp, "share")
+        self.env = {"SCOPECREEP_BIN_DIR": self.bin, "SCOPECREEP_OFX_DIR": self.ofx, "SCOPECREEP_SUDO": self.sudo,
+                    "SCOPECREEP_DATA_DIR": self.data}
 
     def script(self, *args, env=None):
         return run([os.path.join(self.dir, "install.sh"), *args], env={**self.env, **(env or {})})
@@ -153,6 +158,24 @@ class InstallScriptTest(Fakes):
         self.assertTrue(os.access(os.path.join(self.bin, "scopecreep"), os.X_OK))
         self.assertTrue(os.path.isfile(self.plugin()))
         self.assertIn("Restart DaVinci Resolve", r.stdout)
+
+    def test_install_puts_the_icon_at_every_size_and_a_launcher_entry_that_runs_the_app(self):
+        r = self.script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for size in (16, 24, 32, 48, 64, 128, 256, 512):
+            icon = pathlib.Path(self.data, "icons", "hicolor", f"{size}x{size}", "apps", "scopecreep.png").read_bytes()
+            self.assertEqual(icon[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(int.from_bytes(icon[16:20], "big"), size)
+        entry = pathlib.Path(self.data, "applications", "scopecreep.desktop").read_text().splitlines()
+        self.assertIn(f"Exec={self.bin}/scopecreep", entry)
+        self.assertIn("Icon=scopecreep", entry)  # the icon's name in the theme, the file name without .png
+        self.assertIn("StartupWMClass=scopecreep", entry)  # the app id platform/linux.rs sets
+
+    def test_uninstall_removes_the_icons_and_the_launcher_entry(self):
+        self.script()
+        self.assertEqual(self.script("uninstall").returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.data, "applications", "scopecreep.desktop")))
+        self.assertEqual(list(pathlib.Path(self.data).glob("icons/hicolor/*/apps/scopecreep.png")), [])
 
     def test_install_twice_replaces_the_sender(self):
         self.script()

@@ -27,6 +27,8 @@ DisableProgramGroupPage=yes
 Uninstallable=yes
 UninstallDisplayName=ScopeCreep
 UninstallDisplayIcon={app}\scopecreep.exe
+; The setup .exe's own icon: scripts/package-windows.sh makes it from packaging/icon/scopecreep.png.
+SetupIconFile=scopecreep.ico
 ; A running ScopeCreep (an Update started from the app) is closed through the Restart Manager.
 CloseApplications=yes
 DisableWelcomePage=no

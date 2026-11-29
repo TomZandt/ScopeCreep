@@ -75,10 +75,17 @@ class PackageWindowsTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         listing = pathlib.Path(self.setup_exe()).read_text().splitlines()
         self.assertEqual(listing[0], "version=1.2.3")
-        for name in ("scopecreep.exe", "INSTALL.txt", "scopecreep.iss",
+        for name in ("scopecreep.exe", "INSTALL.txt", "scopecreep.iss", "scopecreep.ico",
                      "scopecreep_sender.ofx.bundle/Contents/Win64/scopecreep_sender.ofx"):
             self.assertIn(name, listing)
         self.assertEqual(pathlib.Path(self.out, "INSTALL.txt").exists(), False)
+
+    def test_the_setup_icon_is_made_from_the_one_source_image(self):
+        # The fake compiler lists files only; the staged icon is checked when it runs, by copying it aside.
+        with open(self.iscc, "a") as f:
+            f.write('head -c 4 scopecreep.ico | od -An -tx1 > "$FAKE_ISCC_LOG.ico"' + chr(10))
+        self.assertEqual(self.package().returncode, 0)
+        self.assertEqual(pathlib.Path(self.log + ".ico").read_text().split(), ["00", "00", "01", "00"])
 
     def test_the_name_is_the_one_the_update_chooser_looks_for(self):
         self.package("0.9.1")
@@ -172,6 +179,9 @@ class InnoSetupScriptTest(unittest.TestCase):
         for hook in ("function InitializeSetup(): Boolean;", "function InitializeUninstall(): Boolean;"):
             self.assertIn(hook, code)
         self.assertIn("Close DaVinci Resolve", code)
+
+    def test_the_setup_exe_has_the_icon_the_script_stages(self):
+        self.assertEqual(self.setting("SetupIconFile"), "scopecreep.ico")
 
     def test_the_wizard_says_cuda_is_needed_and_amd_and_intel_are_not_supported(self):
         self.assertEqual(self.setting("DisableWelcomePage"), "no")

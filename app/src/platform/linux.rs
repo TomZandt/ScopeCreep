@@ -50,10 +50,13 @@ pub fn open_installer(_path: &std::path::Path) -> std::io::Result<()> {
     ))
 }
 
-/// The window's platform attributes: the Wayland app id, so the desktop can match the app launcher's entry.
+/// The window's platform attributes: the title-bar icon (X11) and the Wayland app id, so the desktop can match
+/// the app launcher's entry (the icon there is the hicolor one the Installer puts in).
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     use winit::platform::wayland::WindowAttributesExtWayland;
-    attributes.with_name("scopecreep", "scopecreep")
+    attributes
+        .with_window_icon(super::window_icon())
+        .with_name("scopecreep", "scopecreep")
 }
 
 /// The graphics backends wgpu may choose from: any. `WGPU_BACKEND` narrows them, for trying another.

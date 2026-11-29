@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ScopeCreep
+Comment=Waveform, vectorscope and picture views of DaVinci Resolve's Color page
+Exec=scopecreep
+Icon=scopecreep
+Terminal=false
+Categories=AudioVideo;Video;
+StartupWMClass=scopecreep

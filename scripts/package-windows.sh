@@ -37,6 +37,8 @@ mkdir -p "$out"
 cp "$app" "$stage/scopecreep.exe"
 cp -r "$bundle" "$stage/scopecreep_sender.ofx.bundle"
 cp "$src/scopecreep.iss" "$src/INSTALL.txt" "$stage/"
+# The setup .exe's own icon (SetupIconFile), made from the one source image (packaging/icon).
+"$root/scripts/make-icons.sh" ico "$stage/scopecreep.ico" >&2
 printf '#define AppVersion "%s"\n#define OutputName "%s"\n' "$version" "$name" > "$stage/version.iss"
 
 (cd "$stage" && "$iscc" scopecreep.iss) >&2

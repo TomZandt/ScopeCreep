@@ -15,5 +15,44 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
+/// The window's title-bar icon: `app/build.rs` makes it from packaging/icon/scopecreep.png. Linux (X11) and
+/// Windows take one; macOS shows the bundle's icon instead and winit ignores a window icon there.
+#[cfg(any(target_os = "linux", windows))]
+fn window_icon() -> Option<winit::window::Icon> {
+    window_icon_from(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/window-icon.rgba"
+    )))
+}
+
+/// The icon in `rgba` (square, 4 bytes a pixel); None for anything else, such as the empty file `build.rs`
+/// writes when it had no Python to make the icon with.
+#[cfg(any(target_os = "linux", windows, test))]
+fn window_icon_from(rgba: &[u8]) -> Option<winit::window::Icon> {
+    let pixels = rgba.len() / 4;
+    let side = (pixels as f64).sqrt() as u32;
+    if pixels == 0 || !rgba.len().is_multiple_of(4) || (side * side) as usize != pixels {
+        return None;
+    }
+    winit::window::Icon::from_rgba(rgba.to_vec(), side, side).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_icon_from;
+
+    #[test]
+    fn a_square_rgba_image_makes_a_window_icon() {
+        assert!(window_icon_from(&[255; 64 * 64 * 4]).is_some());
+    }
+
+    #[test]
+    fn nothing_or_a_wrong_length_makes_no_icon() {
+        assert!(window_icon_from(&[]).is_none());
+        assert!(window_icon_from(&[0; 64 * 64 * 4 - 1]).is_none());
+        assert!(window_icon_from(&[0; 64 * 63 * 4]).is_none());
+    }
+}
+
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("the app has no platform module for this OS yet (app/src/platform)");

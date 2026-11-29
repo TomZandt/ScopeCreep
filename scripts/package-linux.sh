@@ -17,7 +17,7 @@ src=$root/packaging/linux
 [[ -f $app && -x $app ]] || { echo "package-linux: the app is missing or not executable: $app" >&2; exit 1; }
 [[ -d $bundle && -n $(find "$bundle" -name '*.ofx' -type f -print -quit 2>/dev/null) ]] \
   || { echo "package-linux: the Sender bundle is missing or has no .ofx inside: $bundle" >&2; exit 1; }
-for f in install.sh INSTALL.txt; do
+for f in install.sh INSTALL.txt scopecreep.desktop; do
   [[ -f $src/$f ]] || { echo "package-linux: $src/$f is missing" >&2; exit 1; }
 done
 
@@ -29,6 +29,13 @@ install -m755 "$app" "$stage/$name/scopecreep"
 cp -r "$bundle" "$stage/$name/scopecreep_sender.ofx.bundle"
 install -m755 "$src/install.sh" "$stage/$name/install.sh"
 install -m644 "$src/INSTALL.txt" "$stage/$name/INSTALL.txt"
+# The launcher entry and the icon at each size, in the hicolor theme's layout, made from the one source image.
+install -Dm644 "$src/scopecreep.desktop" "$stage/$name/share/applications/scopecreep.desktop"
+for size in 16 24 32 48 64 128 256 512; do
+  dir=$stage/$name/share/icons/hicolor/${size}x${size}/apps
+  mkdir -p "$dir"
+  "$root/scripts/make-icons.sh" png "$size" "$dir/scopecreep.png"
+done
 
 out=$(cd "$out" && pwd)
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00:00' \
