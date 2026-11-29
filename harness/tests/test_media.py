@@ -94,16 +94,17 @@ class Sequences(unittest.TestCase):
                              ["ramp.0001.exr", "ramp.0002.exr", "ramp.0003.exr"])
             self.assertEqual(exr.read_exr(paths[0]).width, 64)
 
-    def test_looped_sequence_uses_symlinks_beyond_unique_frames(self):
+    def test_looped_sequence_links_frames_beyond_unique_ones_without_copying(self):
         with tempfile.TemporaryDirectory() as d:
             paths = media.write_sequence(d, "loop", lambda f: media.natural(32, 18, f),
                                          frames=6, unique=2, pixel_type="half")
             self.assertEqual(len(paths), 6)
             self.assertFalse(os.path.islink(paths[0]))
             self.assertFalse(os.path.islink(paths[1]))
-            self.assertTrue(os.path.islink(paths[2]))
-            self.assertEqual(os.path.realpath(paths[2]), os.path.realpath(paths[0]))
-            self.assertEqual(os.path.realpath(paths[5]), os.path.realpath(paths[1]))
+            self.assertFalse(os.path.samefile(paths[0], paths[1]))
+            # A symlink, or a hard link where symlinks need a privilege (Windows): the same bytes either way.
+            self.assertTrue(os.path.samefile(paths[2], paths[0]))
+            self.assertTrue(os.path.samefile(paths[5], paths[1]))
 
 
 if __name__ == "__main__":

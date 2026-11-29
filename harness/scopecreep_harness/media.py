@@ -142,7 +142,8 @@ def natural(width, height, frame=0):
 
 
 def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type="float"):
-    """Write name.0001.exr ... Frames beyond `unique` are symlinks that loop the unique ones."""
+    """Write name.0001.exr ... Frames beyond `unique` loop the unique ones as links, not copies: symlinks, or hard
+    links where making a symlink needs a privilege (Windows without Developer Mode)."""
     os.makedirs(directory, exist_ok=True)
     unique = unique or frames
     paths = []
@@ -153,6 +154,9 @@ def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type=
         if i < unique:
             exr.write_exr(p, make_frame(i), pixel_type=pixel_type)
         else:
-            os.symlink(paths[i % unique], p)
+            try:
+                os.symlink(paths[i % unique], p)
+            except OSError:
+                os.link(paths[i % unique], p)
         paths.append(p)
     return paths
