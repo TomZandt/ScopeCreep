@@ -17,14 +17,15 @@ def _is_ours(name):
 def enter_folder(pm, environ=os.environ):
     """Go to the test-project folder (paths.project_folder) at the root of the Project Manager, creating it if needed.
 
-    Every scopecreep-test-* project lives there, apart from the user's own projects. When SCOPECREEP_RESOLVE_DATABASE
-    names a project database, nothing is made or opened unless it is Resolve's current one, so test projects never
-    land in a database kept for real work. A folder under an older name is not replaced by a new empty one: the user
-    is asked to rename it (Resolve's scripting cannot rename a folder)."""
+    Every scopecreep-test-* project lives there, apart from the user's own projects. Nothing is made or opened unless
+    Resolve's current project database is "Local Database" (the one every Resolve install has), or the one
+    SCOPECREEP_RESOLVE_DATABASE names, so test projects never land in a database kept for real work. A folder under an
+    older name is not replaced by a new empty one: the user is asked to rename it (Resolve's scripting cannot rename a
+    folder)."""
     folder = paths.project_folder(environ)
-    wanted = environ.get("SCOPECREEP_RESOLVE_DATABASE")
+    wanted = environ.get("SCOPECREEP_RESOLVE_DATABASE") or "Local Database"
     current = (pm.GetCurrentDatabase() or {}).get("DbName")
-    if wanted and current != wanted:
+    if current != wanted:
         raise RuntimeError("Resolve's current project database is %r, not %r (SCOPECREEP_RESOLVE_DATABASE): "
                            "switch to it in the Project Manager first" % (current, wanted))
     pm.GotoRootFolder()

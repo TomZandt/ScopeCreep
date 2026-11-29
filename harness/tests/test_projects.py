@@ -129,6 +129,15 @@ class WhereTestProjectsLiveTest(unittest.TestCase):
             projects.enter_folder(pm, {"SCOPECREEP_RESOLVE_DATABASE": "Local Database"})
         self.assertEqual(list(pm.tree), [""], "no folder made in the wrong database")
 
+    def test_without_a_setting_only_resolves_built_in_local_database_is_used(self):
+        pm = FakePM(root=["mine"])
+        pm.database = "Client Work"
+        with self.assertRaises(RuntimeError):
+            projects.enter_folder(pm, {})
+        pm.database = "Client Work"
+        projects.enter_folder(pm, {"SCOPECREEP_RESOLVE_DATABASE": "Client Work"})  # a tester who chose it
+        self.assertEqual(pm.folder, paths.PROJECT_FOLDER)
+
     def test_the_named_database_or_none_lets_the_folder_open(self):
         pm = FakePM(root=["mine"])
         projects.enter_folder(pm, {"SCOPECREEP_RESOLVE_DATABASE": "Local Database"})
