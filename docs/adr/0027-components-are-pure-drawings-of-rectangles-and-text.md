@@ -1,5 +1,7 @@
 # Style components are pure descriptions that draw as rectangles and text; legends are horizontal only
 
+> **Note, 2026-11-29:** the showcase example now writes its PNGs into `.testdata/` inside the repo folder (git-ignored), not outside the repo (`app/examples/style_showcase.rs`, ADR 0057).
+
 Spec #113 needs one set of parts (chip, segmented control, slider, popover, tooltip, title bar, top and status bars, legend strip) that every Panel and menu uses, testable without a GPU and reviewable in one image.
 
 ## Decision

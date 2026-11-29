@@ -1,5 +1,9 @@
 # 0030: Named layouts are nine slots holding the grid's own saved text
 
+> **Superseded by [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md):** the nine slots became pages, read once on the first run; the save-into-slot Commands and Ctrl+Shift+1 to 9 are gone.
+>
+> **Note, 2026-11-29:** `~/.config/scopecreep` below is the Linux settings folder (`$XDG_CONFIG_HOME/scopecreep` when that is set). On macOS it is `~/Library/Application Support/ScopeCreep` and on Windows `%APPDATA%\ScopeCreep` (`app/src/platform/`).
+
 Date: 2026-11-18 (#98). See ADR 0011, ADR 0012.
 
 ## Decision

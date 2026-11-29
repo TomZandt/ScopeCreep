@@ -1,5 +1,9 @@
 # The brand accent is lime and the chrome is Hairline: grey, with the accent only as thin lines and text
 
+> **Note, 2026-11-29:** `~/.config/scopecreep` below is the Linux settings folder (`$XDG_CONFIG_HOME/scopecreep` when that is set). On macOS it is `~/Library/Application Support/ScopeCreep` and on Windows `%APPDATA%\ScopeCreep` (`app/src/platform/`).
+>
+> **Note, 2026-11-29:** the style check's list does not include `accent.rs` or `appearance_panel.rs`, so "hold no chrome literal" below is not enforced by it; see the note at the top of ADR 0026.
+
 Date: 2026-11-22 (spec #196, #226). Supersedes the colour parts of ADR 0026's look (the old grey "accent" and the ring round a focused Panel) and ADR 0027's chip look; notes on ADR 0027 and ADR 0042. See ADR 0026, ADR 0027, ADR 0042.
 
 ScopeCreep is a professional colour grading tool: the chrome around the picture must stay strictly neutral, and a brand colour must be small and away from the picture. The product owner tried three variants in an interactive demo and chose B, Hairline.

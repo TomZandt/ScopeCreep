@@ -1,5 +1,7 @@
 # Chrome draws only through style tokens named by role; measurement colours are data
 
+> **Note, 2026-11-29:** the check's list (`CHROME` in `app/tests/style_check.rs`) holds six files: `components.rs`, `main.rs`, `settings.rs`, `panel_grid.rs`, `layout.rs` and `flat_rects.rs`. Chrome files added since were not added to it (among them `menu_bar.rs`, `page_bar.rs`, `tab_strip.rs`, `toolbar.rs`, `view_block.rs`, `dock.rs`, `appearance_panel.rs`, `hotkeys_panel.rs`, `report_preview.rs`, `window_text.rs`, `accent.rs` and `scale_bar.rs`), so they are not checked. Filed as #298.
+
 The Window's chrome (the menu, labels, scale numbers, status line, borders and gaps) each picked its own grey and size in whatever file drew it, so the Window looked assembled and every new Panel would drift further (spec #113).
 
 ## Decision

@@ -12,24 +12,32 @@ _Avoid_: Input, stream, signal
 The app's one step per poll of the Feed: take a new frame, convert it once, hand it to every display, measure the frame on screen again when a setting or the Colour Setup changed, and remake the labels. The app's Feed thread and the display tests run the same code.
 _Avoid_: Feed thread (that is only where it runs)
 
+**Feed protocol**:
+The layout of the shared memory the Sender and the app share, specified in `feed/PROTOCOL.md`, with a version of its own (major.minor, 1.2 now, separate from the product version). A reader refuses a Feed of another major version; a minor version only adds. The About popover, `--version` and Diagnostics show it ("Feed protocol 1.2").
+_Avoid_: Wire format, IPC, Feed version (on its own)
+
 **Locator**:
 On Windows and macOS, what the Feed's name (`Local\scopecreep-feed`, or `/scopecreep-feed` on a Mac) holds: one page with the number of the Feed now published, each Feed being its own mapping beside it (`Local\scopecreep-feed.N`, `/scopecreep-feed.N`). Publishing a Feed is storing its number there. A Windows mapping's name can't be moved to a new Feed while anyone holds the old one, and macOS cannot rename shared memory, so the name points instead. Every process using a Feed keeps the locator open (ADR 0049, ADR 0052, `feed/PROTOCOL.md` "Locator"). Linux has none: the Feed file is renamed into place.
 _Avoid_: Index, pointer page, directory
 
 **Feed Source**:
-Where the Feed comes from: either the Sender or a Capture.
+Where the Feed comes from. Today that is always the Sender; a Capture is the other kind, decided but parked and not built.
 _Avoid_: Input, source type, tap
 
 **Sender**:
-The OFX plugin placed in a Resolve project that hands each frame Resolve renders to scopecreep. In Resolve it is called **ScopeCreep** (Effects > OpenFX > ScopeCreep), the name of the app; its OFX identifier is `com.scopecreep.sender`. When several Senders render the same frame, the last one in the frame (in practice the last timeline node) drives the Feed, and the app warns that more than one is active (ADR 0024). Former label, in past findings and changelog entries: "ScopeCreep Sender" (group "ScopeCreep"); a development build once also listed a second entry standing in for the Stage 0 probe, now gone.
+The OFX plugin placed in a Resolve project that hands each frame Resolve renders to scopecreep. In Resolve it is called **ScopeCreep** (Effects > OpenFX > ScopeCreep), the name of the app; its OFX identifier is `com.scopecreep.sender`. When several Senders in one Resolve render the same frames in step, the one created first in that Resolve (the lowest instance number) drives the Feed and the app flags the others (`app/src/senders.rs`, `feed/PROTOCOL.md` "More than one Sender"). ADR 0024 decided that the last Sender in the frame (in practice the last timeline node) should drive instead, with a warning whenever more than one is active; that rule is not built yet (#38). Former label, in past findings and changelog entries: "ScopeCreep Sender" (group "ScopeCreep"); a development build once also listed a second entry standing in for the Stage 0 probe, now gone.
 _Avoid_: Connector, link, OFX node, tap
 
 **Viewer Frame**:
 A frame Resolve renders because it is the frame on screen, as opposed to thumbnail renders, background cache renders and repeat renders of the same frame. Only Viewer Frames reach the Scopes. Resolve flags thumbnails (the Sender never feeds them) but not cache renders, so the app tells cache renders apart by the pacing of renders: a cache fill runs faster than real time, in numbered order, often two frames at once.
 _Avoid_: Current frame, live frame, real frame
 
+**Viewer gate**:
+The part of the app that decides from the pacing of renders alone which Feed frames are Viewer Frames: steady playback, a scrub or step, or a cache fill (`app/src/viewer_gate.rs`, ADR 0031).
+_Avoid_: Frame filter, cache detector
+
 **Capture**:
-A Feed Source that reads Resolve's video output from Blackmagic capture hardware.
+A Feed Source that would read Resolve's video output from Blackmagic capture hardware. Decided but parked: nothing in the app reads a capture card yet.
 _Avoid_: Ingest, input card, hardware feed
 
 ## Colour management
@@ -47,7 +55,7 @@ Everything about a Resolve project's colour pipeline that the Scopes depend on: 
 _Avoid_: Project settings, colour config, colour pipeline
 
 **Measured Space**:
-The colour space the Scopes measure: Output Colour Space by default, or Timeline Colour Space when the user switches.
+The colour space the Scopes measure, by its primaries and white point (Rec.709, P3-D65, P3-DCI, Rec.2020, Rec.2100 PQ or HLG): it follows the Output Colour Space. There is no switch to measure in the Timeline Colour Space; only False Colour - Stops reads the Timeline Colour Space frame (ADR 0009).
 _Avoid_: Scope space, analysis space
 
 **Output Conversion**:
@@ -121,9 +129,9 @@ _Avoid_: App (for the screen area), screen, workspace
 Everything the Window draws that is not a measurement: the menu, labels, scale numbers, status line, borders and gaps. It is neutral grey and draws only through the style tokens.
 _Avoid_: UI, theme
 
-**Top bar**:
-The one line at the right end of the menu bar row that says the Colour Setup (it is cut with an ellipsis to the room beside the menus, and its full text is the hover): Timeline → Output, Levels, where it came from, and whether Output Conversion is exact or approximated. The Panels do not repeat it.
-_Avoid_: header, toolbar
+**Colour Setup line**:
+The one line at the right end of the menu bar row that says the Colour Setup (it is cut with an ellipsis to the room beside the menus, and its full text is the hover): Timeline → Output, Levels, where it came from, and whether Output Conversion is exact or approximated. The Panels do not repeat it (ADR 0042). Former name: the top bar, when it was a row of its own under the menu bar.
+_Avoid_: Top bar, header, toolbar
 
 **Accent colour**:
 The one colour in the Window's chrome (default #d2ff00, the user's choice in Settings > Appearance > App accent colour). It marks state only, as thin lines and text, small and away from the picture, and is never on measurement data. Hover is never the accent (ADR 0044).
@@ -144,6 +152,14 @@ _Avoid_: Icon set (for the font), glyph (for an icon)
 **Title bar**:
 The strip across the top of a Panel: its name (or its tabs) and tags, its own chips (a "+N" chip for those that gave way), a rule, the view block on a picture Panel, and the settings button, with an accent line along its top while the Panel has the focus. When narrow the chips give way first, then the tag, then extra tabs, then the name is cut.
 
+**Settings button**:
+The ellipsis icon at the right end of every Panel's title bar, always in the same place: it opens the Panel's Popover.
+_Avoid_: Menu button, kebab, gear
+
+**Popover**:
+The small menu a Panel's settings button (or a right-click on the Panel) opens: the Panel settings that are not on its toolbar, with a Slider row for each amount, then the Panel section (Replace with…, Duplicate right, Duplicate below, Close) with the Panel reset icon in its corner. It is drawn by the app over the Panels and closes on a click elsewhere or Escape. The About popover is the same component.
+_Avoid_: Context menu, dropdown, dialog
+
 **Title bar tag**:
 A short word in a Panel's title bar for state that changes how to read that Panel ("approximated", "unconverted", "Rec.709 assumed", a zoom, a non-default setting). Defaults are not tagged. The Panel's full label is its hover.
 _Avoid_: badge, subtitle
@@ -152,12 +168,16 @@ _Avoid_: badge, subtitle
 The line along the bottom of the Window with playback and performance only: the rate, dropped frames and why, and the timeline feeding the Window. What it leaves out (Sender instance, process, versions) is its hover.
 _Avoid_: footer
 
+**Notice**:
+One quiet line above the status line, in the same size, never over the picture: a layout change that was refused or done differently (no room, joined as a tab), an update downloading, or what the Feed says needs attention (a Sender error, more than one Sender, short of GPU memory).
+_Avoid_: Toast, alert, popup, banner
+
 **Style token**:
 A named colour or size by role (`TEXT_SECONDARY`, `SPACE_MARGIN`), kept in one module; chrome never uses a raw value.
 _Avoid_: Theme colour, constant
 
 **Stylesheet**:
-The one page that shows every component of the UI (chips, segmented controls, sliders with a value box, the settings button, the popover and tooltip, title bars with the focus line, the "+N" chip and the view block, tab strips, the edge +, the dock overlay, the Appearance panel, the menu bar, the top and status bars, the legend strip) in every state, accent states included, at 1x and 2x: how every element looks and feels, and the reference a UI change is checked against. `cargo run -p scopecreep --example style_showcase` draws it to PNG images; the style tokens it draws from are the stylesheet's values. Earlier records call it the style showcase (#115).
+The one page that shows every component of the UI (chips, segmented controls, sliders with a value box, the settings button, the popover and tooltip, title bars with the focus line, the "+N" chip and the view block, tab strips, the edge +, the dock overlay, the Appearance panel, the menu bar, the Colour Setup line (captioned "Top bar" there) and the status bar, the legend strip) in every state, accent states included, at 1x and 2x: how every element looks and feels, and the reference a UI change is checked against. `cargo run -p scopecreep --example style_showcase` draws it to PNG images; the style tokens it draws from are the stylesheet's values. Earlier records call it the style showcase (#115).
 _Avoid_: Style showcase, theme page
 
 **Measurement colour**:
@@ -165,7 +185,7 @@ A colour that is data, not style: a false colour band, the heatmap palette, a sk
 _Avoid_: Theme colour
 
 **Component**:
-A part of the chrome every surface shares: chip, segmented control, slider with a number, popover, tooltip, Panel frame and title bar, top bar, status bar, legend strip. Each is a pure size and hit-area description with a drawing in every state (Normal, Hover, Pressed, Disabled).
+A part of the chrome every surface shares: chip, segmented control, slider with a number, popover, tooltip, Panel frame and title bar, Colour Setup line, status bar, legend strip. Each is a pure size and hit-area description with a drawing in every state (Normal, Hover, Pressed, Disabled).
 _Avoid_: Widget, control (for the whole set)
 
 **Chip**:
@@ -182,7 +202,7 @@ _Avoid_: Vertical legend
 The legend strip of False Colour - Arri and the Saturation: a bar proportional to a range (0 to 100 % of Output Luma, or 0 to the heatmap's scale), tick numbers along its top and marks under it at the meaningful points. Ticks thin out and marks drop out on a small Panel; text never overlaps.
 
 **Panel**:
-One area of the Window that shows one Scope or Picture View. Every display in the Window has its own Panel, so everything can be seen at once, unless it is closed (Close in the Panel's popover or the Layout menu; Add panel brings it back) (7 Panels by default, ten displays to choose from; Black and white, Colour Waveform and Channel view are out of the Window but their code and saved settings are kept); the Panels sit in an ordered grid whose borders the user can drag.
+One area of the Window that shows one Scope or Picture View: one instance of a display, so a display can have more than one Panel (Panel instance). A Panel is closed with Close in its popover or the Layout menu, and Add panel brings one back (7 Panels by default, ten displays to choose from; Black and white, Colour Waveform and Channel view are out of the Window but their code and saved settings are kept). The Panels sit in the current Page's Layout tree, in tab groups whose dividers the user can drag and which Panels can be docked into (ADR 0038).
 _Avoid_: Pane, view, tile, window (for one display)
 
 **Display**:
@@ -201,7 +221,7 @@ _Avoid_: Magnify (that is the Loupe), scale
 Moving a zoomed picture inside its Panel by dragging with the middle mouse button, as in Resolve's Viewer. The picture moves exactly as far as the pointer; its edge stops at the Panel's edge, so the Panel is never left empty, and an axis on which the picture is smaller than the Panel stays centred. Nothing to pan at Fit. Not saved.
 
 **Fit**:
-The zoom that shows the whole frame in the Panel, as a picture Panel always did. The zoom tag says how much that scales the frame: "Fit 23 %". A frame already larger than 100 % at Fit (a small frame in a big Panel) starts at Fit and zooms on in whole steps. Z (a Hotkey) toggles the picture Panel under the pointer between Fit and the zoom and spot it last left, like Resolve's Shift+Z.
+The zoom that shows the whole frame in the Panel, as a picture Panel always did. The view block's readout says how much that scales the frame: "23 %". A frame already larger than 100 % at Fit (a small frame in a big Panel) starts at Fit and zooms on in whole steps. Z (a Hotkey) toggles the picture Panel under the pointer between Fit and the zoom and spot it last left, like Resolve's Shift+Z.
 
 **Link**:
 One Window-wide switch, in every Panel's view block (lit while on). It is on in a first session; a saved choice wins. With Link on, every picture Panel shares one zoom and one centre point in picture coordinates, so Panels of different sizes look at the same pixels and each fits its own Panel at Fit; scroll, middle-drag and Fit on any of them move all of them. Turning it on brings every Panel to the zoom and spot of the Panel whose Link was clicked; turning it off leaves each where it is. Link is remembered between sessions; zoom and pan are not (ADR 0035, 0015).
@@ -223,7 +243,7 @@ _Avoid_: Preset, workspace, profile
 Since spec #196 (ADR 0041, built in #212) named layouts are **Pages**: the nine slots and their hotkeys are gone, and a saved layout is read once on the first run to make a page. The Layout menu entry above is superseded.
 
 **Layout tree**:
-The arrangement of one Page: a binary tree whose leaves are Tab groups and whose inner nodes are splits, each side by side or stacked with the share of its space (net of the gap) that its first child takes. It always fills the Panel area, so no cell is empty, and a Panel can never be smaller than the minimum Panel size (ADR 0038). Decided in spec #196 and built in #204: the Window draws from it, one Panel per tab group for now, and a saved layout reads "layout 2" (an old grid converts when it is a sequence of cuts, otherwise the default layout is used). The **default layout** is one fixed tree, the same whatever the footage: the Channel Viewer big at the left (about 58 % of the top row's width, 64 % of the height), at its right the Vectorscope beside the Saturation Panel with the Waveform under them, and along the bottom False Colour - Stops, False Colour - Arri and Skin Tone. It is the first page of a fresh Window, the Default layout Command and menu entry, a Default layout new page, and what a missing or unreadable saved layout falls back to.
+The arrangement of one Page: a binary tree whose leaves are Tab groups and whose inner nodes are splits, each side by side or stacked with the share of its space (net of the gap) that its first child takes. It always fills the Panel area, so no cell is empty, and a Panel can never be smaller than the minimum Panel size (ADR 0038). Decided in spec #196 and built in #204, with tab groups of more than one Panel since #211: the Window draws from it, and a saved layout reads "layout 2" (an old grid converts when it is a sequence of cuts, otherwise the default layout is used). The **default layout** is one fixed tree, the same whatever the footage: the Channel Viewer big at the left (about 58 % of the top row's width, 64 % of the height), at its right the Vectorscope beside the Saturation Panel with the Waveform under them, and along the bottom False Colour - Stops, False Colour - Arri and Skin Tone. It is the first page of a fresh Window, the Default layout Command and menu entry, a Default layout new page, and what a missing or unreadable saved layout falls back to.
 _Avoid_: Grid (for the new model), dock, split view
 
 **Tab group**:
@@ -234,6 +254,14 @@ _Avoid_: Pane, stack, container
 A Panel is one instance of a display with a stable id, so a display can be on the Window more than once. The first instance keeps the display's name as its settings key; further ones are "Name 2", "Name 3", numbered when created and never by position (ADR 0039). **Duplicate right** and **Duplicate below** (the Panel section of a popover) make a new instance that takes half of the Panel's cell and starts with a copy of its settings and remembered state; **Replace with** keeps a Panel's place and size and gives it another display on that display's defaults (a display's closed first instance comes back, else a further instance is made). Closing a Panel forgets its settings, and a closed further instance is removed so its number is free again. Zoom and Link reach every picture instance (built in #208).
 _Avoid_: Copy (for the id), clone
 
+**Duplicate** (right, below):
+An entry in a Panel's popover that puts a new instance of the same display beside (right) or under (below) the Panel, at half its space, with a copy of its settings and remembered state; one undo step, refused with a notice when there is no room (ADR 0039).
+_Avoid_: Clone, copy panel
+
+**Replace with**:
+An entry in a Panel's popover that lists the displays A to Z and puts the one picked in the Panel's place and size, on that display's defaults; one undo step (ADR 0039).
+_Avoid_: Swap (that is Shift on a dock), change display
+
 **Panel reset**:
 The reset icon at the corner of a Panel popover's Panel section: puts every setting of that one Panel instance back to its display's defaults (#225). What the display remembers for itself (a zoom) and where the Panel sits stay.
 _Avoid_: Clear settings
@@ -243,7 +271,7 @@ A Command (id `panels-reset-all`, Settings menu, reassignable in the Hotkeys pan
 _Avoid_: Factory reset
 
 **Add panel**:
-A Command (Layout menu, reassignable in the Hotkeys panel, no default hotkey) that opens the list of displays; picking one splits the focused tab group along its longer side (wider than tall: the new Panel on the right; otherwise below) at 50/50 and focuses it. The focused Panel is the one last clicked or added, and has a quiet outline. A page with no Panels shows one large Add panel button. Built in #206: an add with no room is refused with a notice that names the minimum Panel size, and a display already on the page is greyed until Panels can be copied (#208). The **edge +** (built in #209): a **+** on each edge of a Panel, shown only while the pointer is over it, lists the same displays and puts the one picked on that side at 50/50 (the same operation as Add panel with a chosen side, with the same no-room notice, one undo step). Built in #211: a new Panel that has no room (Add panel, edge add or side dock) joins the focused (or target) tab group as a tab instead, with a notice that says so and names the minimum, as one undo step; only Duplicate still refuses.
+A Command (Layout menu, reassignable in the Hotkeys panel, no default hotkey) that opens the list of displays; picking one splits the focused tab group along its longer side (wider than tall: the new Panel on the right; otherwise below) at 50/50 and focuses it. The focused Panel is the one last clicked or added, and has a quiet outline. A page with no Panels shows one large Add panel button. Built in #206: an add with no room is refused with a notice that names the minimum Panel size. Every display in the list is always enabled: one already on the page is added as a further instance (#208). The **edge +** (built in #209): a **+** on each edge of a Panel, shown only while the pointer is over it, lists the same displays and puts the one picked on that side at 50/50 (the same operation as Add panel with a chosen side, with the same no-room notice, one undo step). Built in #211: a new Panel that has no room (Add panel, edge add or side dock) joins the focused (or target) tab group as a tab instead, with a notice that says so and names the minimum, as one undo step; only Duplicate still refuses.
 _Avoid_: Insert, new window
 
 **Dock**:
@@ -251,8 +279,12 @@ Dragging a Panel's title or tab onto another tab group: the outer quarter neares
 _Avoid_: Snap, drop zone (for the overlay)
 
 **Page**:
-A saved layout shown as a tab in the Page bar under the menu bar row (right-click a tab for the Layout menu's entries): its own Layout tree, focused tab group and undo. The pages and the current page are remembered; only the current page's Panels measure and draw. New pages come from Empty page, Default layout (the 7 Panels), a copy of the current one (each Panel's settings copied) or a template, arranged once with Auto layout for the Feed's aspect (16:9 with no Feed) and named after it: All 7 Panels, Picture views (Channel Viewer, False Colour - Arri, False Colour - Stops, Saturation, Skin Tone), Scopes (Channel Viewer, Waveform, Vectorscope) and Picture only (the Channel Viewer); there are at most 12; Ctrl+1 to 9 go to pages 1 to 9, and the first nine tabs show their number, "[1] Colour" (ADR 0041).
+A saved layout shown as a tab in the Page bar under the menu bar row (right-click a tab for the Layout menu's entries): its own Layout tree, focused tab group and undo. The pages and the current page are remembered; only the current page's Panels measure and draw. New pages come from Empty page, Default layout (the 7 Panels), a copy of the current one (each Panel's settings copied) or a template, arranged once with Auto layout for the Feed's aspect (16:9 with no Feed) and named after it: All 7 Panels, Picture views (Channel Viewer, False Colour - Arri, False Colour - Stops, Saturation, Skin Tone), Scopes (Channel Viewer, Waveform, Vectorscope) and Picture only (the Channel Viewer); there are at most 9, one for each Ctrl+1 to 9, which go to pages 1 to 9, so every tab shows its number, "[1] Colour" (ADR 0041, `MAX_PAGES` in `app/src/pages.rs`).
 _Avoid_: Workspace (Resolve's word for its page arrangement), slot, preset
+
+**Page bar**:
+The row between the menu bar row and the Panels: a tab for each Page ("[1] Colour"), a **+** after the last for a new page, and the Auto layout, Auto resize and Add panel buttons at its right end. A click on a tab shows that page, a double-click renames it, and a right-click opens the Layout menu's entries for that page. With more tabs than room, the current tab always shows (ADR 0041).
+_Avoid_: Tab bar (a tab group's tabs are in its title bar), page strip
 
 **Auto layout**:
 A button on the Page bar that re-arranges every Panel on the current Page, for the Feed's aspect and the Window: it keeps the Panels in reading order and picks the cutting of them into splits that gives the most useful area; a repeat press shows the next-best arrangement (the best 8, then back to the best), and any other change to the Page starts again at the best (weights: Channel Viewer 3, Waveform 1.6, Vectorscope 1.2, anything else 1; a tab group counts as its shown Panel), with no change and a notice when no cutting keeps every Panel at its least size. Above 9 Panels it halves the list instead of searching. Each press is one undo step, so Undo steps back through the variations, and it never runs by itself (ADR 0041).
@@ -274,14 +306,20 @@ _Avoid_: View toolbar, zoom bar
 The row of Fit, a shared zoom readout and Link at the right end of the menu bar that ADR 0040 introduced in spec #196 (#205). Replaced by the view block on every Panel's title bar (#224, ADR 0042); it appears only in older changelog lines and ADR 0040.
 
 **Command**:
-Something the app does that a menu entry offers and a Hotkey can trigger, such as showing a layout or saving one into a slot. Every command is one entry in one table, with a label and a default Hotkey, and works from its menu with no Hotkey (ADR 0036).
+Something the app does that a menu entry offers and a Hotkey can trigger, such as going to a page or adding a Panel. Every command is one entry in one table, with a label and a default Hotkey, and works from its menu with no Hotkey (ADR 0036).
 _Avoid_: Action, shortcut
 
 **Hotkey**:
-A key, by its position on the keyboard, with Ctrl, Shift or Alt held, that triggers a Command while the app's window has focus. Each Command has at most one and no two share one; the defaults are Ctrl+1 to 9 (show a layout), Ctrl+Shift+1 to 9 (save one), Z (the Fit toggle) and Ctrl+F (fill the Window). Assigned, cleared and reset in the Hotkeys panel (Settings, then Hotkeys…) by pressing the combination. Changes are kept in the config folder beside the layouts. Escape, and plain Enter, Backspace and Delete are reserved.
+A key, by its position on the keyboard, with Ctrl, Shift or Alt held, that triggers a Command while the app's window has focus. Ctrl is Cmd on a Mac: a hotkey is stored as Ctrl everywhere, so Ctrl+Z on Linux and Windows is Cmd+Z on a Mac, and menus show it so (#254). Each Command has at most one and no two share one; the defaults are Ctrl+1 to 9 (go to page 1 to 9), Z (the Fit toggle), Ctrl+F (fill the Window) and Ctrl+Z (Undo layout change); every other Command has none (`app/src/commands.rs`). Assigned, cleared and reset in the Hotkeys panel by pressing the combination. Changes are kept in the settings folder. Escape, and plain Enter, Backspace and Delete are reserved. The save-into-slot hotkeys (Ctrl+Shift+1 to 9) went with the slots (ADR 0041).
 _Avoid_: Shortcut, keybinding, accelerator
 
-Since spec #196 (ADR 0041) Ctrl+1 to 9 go to pages 1 to 9 and Ctrl+Shift+1 to 9 (save into a slot) are removed; Ctrl+Z (Undo layout change) is added.
+**Hotkeys panel**:
+Settings, then Hotkeys…: every Command with its Hotkey, in the Settings menu's place. Click a Command and press the combination; Escape cancels, Backspace or Delete clears, a combination another Command holds is named with Replace or Cancel, and one Command or all of them can be reset to the defaults (ADR 0036).
+_Avoid_: Keyboard settings, shortcut editor
+
+**Appearance panel**:
+Settings, then Appearance…: the App accent colour, as six swatches, a hex box, Reset and a notice when the accent reads poorly as text on a chip (ADR 0044).
+_Avoid_: Theme settings, preferences
 
 **Menu bar**:
 The thin bar across the very top of the Window, with the Colour Setup line at its right end, drawn by the app in the style system's quiet chrome. It holds the app's own Commands in menus (Layout, View, Settings, Help), each entry with its Hotkey beside it. A menu opens on a click on its title and closes on a second click, a click elsewhere or Escape. Panel settings stay in each Panel's popover.
@@ -292,15 +330,15 @@ The menu on the Menu bar between Layout and Settings for display choices that co
 _Avoid_: Display menu, Window menu
 
 **Help menu**:
-The last menu on the Menu bar, after Settings, and the only place in the everyday chrome where ScopeCreep speaks about itself: About ScopeCreep…, Licence…, Website, Report a problem…, Check for updates and Buy Me a Coffee…. Report a problem… opens a preview of the Diagnostics with a box for what happened, and its Open on GitHub button fills in a public GitHub issue (ADR 0054); About opens the About popover; every other entry opens a page in the browser; the app goes online only for the start-up Update check (ADR 0048, a setting) and never asks for a donation unprompted.
+The last menu on the Menu bar, after Settings, and the only place in the everyday chrome where ScopeCreep speaks about itself: About ScopeCreep…, Licence…, Changelog…, Website, Report a problem…, Check for updates and Buy Me a Coffee…. Report a problem… opens a preview of the Diagnostics with a box for what happened, and its Open on GitHub button fills in a public GitHub issue (ADR 0054); About opens the About popover; Check for updates offers the Update dialog when a newer Release is already known, and otherwise checks first and opens the Releases page when nothing is newer; every other entry opens a page in the browser; the app goes online only for the start-up Update check (ADR 0048, a setting) and never asks for a donation unprompted.
 _Avoid_: About menu, ScopeCreep menu
 
 **About popover**:
-The small popover Help, then About ScopeCreep… opens: the logo, the name, the version and Feed protocol, who made it, the one-line licence summary, and links to the website, the licence and Buy Me a Coffee.
+The small popover Help, then About ScopeCreep… opens: the wordmark (there is no logo yet, #229), which is the name, the version and Feed protocol, who made it, the one-line licence summary, and links to the website, the licence and Buy Me a Coffee.
 _Avoid_: About window, splash screen
 
 **Filling the Window**:
-Ctrl+F (a Hotkey) makes the Panel under the pointer take the whole Panel area, with the menu bar, Colour Setup line and status line still there; Ctrl+F again or Escape brings the Panel grid back, and so does showing a Layout. Display state, never saved; while a Panel fills the Window, borders and title bars can't be dragged.
+Ctrl+F (a Hotkey) makes the Panel under the pointer take the whole Panel area, with the menu bar, Colour Setup line and status line still there; Ctrl+F again or Escape brings the page's layout back, and so does any change to it: going to, making or deleting a page, Default layout, Undo layout change, or adding, closing, duplicating or replacing a Panel. Display state, never saved; while a Panel fills the Window, borders and title bars can't be dragged.
 _Avoid_: Fullscreen (the window itself never changes), maximise, solo
 
 **Panel settings**:
@@ -312,7 +350,7 @@ A Panel setting that is a number rather than a list: a range, a step, a default,
 _Avoid_: Free number, value
 
 **Slider**:
-The row in a Panel's menu for a setting that is an amount (trace brightness, soft spread, graticule brightness, a tolerance, a threshold, the heatmap scale): a track with a handle, the current value as a number with its unit beside it, dragged with the mouse while the menu stays open, with a row to put it back to its default. Its range is limited to sensible values and the value is kept per Panel.
+The row in a Panel's menu for a setting that is an amount (trace brightness, soft spread, graticule brightness, a tolerance, a threshold, the heatmap scale): a track with a handle, dragged with the mouse while the menu stays open; a value box with the number in the slider's unit, which a click types into (Enter accepts, Escape cancels) and whose arrows, or Up and Down, step it (Shift for big steps); and a circular reset icon that puts it back to its default (#225). The slider and the box stay in step. Its range is limited to sensible values and the value is kept per Panel.
 _Avoid_: Dial, knob, spinner
 
 **Scope**:

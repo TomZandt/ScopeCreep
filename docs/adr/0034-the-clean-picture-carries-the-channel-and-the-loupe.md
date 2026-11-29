@@ -1,5 +1,7 @@
 # The clean picture carries the channel and the Loupe, and the Channel view leaves the Window
 
+> **Note, 2026-11-29:** the default layout in the last decision was in grid cells; the grid is replaced by a layout tree and the default layout is one fixed tree ([ADR 0038](0038-the-window-is-a-tree-of-tab-groups.md)).
+
 A colourist checking noise or one channel had to look away from the clean picture, the largest Panel, to the Channel view in a 2 x 2 corner. The clean picture's B/W toggle was already the Channel view's Y chip, so the Window had two controls for one job. Hardware monitors and Resolve's Viewer treat a single channel as a one-press switch on the main picture, not a separate display. The black and white Panel (#118) and the Colour Waveform (ADR 0032) left the Window the same way.
 
 ## Decision

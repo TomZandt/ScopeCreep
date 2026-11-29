@@ -1,5 +1,7 @@
 # Every display has its own Panel, always visible, in a fixed grid
 
+> **Superseded in part by [ADR 0038](0038-the-window-is-a-tree-of-tab-groups.md) and [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md):** the fixed grid is gone. Panels sit in a tree of tab groups on pages, and can be closed, moved, docked, tabbed and duplicated. "See everything at a glance" stands as the default layout. The notes at the end record the steps.
+
 Most scope apps give a few slots and a picker for what each slot shows. scopecreep shows every Scope and Picture View at once instead, each in its own Panel, so a colourist can take in all the information at a glance without switching anything.
 
 ## Decision

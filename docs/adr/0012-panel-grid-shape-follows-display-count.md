@@ -1,5 +1,7 @@
 # The Panel grid's shape follows the number of displays, and Panels fill their cells
 
+> **Superseded by [ADR 0038](0038-the-window-is-a-tree-of-tab-groups.md) and [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md):** the Panel grid is replaced by a layout tree of tab groups, and named layouts by pages. A grid saved in the old text is still read and converted when it is a sequence of cuts. The notes at the end record the steps.
+
 ## Decision
 
 - The grid's rows and columns depend only on the number of displays (columns about the square root of the count times 16:9, rows as equal as possible, every row filling the width), never on the window's size.
