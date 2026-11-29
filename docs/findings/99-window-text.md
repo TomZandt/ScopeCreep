@@ -1,5 +1,7 @@
 # #99: the Window's text says only what a colourist acts on
 
+> **Since then (2026-11-29):** the Colour Setup line is no longer a top bar of its own; it sits right-aligned in the menu bar row, cut to the room beside the menus with its full text as the hover (ADR 0042, view controls return to every Panel title bar; finding [224](224-view-block.md)).
+
 What ticket #99 showed on 2026-11-18, at the pure text seam (`app/tests/window_text.rs`, `colour_setup_seam.rs` and `feed_seam.rs`; no GPU, no Resolve).
 
 - The Colour Setup is one line in the top bar, for example `ACEScct → Rec.709 BT.1886  ·  Video levels  ·  from project, assumes ACES 2.0  ·  Output Conversion exact for ACES 2.0`. When the width is short its last parts go first and the route (Timeline → Output) is always kept.

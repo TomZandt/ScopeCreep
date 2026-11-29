@@ -1,5 +1,7 @@
 # #172: the Window's minimum size
 
+> **Since then (2026-11-29):** the least Window is now 1420 x 764 (ADR 0047, pinned by `app/tests/min_window.rs`) and the least Panel 255 x 117 (`SPACE_MIN_PANEL_WIDTH` and `SPACE_MIN_PANEL_HEIGHT` in `app/src/style.rs`, the width from ADR 0044). The 469 x 645 and 120 x 105 below are this ticket's day.
+
 What ticket #172 showed on 2026-11-20, at the pure seam (`app/tests/min_window.rs`), headless.
 
 - The minimum is worked out, not chosen: the least Panel area in which every Panel of the default layout is at least its minimum (120 x 105) is 318 x 513.3 (the 2-column Panels set the width, the 11/50-weight rows the height). With the margins, the menu bar, the Colour Setup line and a two-line status row that gives 342 x 602.

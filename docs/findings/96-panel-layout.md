@@ -1,5 +1,7 @@
 # #96: Panels span cells, the clean picture is the hero
 
+> **Since then (2026-11-29):** the grid and the named layouts were replaced by a layout tree of tab groups and pages (ADR 0038 to 0041; findings [204](204-layout-tree.md) and [212](212-pages.md)), and the least Panel is now 255 x 117 (`app/src/style.rs`).
+
 What ticket #96 showed on 2026-11-18, at the pure layout seam (`app/tests/panel_grid.rs`, no GPU, no Resolve).
 
 - The default layout is 5 columns by 4 rows with row weights 14:14:11:11. The clean picture is 3 x 2 at the top left; the luma waveform spans two columns to its right, the two vectorscopes (one cell each until #92 merges them) below it; the Colour Waveform is 2 x 2 under the picture, and the other six Picture Views fill the last three columns of the bottom two rows. Every cell is used.

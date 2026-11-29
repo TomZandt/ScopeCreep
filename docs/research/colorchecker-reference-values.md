@@ -24,7 +24,7 @@ Desk research for the milestone 2 tests, done on 2026-11-16. The values below we
 - **Rec.709 luma:** 0.2126 R′ + 0.7152 G′ + 0.0722 B′, full range, on values encoded with the BT.709 OETF. 18 % grey gives 40.90 %. A pure 2.4 inverse EOTF gives 48.94 % instead.
 - **Hue:** atan2(Cr, Cb) in BT.709 Cb/Cr, with 0° at +Cb, measured counter-clockwise.
   - Rec.709 primaries and secondaries: R 102.9°, Yl 174.8°, G 229.7°, Cy 282.9°, B 354.8°, Mg 49.7°.
-  - The traditional skin-tone I-line is 123° in the composite U/V plane, which rescales to 134.5° in BT.709 Cb/Cr.
+  - The traditional skin-tone I-line is 123° in the composite U/V plane, which rescales to 134.5° in BT.709 Cb/Cr. That is the theoretical angle: Resolve 21.2's vectorscope was measured drawing its line at 123.3° on screen, so the app uses 123° ([finding 60](../findings/60-skin-tone-line.md), ADR 0018's 2026-11-17 update, `app/src/skin_tone.rs`).
 - **Out of gamut:** only cyan (18) goes negative in Rec.709 (linear R −0.044). No patch is negative in DaVinci Wide Gamut, Rec.2020, ACEScg or ACES2065-1.
 
 ## The 24 patches at true reflectance

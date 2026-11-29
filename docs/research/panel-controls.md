@@ -43,13 +43,15 @@ I couldn't get these: Omniscope's own docs (timeinpixels.com returned 404), a fu
 ---
 
 > The displays were renamed after this note was written: Clean picture is Channel Viewer, Luma waveform is Waveform, ARRI False Colour is False Colour - Arri, Stops False Colour is False Colour - Stops, Skin tone is Skin Tone and Saturation heatmap is Saturation. The Displays table in GLOSSARY.md has the current names.
+>
+> **Kept current (2026-11-29).** New UI is checked against this note (ADR 0027), so its tables describe the UI as built. A row or section that changed after the research says so in **Since:** with the ADR or issue that changed it; the sources and reasoning stay as they were.
 
 ## 1. Channel Viewer (was Clean picture)
 
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
-| B/W (show the picture as Luma grey) | **Toolbar** toggle | Off (colour) | Judging contrast without colour is a per-shot check. Leader puts MONO/COLOR on the picture display's own menu, beside brightness and contrast. Once this toggle exists, the separate Black and white Panel adds nothing (the open question in #113). | LV §13.2.1; REPO #113 |
-| Single channel (R, G, B) | Drop here | – | It belongs on the Channel view, which has the Loupe for it. Resolve does offer it on its main Viewer ("Show Viewer Channels: RGB, R, G, B"), so if the Channel view is ever merged into the clean picture, this becomes a toolbar chip. | R20 p. 2986 |
+| **Y R G B channel chips**, one or none (Y is the picture as Luma grey, R, G or B one channel as grey) | **Toolbar** | None lit (colour) | Judging contrast without colour, or one channel for noise, is a per-shot check. Leader puts MONO/COLOR on the picture display's own menu, beside brightness and contrast, and Resolve's main Viewer offers "Show Viewer Channels: RGB, R, G, B". **Since:** the B/W toggle (#118) became the Y chip, and the Channel view's single channels moved here (ADR 0034, #160); a saved B/W "on" reads as Y. The Black and white Panel left the Window (#118). | LV §13.2.1; R20 p. 2986; REPO #113, ADR 0034 |
+| Loupe | **Toolbar** chip | Off | **Since:** moved here from the Channel view (ADR 0034, #161). Zoom 100 to 800 % in 100 % steps with the wheel over the Loupe, starting at 200 %, remembered as display state (ADR 0015); size small / medium / large in the **popover** (default medium). | MON (FSI); REPO `app/src/loupe.rs` |
 | Picture zoom (Fit up to 800 %) | **Toolbar** zoom chip (first; a click goes to Fit), and the scroll wheel over the picture; a **Link** chip beside it (on by default) zooms every picture Panel together (since #224, ADR 0042, Fit, the zoom readout and Link are a view block at the right of every Panel's title bar, after a divider from the Panel's own chips; ADR 0040's menu bar strip is gone) | Fit | Leader offers FIT/REAL/X2 on the picture display and Resolve's Viewer zooms with the wheel, so a colourist expects it on every picture Panel. Reversed from "Drop for now" by spec #163: zoom is of source pixels, and it is display state, never saved (ADR 0035). | LV §13.8.1; REPO #163, ADR 0035 |
 | Safe-area / aspect markers | Drop | – | Every hardware scope offers them (Leader §13.4, TEK p. 83), but they are framing tools, not grading tools, and Resolve's Viewer draws them. A colourist won't miss them on a second monitor. | LV; TEK |
 | Brightness / contrast of the picture | Drop | – | Leader has them (§13.2.3–4), but on a grading monitor they would mislead. ADR 0013 says a display can't be set up to mislead. | LV; REPO ADR 0013 |
@@ -65,19 +67,21 @@ What real scopes offer:
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
 | **Y R G B channel chips** (any combination, at least one on) | **Toolbar** | Y only | This is Resolve's own model: in RGB mode each of R, G and B toggles on and off independently. Checking channel balance and per-channel clipping is a per-shot task. It also covers the parade's main use without a side-by-side layout. | R20 p. 3020; REPO #113 |
-| Colour trace (Colorize) | **Drop on this Panel** | – | Resolve's Colorize on Y "draws areas with colour taken from the image". ScopeCreep already has that as its own Colour Waveform Panel (ADR 0011, one display per Panel). A toggle here would duplicate it. If the two Panels are ever merged, it becomes a toolbar toggle (default off, white trace). | R20 p. 3020; REPO GLOSSARY "Colour Waveform" |
+| Colour trace (Colorise) | **Toolbar** chip | Off (neutral traces) | Resolve's Colorize on Y "draws areas with colour taken from the image". The research first dropped it here because the Colour Waveform Panel carried it. **Since:** the two were merged as this row foresaw: a Colorise chip on this Panel tints Y with the image's colour and R, G, B with their channel colours, never tagged, and the Colour Waveform left the Window (ADR 0032, #143, #144; `colorise-on-the-waveform.md`). | R20 p. 3020; REPO ADR 0032 |
 | Trace brightness | **Popover** slider (#83) | Today's "Normal" | Set to suit the room and the screen. Resolve keeps it in the per-scope options popover, Leader behind a menu with a reset-to-default, and Tektronix keeps display intensity under the Display button, not on the main controls. | R20 p. 3020; LV §10.3.5; TEK p. 13 |
-| Graticule (scale) brightness | **Popover** slider | Visible but quiet: one step below the label text, as Leader's default of 4 on a −8…7 range suggests | Every vendor has it as its own control. Resolve says it makes the scale "more or less visible (or distracting) relative to the graph". It is set for the room, not per shot. It is missing from ScopeCreep today, and #83 doesn't list it, so it is a gap. | R20 p. 3020; LV §10.3.7 |
+| Graticule (scale) brightness | **Popover** slider | 100 % (the normal look), 20 to 300 % | Every vendor has it as its own control. Resolve says it makes the scale "more or less visible (or distracting) relative to the graph". It is set for the room, not per shot. **Since:** built on every trace display, the same name, range and default (#127; `app/src/scope_shader.rs`, GLOSSARY "Graticule brightness"). | R20 p. 3020; LV §10.3.7; REPO #127 |
 | Scale units | **Popover** choice: **10-bit codes / %**, plus **nits** when the Output is PQ or HLG | 10-bit (what Resolve and ScopeCreep show today) | Resolve made 10-bit the default and moved the unit to a simple submenu. Graders do differ (Leader offers CV, % and V; forum posters disagree on 10 % or 12.5 % divisions), so it is a once-per-person choice. Nits is the HDR standard. Drop 12-bit, mV, hex and IRE: these are composite or broadcast legacy units, and IRE is just % under another name. The unit changes what the numbers mean, so it shows as a tag. | R20 p. 3009; LV §10.3.9; SB-W; FORUM (scales, Mixing Light) |
 | Soft spread | **Popover** slider (#83) | 1 px | Drawing only. It is ScopeCreep's answer to the readability that the low-pass filter buys elsewhere. | REPO #83 |
 | Low-pass filter | **Drop** | – | Resolve warns that it "can make the highlight and shadow excursions … seem a bit shy of where they actually are". That is a misleading reading, which ADR 0013 rules out. Soft spread already gives the smoother look without moving the peaks. | R20 p. 3012; LV §10.4.3; TEK p. 37 |
 | Extents (outline of the true max and min) | **Popover** toggle, maybe later | Off | Offered by Resolve and ScopeBox. ScopeCreep's edge rows already show out-of-range pixels, so extents add little unless low-pass is ever added. | R20 p. 3012; SB-W |
-| Reference levels (adjustable low and high lines) | **Popover**, later | Off | Resolve offers them for HDR peak limits ("working within a specific peak luminance threshold"). They are set once per delivery spec. | R20 p. 3019 |
+| Reference levels (adjustable low and high lines) | **Popover** Low and High sliders, in the scale unit | Off (each slider's end is off) | Resolve offers them for HDR peak limits ("working within a specific peak luminance threshold"). They are set once per delivery spec. **Since:** built as dashed lines, Low never above High, no count changed (#128; `app/src/reference_levels.rs`). | R20 p. 3019; REPO #128 |
 | Luma weights (primaries / match Resolve) | **Popover** (as today) | From primaries | Set once. It changes the measurement, so it shows as a tag. | REPO ADR 0004 |
 | Gain / zoom blacks / variable gain | Drop for now | – | Leader ×5/×10 and ScopeBox Zoom Blacks are real, but are used for engineering QC and noise-floor checks. A colourist can resize the Panel instead. A candidate for later, not v1. | LV §10.4.1; SB-W |
 | Quality / trace colour choice (white, green, …) / CbCr mode / video-level scaling | Drop | – | Quality exists because of Resolve's GPU budget, and ScopeCreep has one fixed quality (ADR 0003). Trace colour is an instrument-wide preference (Tektronix CONFIG) that a tool with one style system doesn't need. CbCr is an engineering mode. Levels come from the Colour Setup, not a scope toggle. | R20 pp. 3010–3011; TEK p. 13 |
 
 ## 3. Colour Waveform
+
+**Since:** out of the Window; the Waveform's Colorise chip does its job (ADR 0032, #145; `IN_WINDOW` in `app/src/display.rs`). Its module, tests and settings are kept, so this table holds if it ever returns.
 
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
@@ -100,12 +104,12 @@ What real scopes offer:
 |---|---|---|---|---|
 | **Colour / mono trace** | **Toolbar** toggle | Colour (today's tinted trace) | Resolve calls Colorize a way to see "which part of the scope graph corresponds to which part of the image". That is a per-shot diagnostic: which spike is the wall, which is the jacket. Mono (white) is the classic phosphor look and is easier to read for density and for neutrals around the centre. Unlike the waveforms, there is no second vectorscope Panel to carry the other look, so the toggle has to live here. | R20 p. 3020; SB-V |
 | **Plots shown: 100 % · 200 % · both** | **Toolbar** segmented chip | Both | Every vendor treats zoom as a front-panel-level control (Tektronix GAIN and MAG buttons, Leader GAIN MAG, Resolve Show 2X Zoom). The 2× plot matters for low-saturation and neutral work, the 1× plot for the whole picture. On a small Panel, one plot at double the size beats two cramped ones. The choice is shown as a tag ("200 %"). | TEK p. 39; LV §11.6.2; R20 p. 3021 |
-| Tonal range: All / Shadows / Mids / Highlights (luma-qualified) | **Toolbar** chip, a candidate for v2 | All | This is the one option colourists would miss. Resolve (Low/Mid/High plus Combine) and Tektronix (LQV) both offer it, and it is the usual way to check whether a cast is in the shadows or the highlights. It changes what is measured, so it shows as a tag. It needs new measurement code, so file it as an issue rather than part of #113. | R20 p. 3020; TEK p. 40 |
+| Tonal range: All / Shadows / Mids / Highlights (luma-qualified) | **Toolbar** chips, one at a time | All | This is the one option colourists would miss. Resolve (Low/Mid/High plus Combine) and Tektronix (LQV) both offer it, and it is the usual way to check whether a cast is in the shadows or the highlights. It changes what is measured, so it shows as a tag. **Since:** built with fixed boundaries at Luma 0.30 and 0.70 (#124). | R20 p. 3020; TEK p. 40; REPO #124 |
 | Skin-tone line | **Popover** toggle | On | Set once. Resolve, ScopeBox, SmallHD and Leader/Tektronix (as the I/Q axis) all put it in settings or CONFIG, not on the front panel. | R20 p. 3021; SB-V; SHD-V; TEK p. 40 |
 | Colour targets 75 % / 100 % | **Popover** choice | 75 % and 100 % | Set once per job or bars standard. Resolve's default graticule shows 75 % targets. Tektronix keeps it in the tile's pop-up. Resolve offers "both" and ScopeCreep now defaults to it (#175): the colourist sees both standards without choosing, and 75 % only or 100 % only stays in the popover. | R20 p. 3015; TEK p. 39; LV §11.11.2 |
-| Graticule style (standard / hue vectors / off) | **Popover**, maybe later | Standard | Resolve and ScopeBox offer the Van Hurkman hue-vector graticule. It is a matter of taste and set once. | R20 p. 3010; SB-V |
+| Graticule style (standard / hue vectors) | **Popover** choice | Standard | Resolve and ScopeBox offer the Van Hurkman hue-vector graticule. It is a matter of taste and set once. **Since:** built as Standard or Hue vectors, a neutral spoke to each colour target on both plots (#130); there is no Off. | R20 p. 3010; SB-V; REPO #130 |
 | Trace brightness | **Popover** slider | Today's Normal | Same reasoning as the waveform. The Blackmagic forum shows users hunting for it when small areas read faint. | R20 p. 3021; FORUM |
-| Graticule brightness | **Popover** slider | quiet | Same as the waveform. ScopeCreep has nothing for this yet. | R20 p. 3021; LV §11.3.1 |
+| Graticule brightness | **Popover** slider | 100 % | Same as the waveform. **Since:** built (#127). | R20 p. 3021; LV §11.3.1; REPO #127 |
 | Soft spread | **Popover** slider | 1 px | #83. | REPO |
 | Hue labels on targets | Drop or popover | Off | Resolve offers it. ScopeCreep's hue-wheel ring already says which hue is where. | R20 p. 3010 |
 | Extents / peak envelopes | Drop for now | – | They show a frame's maximum chroma. ScopeCreep's ring-clip mark already flags colours off the chart. | R20; SB-V |
@@ -113,14 +117,18 @@ What real scopes offer:
 
 ## 5. Channel view with Loupe
 
+**Since:** out of the Window; the Channel Viewer's Y R G B chips and Loupe chip do its job (ADR 0034, #162; `IN_WINDOW` in `app/src/display.rs`). The Loupe's zoom now runs 100 to 800 % (#55, `app/src/loupe.rs`), and the picture's own zoom is separate (ADR 0035). The module and its settings are kept, so this table holds if it ever returns.
+
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
 | **Y R G B channel chips**, one at a time | **Toolbar** | B (today's default; blue is the noisiest channel) | Resolve: "Show Viewer Channels … RGB, R, G, or B … useful when evaluating a single channel for noise or other artifacts". Monitors put R/G/B/Mono and Blue Only on a function key, so it is a one-press, mid-session action. | R20 p. 2986; MON; REPO #113 |
-| Loupe zoom (100 / 200 / 400 %) | **On the Loupe itself** (scroll wheel or a small badge); the picture's own zoom is the zoom chip (ADR 0035), a separate control | 200 % | Zoom is direct manipulation of the Loupe. FSI's Pixel Zoom is a positionable, resizable rectangle on a function key, and Leader's picture X2 is its own soft key. It is remembered as display state (ADR 0015). | MON (FSI); LV §13.8.1 |
+| Loupe zoom (100 to 800 % in 100 % steps; **since** #55) | **On the Loupe itself** (scroll wheel or a small badge); the picture's own zoom is the zoom chip (ADR 0035), a separate control | 200 % | Zoom is direct manipulation of the Loupe. FSI's Pixel Zoom is a positionable, resizable rectangle on a function key, and Leader's picture X2 is its own soft key. It is remembered as display state (ADR 0015). | MON (FSI); LV §13.8.1 |
 | Loupe size (small / medium / large) | **Popover** | Medium | Set once for the Panel size. | REPO channel_view.rs |
 | Loupe on/off | **Toolbar** toggle, optional | On | Lets the colourist see the whole channel unobstructed. Cheap to add. | inference |
 
 ## 6. Black and white
+
+**Since:** retired from the Window, as this table proposed: the B/W toggle did its job (#118), and that toggle is now the Channel Viewer's Y chip (ADR 0034). Its module is kept (`IN_WINDOW` in `app/src/display.rs`).
 
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
@@ -157,35 +165,37 @@ What real scopes offer:
 
 | Control | Place | Default | Why | Source |
 |---|---|---|---|---|
-| Scale (warm end, % of the vectorscope ring) | **Popover** slider (#83) | 100 % | Set once per look or job. It changes the reading, so it is tagged. | REPO #83, ADR 0023 |
+| Scale (warm end, % of the vectorscope ring) | **Popover** slider (#83) | 75 % (**since** #100 and ADR 0023; the research had 100 %) | Set once per look or job. It changes the reading, so it is tagged. | REPO #83, ADR 0023 |
 | Legend | **Popover** toggle | On | Set once. | REPO |
 | Picture under: B/W / colour | **Drop** (always B/W) | B/W | #94 already defines the heatmap as "Luma in grey with saturation overlaid". A colour picture under a saturation map lets the picture's own saturation read as heat, which misleads. MonoNodes' saturation heatmap exposes no such option. This contradicts #113's proposal to put a B/W toggle on every overlay Panel, so the product owner should confirm. | REPO #94; MN |
 
-## Hidden Panels (brief)
+## Gamut Warning, Neutrals and Chromaticity (brief; were hidden)
 
-- **Gamut/legal warning:** blue and red thresholds as popover sliders (#83). It has no toolbar controls.
-- **Highlight Neutrals:** tolerance as a popover slider. If it returns, a B/W-under toggle on the toolbar, as with Skin Tone (MonoNodes shows neutrals as green over the picture).
-- **CIE plot:** in the popover, 1931 xy / 1976 u′v′, the additional gamut triangle, trace and graticule brightness, and 2× zoom (Resolve offers all of these, R20 p. 3022). A toolbar chip for the triangle only if it is switched per shot. Prism adds luma-qualified CIE.
+**Since:** these three were out of the Window when this note was written (#95). They are back since #222, offered by Add panel but not in the default layout (GLOSSARY, Displays).
+
+- **Gamut Warning (was Gamut/legal warning):** blue and red thresholds as popover sliders (#83, #89), plus the EBU R103 tolerance. It has no toolbar controls.
+- **Neutrals (was Highlight Neutrals):** tolerance as a popover slider (#88). No toolbar yet; a B/W-under toggle, as with Skin Tone, is the candidate if one is wanted (MonoNodes shows neutrals as green over the picture).
+- **Chromaticity (was CIE plot):** the popover has trace brightness, graticule brightness and the Timeline triangle shown or hidden (`app/src/cie.rs`). Resolve also offers 1931 xy / 1976 u′v′ and 2× zoom (R20 p. 3022); ScopeCreep draws 1931 xy only. A toolbar chip for the triangle only if it is switched per shot. Prism adds luma-qualified CIE.
 
 ---
 
 ## Cross-cutting conventions
 
 1. **Three tiers, as Tektronix defines them.** The toolbar holds what is changed per shot. The popover holds what is set per room, job or taste. App-wide CONFIG holds only what is truly global. Nothing goes on the toolbar just because it exists. (TEK p. 13)
-2. **Every trace display has the same popover trio:** trace brightness, graticule brightness and soft spread, as sliders with the same names, ranges and defaults. Resolve gives every scope exactly a "[scope] slider" plus a "Graticule slider". Graticule brightness is the gap: it is missing today, and #83 should list it. Optionally, graticule brightness could be one app-wide value, since it is about the room, not the Panel. (R20 pp. 3019–3022; LV)
-3. **Colour or mono trace is a choice on every scope, but not always a toggle.** The vectorscope has a toolbar toggle (it has no sibling Panel). The waveforms get it by having two Panels: the Luma waveform is white and the Colour Waveform is coloured. Don't add Colorize to the luma waveform as well. (R20 p. 3020)
-4. **One "picture under" toggle with one meaning,** labelled "B/W" with the same icon everywhere. It appears only where it changes something: the clean picture, ARRI False Colour, Stops False Colour in Grey and +1 stop mode, and Skin Tone. It is absent on the heatmap, where the picture is always grey, and in Stops Full zones, where every pixel is coloured. Defaults follow each display's reference look: ARRI and Stops grey, Skin Tone and the clean picture in colour. (ARRI §2.2; LV §13.2.1)
-5. **Channel chips look the same everywhere.** Y R G B, coloured when on and grey when off. Single choice on the Channel view, any combination with at least one on for the waveform. This matches Resolve's own two uses. (R20 pp. 2986, 3020)
+2. **Every trace display has the same popover trio:** trace brightness, graticule brightness and soft spread, as sliders with the same names, ranges and defaults. Resolve gives every scope exactly a "[scope] slider" plus a "Graticule slider". **Since:** graticule brightness, the research's gap, is built on every trace display, one value per Panel (#127). (R20 pp. 3019–3022; LV)
+3. **Colour or mono trace is a toolbar choice on every scope.** The vectorscope has a colour / mono toggle; the Waveform has a Colorise chip, default off. **Since:** the research kept Colorize off the luma waveform because the Colour Waveform Panel carried it; ADR 0032 merged them into the chip and took the Colour Waveform out of the Window. (R20 p. 3020; REPO ADR 0032)
+4. **One "picture under" toggle with one meaning,** labelled "B/W" with the same icon everywhere. It appears only where it changes something: ARRI False Colour, Stops False Colour in Grey and +1 stop mode, and Skin Tone. It is absent on the heatmap, where the picture is always grey, and in Stops Full zones, where every pixel is coloured. Defaults follow each display's reference look: ARRI and Stops grey, Skin Tone in colour. **Since:** the clean picture's B/W toggle became its Y chip in the one-or-none Y R G B chips, default colour, with the Loupe beside it (ADR 0034). (ARRI §2.2; LV §13.2.1)
+5. **Channel chips look the same everywhere.** Y R G B, coloured when on and grey when off. One or none on the Channel Viewer (since ADR 0034; it was single choice on the Channel view), any combination with at least one on for the waveform. This matches Resolve's own two uses. (R20 pp. 2986, 3020)
 6. **Anything that changes the measurement is tagged:** plots shown, tonal range, scale unit, channels, Stops mode, tolerances, the heatmap scale. Drawing-only settings (brightness, spread, graticule, legend, B/W under) are never tagged. (REPO ADR 0007, #83)
 7. **No control that can make a reading look better than it is:** no low-pass, no overlay intensity, no picture brightness or contrast, no adjustable skin angle. (R20 p. 3012; REPO ADR 0013)
 8. **Units:** 10-bit codes by default, % as the alternative, nits only for PQ/HLG outputs. The legacy units (mV, IRE, hex, 12-bit) are left out. (R20 p. 3009)
 9. **Legends are popover toggles, on by default,** on every false colour and heatmap Panel.
-10. **Gaps worth filing as issues, not built in #113:**
-    - a vectorscope tonal range (luma-qualified) chip;
-    - waveform reference-level lines for HDR;
-    - a 75 % + 100 % "both" targets option;
-    - the hue-vectors graticule;
-    - whether to retire the Black and white Panel.
+10. **Gaps the research found outside #113, all settled since:**
+    - a vectorscope tonal range (luma-qualified) chip: built (#124);
+    - waveform reference-level lines for HDR: built (#128);
+    - a 75 % + 100 % "both" targets option: built and the default (#175);
+    - the hue-vectors graticule: built (#130);
+    - whether to retire the Black and white Panel: retired from the Window (#118, ADR 0034).
 
 ## Amounts in the popover: one row, a value box, a reset (#225)
 

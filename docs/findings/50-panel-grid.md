@@ -1,5 +1,7 @@
 # 50: Panel grid
 
+> **Since then (2026-11-29):** the grid and the named layouts were replaced by a layout tree of tab groups and pages (ADR 0038 to 0041; findings [204](204-layout-tree.md) and [212](212-pages.md)). Old saved grids still recall through the tree.
+
 What the grid ticket (#50) verified, headlessly (no Resolve involved: the Feed seam and the pure layout seam).
 
 - The grid fills the Window for 1 to 20 displays; 2 displays sit side by side, 14 sit in rows of 5, 5 and 4 (`app/tests/panel_grid.rs`).

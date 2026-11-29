@@ -1,5 +1,7 @@
 # #95: three Panels out of the Window
 
+> **Since then (2026-11-29):** Gamut Warning, Neutrals and Chromaticity (the three displays below) are back in the Window since #222, offered by Add panel but not in the default layout (`IN_WINDOW` in `app/src/display.rs`, GLOSSARY Displays).
+
 What ticket #95 showed on 2026-11-18.
 
 - The gamut/legal warning, Highlight Neutrals and the CIE plot are off by one switch each (`IN_WINDOW` in `app/src/display.rs`). Their modules and seam tests are unchanged and build them directly, so they pass without the Window.

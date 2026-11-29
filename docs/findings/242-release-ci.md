@@ -1,5 +1,7 @@
 # Release CI: building the Sender without a GPU (spec #233, tickets #242 and #243)
 
+> **Since then (2026-11-29):** macOS has joined the Releases, built on a hosted Apple Silicon runner and added on a 1080p 50 check rather than UHD 50 (ADR 0059; finding [255](255-metal-sender-on-the-mac.md)). The table below covers the Linux build of its day.
+
 The choices behind `.github/workflows/release.yml`. **The first Test build ("Run workflow", 2026-11-25, run 45693622532 on `main`) passed: every step below ran on a GitHub runner. The tag-publish path (`publish` job) has not run yet.**
 
 | Choice | Why | Status |

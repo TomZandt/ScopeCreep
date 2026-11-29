@@ -1,5 +1,13 @@
 # Stage 0 report: colour and performance checks
 
+> **Since Stage 0 (2026-11-29):** this report is the record of its day. What no longer holds, and where the current answer lives:
+>
+> - **DaVinci tone mapping** (section 1) was settled by #21: the script key `colorSpaceOutputToneMapping` is dead in Resolve 21.2, and tone mapping is the Output DRT, key `outputDRT`. With Output DRT DaVinci the app is about 0.07 to 0.10 of the PQ range off ([finding 10](findings/10-published-maths-accuracy.md)). Because the app still reads only the dead key, such a project is labelled exact, so "the label never claims more than the table above proves" is currently broken: open bug [#218](https://github.com/TomZandt/scopecreep/issues/218).
+> - **Shift-D on the Edit and Cut pages** (section 5, "Not verified") was checked by #27: the Sender gets no frames there either ([finding 11](findings/11-sender-behaviour-in-resolve.md)).
+> - **Video Level and Extents** (section 6) were tested by #18 ([finding 18](findings/18-levels.md)): Extents does not change the reading.
+> - **Open questions:** the luma default is answered by ADR 0004 (primaries-derived by default, Match Resolve as a mode); reading the Colour Setup by a helper process the app owns by ADR 0006 and [finding 16](findings/16-colour-setup-by-script.md).
+> - **Transport** (section 4) describes Linux and CUDA. On macOS the Sender uses Metal and blits each frame straight into the Feed slot (ADR 0053), and each platform has its own shared-memory name for the same Feed layout (ADR 0043).
+
 Run against DaVinci Resolve 21.2.0.6 Studio on Linux (RTX 3070 Ti, driver 615.78, CUDA 13.4). Spec: #2. Evidence lives in the closing comments of #4, #6, #8, #10, #11 and #12 and the findings comment on #9. Experiment code is under `prototype/`, `harness/` and `accuracy/`. Everything in `prototype/` is throwaway; only these findings carry forward.
 
 ## Verdict
