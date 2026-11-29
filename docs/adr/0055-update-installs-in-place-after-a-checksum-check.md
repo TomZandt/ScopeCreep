@@ -2,6 +2,8 @@
 
 Date: 2026-11-29 (spec #234, ticket #259). Follows ADR 0048, which left "installing the update in place" open.
 
+> **Amended by [ADR 0061](0061-on-linux-the-user-chooses-in-place-update-or-the-manual-download.md) (#295):** on Linux the user chooses between Install (in place, with a password prompt) and Open Release page.
+
 On Windows the Update button used to open the Release page and leave the download to the user. It now fetches the Installer itself. Think of a courier who checks the parcel against the packing slip at the door and only then carries it in: a parcel that does not match goes back, and the user is sent to the shop (the Release page) instead.
 
 ## Decision
