@@ -150,6 +150,8 @@ DaVinci Resolve                                 scopecreep app (Rust + wgpu)
   - [0051](docs/adr/0051-on-windows-the-resolve-helper-runs-under-a-found-python-in-a-job-object.md): On Windows the Colour Setup helper runs under a Python the app finds (`SCOPECREEP_RESOLVE_PYTHON`, Resolve's, `py.exe`, `PATH`) and dies with the app through a kill-on-close job object
   - [0055](docs/adr/0055-update-installs-in-place-after-a-checksum-check.md): Update downloads the Installer in the background, checks it against the Release's SHA256SUMS before saving or opening it, opens it through ShellExecute on Windows (UAC) and quits; any failure opens the Release page
   - [0056](docs/adr/0056-on-windows-the-app-draws-with-vulkan.md): On Windows the app draws with Vulkan, not DirectX 12: the scopes' atomics cost a UHD frame 28.5 ms of GPU on DirectX 12 against 4.6 ms on Vulkan
+  - [0057](docs/adr/0057-development-is-self-contained-in-the-repo-folder.md): Development is self-contained in the repo folder on every OS: per-OS setup and build scripts, generated data in the git-ignored `.testdata/`, test projects only in Resolve's Local Database (`ScopeCreepTesting`)
+  - [0058](docs/adr/0058-one-app-icon-from-one-source-image.md): One app icon on every OS, generated from `packaging/icon/scopecreep.png`; only the source and the generator are in git
 - [docs/findings/](docs/findings/): what testing showed, one file per ticket.
 - [docs/research/](docs/research/): what public sources say, with dates and links.
 
