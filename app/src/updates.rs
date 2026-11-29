@@ -524,6 +524,8 @@ pub struct Updates {
     open_when_done: bool,
     /// An offer the Update dialog has yet to show (#246).
     dialog_due: bool,
+    /// How the last check went, in words, for the Report a problem Diagnostics (#277).
+    outcome: String,
 }
 
 impl Updates {
@@ -536,6 +538,16 @@ impl Updates {
             check: None,
             open_when_done: false,
             dialog_due: false,
+            outcome: "not run".to_string(),
+        }
+    }
+
+    /// How the Update check stands, in words: not run, running, or what the last one found.
+    pub fn status(&self) -> String {
+        if self.check.is_some() {
+            "running".to_string()
+        } else {
+            self.outcome.clone()
         }
     }
 
@@ -581,7 +593,9 @@ impl Updates {
         let (tx, rx) = channel();
         self.check = Some(rx);
         std::thread::spawn(move || {
-            let offer = fetch().and_then(|text| {
+            let list = fetch();
+            let reached = list.is_some();
+            let offer = list.and_then(|text| {
                 choose(
                     &running,
                     platform,
@@ -589,6 +603,11 @@ impl Updates {
                     skipped.as_deref(),
                 )
             });
+            match (&offer, reached) {
+                (Some(o), _) => tracing::info!("Update check: {} is available", o.version),
+                (None, true) => tracing::info!("Update check: nothing newer"),
+                (None, false) => tracing::info!("Update check: GitHub could not be reached"),
+            }
             let _ = tx.send(offer);
             wake();
         });
@@ -629,6 +648,10 @@ impl Updates {
             Err(TryRecvError::Disconnected) => None,
         };
         self.check = None;
+        self.outcome = match &offer {
+            Some(o) => format!("{} is available", o.version),
+            None => "nothing newer, or GitHub could not be reached".to_string(),
+        };
         // A check that found nothing (or failed) leaves a known offer alone; only a newly found one is shown.
         if let Some(found) = offer {
             let new = self

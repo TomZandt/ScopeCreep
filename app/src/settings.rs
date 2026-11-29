@@ -169,6 +169,20 @@ impl PanelSettings {
         }
     }
 
+    /// Every Panel's chosen settings (not remembered state, not the Window's own entry), for the log and the report.
+    pub fn chosen(&self) -> Vec<(String, Vec<(String, String)>)> {
+        self.panels
+            .iter()
+            .filter(|(panel, _)| panel.as_str() != crate::zoom::LINK_STATE_PANEL)
+            .map(|(panel, own)| {
+                (
+                    panel.clone(),
+                    own.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+                )
+            })
+            .collect()
+    }
+
     /// Goes up whenever a menu choice changes (not remembered state): equal versions of the same settings are equal.
     pub fn version(&self) -> u64 {
         self.version

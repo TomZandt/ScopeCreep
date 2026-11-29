@@ -78,7 +78,7 @@ impl ScriptHelper {
             .envs(self.envs.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut child = platform::spawn_tied_to_app(&mut command).map_err(|e| {
             format!(
                 "Resolve's Python could not be started from {} ({e})",
@@ -87,6 +87,19 @@ impl ScriptHelper {
         })?;
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
+        // What the helper prints on its stderr (Resolve's own complaints, a Python traceback) goes to the log
+        // beside the app's own lines (#277), so a report shows why a read failed.
+        if let Some(stderr) = child.stderr.take() {
+            let _ = std::thread::Builder::new()
+                .name("resolve-helper-log".into())
+                .spawn(move || {
+                    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                        if !line.trim().is_empty() {
+                            tracing::info!("Resolve helper: {line}");
+                        }
+                    }
+                });
+        }
         let (tx, answers) = channel();
         std::thread::Builder::new()
             .name("resolve-helper".into())
@@ -138,6 +151,7 @@ impl ProjectReader for ScriptHelper {
             if self.running.is_none()
                 && let Err(why) = self.start()
             {
+                tracing::warn!("Resolve helper: {why}");
                 self.local.push_back(made_up("unavailable", why));
                 return;
             }
@@ -161,6 +175,7 @@ impl ProjectReader for ScriptHelper {
             Ok(a) => Some(a),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
+                tracing::warn!("Resolve helper: it stopped");
                 self.stop();
                 Some(made_up("error", "the scripting helper stopped".to_string()))
             }
@@ -168,6 +183,9 @@ impl ProjectReader for ScriptHelper {
     }
 
     fn abandon(&mut self) {
+        if self.running.is_some() {
+            tracing::warn!("Resolve helper: a read took too long, so it was stopped");
+        }
         self.stop();
     }
 }

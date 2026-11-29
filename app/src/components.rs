@@ -164,7 +164,7 @@ pub fn text(text: &str, rect: [f32; 4], face: Face, colour: [u8; 3], align: Alig
 }
 
 /// A fill with a border drawn round it, outside it (the border's weight is `LINE_WEIGHT`).
-fn framed(area: [f32; 4], border: Rgb, fill: Rgb, scale: f32) -> [Prim; 2] {
+pub(crate) fn framed(area: [f32; 4], border: Rgb, fill: Rgb, scale: f32) -> [Prim; 2] {
     let w = style::LINE_WEIGHT * scale;
     [
         rect(
@@ -1160,7 +1160,7 @@ impl AboutPopover {
 }
 
 /// `text` broken on spaces into lines of at most `fit` characters (a longer word has a line to itself).
-fn wrap_words(text: &str, fit: usize) -> Vec<String> {
+pub(crate) fn wrap_words(text: &str, fit: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split(' ') {
         match lines.last_mut() {

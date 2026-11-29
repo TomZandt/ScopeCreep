@@ -33,6 +33,10 @@ class Resolve:
     def GetProjectManager(self): return ProjectManager()
 
 def scriptapp(name):
+    if os.environ.get("FAKE_RESOLVE_STDERR"):
+        import sys
+        sys.stderr.write("fake resolve complaint\n")
+        sys.stderr.flush()
     return None if os.environ.get("FAKE_RESOLVE_DOWN") else Resolve()
 "#;
 
@@ -245,4 +249,27 @@ fn the_helper_dies_with_the_app_even_when_the_app_is_killed() {
         !scopecreep_feed::process_alive(helper_pid),
         "the helper outlived the app"
     );
+}
+
+#[test]
+fn what_the_helper_prints_on_stderr_reaches_the_log_folder() {
+    let dir = std::env::temp_dir().join(format!("scopecreep-helper-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let file = scopecreep::log::CappedFile::open(&dir, scopecreep::log::CAP_BYTES).unwrap();
+    // The helper's output is collected on its own thread, so the log is set for the whole process.
+    tracing::subscriber::set_global_default(scopecreep::log::subscriber(file, false)).unwrap();
+    let mut h = helper(&[("FAKE_RESOLVE_STDERR", "1")]);
+    h.request();
+    assert!(wait_answer(&mut h, Duration::from_secs(10)).is_some());
+    let start = Instant::now();
+    let mut text = String::new();
+    while start.elapsed() < Duration::from_secs(5) && !text.contains("fake resolve complaint") {
+        std::thread::sleep(Duration::from_millis(20));
+        text = scopecreep::log::read(&dir);
+    }
+    assert!(
+        text.contains("Resolve helper: fake resolve complaint"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

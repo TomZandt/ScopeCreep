@@ -6,6 +6,7 @@
 //!
 //! An idle step costs a few comparisons and allocates nothing (ADR 0003): the slower work happens only when the
 //! Feed's status, the settings or a frame changed.
+use crate::diagnostics::{self, Timings};
 use crate::display::{DisplayContext, DisplaySet};
 use crate::gpu_frame::FrameUploader;
 use crate::gpu_memory;
@@ -14,6 +15,7 @@ use crate::output_conversion::OutputConversion;
 use crate::settings::PanelSettings;
 use crate::window_text::PanelTitle;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// What the labels say, as the Feed loop last saw it.
 #[derive(Clone, Default, PartialEq)]
@@ -29,6 +31,8 @@ pub struct Texts {
     pub has_picture: bool,
     /// The Feed frame's size (width, height), for Auto resize; none with no frame.
     pub frame: Option<[u32; 2]>,
+    /// What the Sender is doing, in words, for the Report a problem Diagnostics (#275).
+    pub sender: String,
 }
 
 /// What one step changed. Nothing set means nothing to redraw.
@@ -62,6 +66,7 @@ pub struct FeedLoop {
     /// What the Feed's status said when last looked at, and the texts made from it.
     seen: Option<Status>,
     status_text: Vec<String>,
+    sender: String,
     status_hover: String,
     top_bar: String,
     notice: Option<String>,
@@ -72,6 +77,23 @@ pub struct FeedLoop {
     last: Texts,
     /// Frames put on the GPU and handed to the displays.
     pub scope_frames: u64,
+    /// The last minutes of the loop, second by second (#277).
+    timings: Timings,
+    /// The rows Report a problem adds to its Diagnostics, refreshed once a second.
+    rows: Arc<Mutex<Vec<(String, String)>>>,
+    /// What was last written to the log, so a line is written when something changed and not before.
+    logged: Logged,
+}
+
+/// What the Feed loop last put in the log.
+#[derive(Default)]
+struct Logged {
+    sender: String,
+    feed: String,
+    colour: String,
+    panels: String,
+    settings: String,
+    dropped: u64,
 }
 
 impl FeedLoop {
@@ -96,6 +118,7 @@ impl FeedLoop {
             settings,
             seen: None,
             status_text: Vec::new(),
+            sender: String::new(),
             status_hover: String::new(),
             top_bar: String::new(),
             notice: None,
@@ -104,12 +127,21 @@ impl FeedLoop {
             frame: None,
             last: Texts::default(),
             scope_frames: 0,
+            timings: Timings::default(),
+            rows: Arc::new(Mutex::new(Vec::new())),
+            logged: Logged::default(),
         }
     }
 
     /// The labels the window draws, kept current by [`FeedLoop::step`].
     pub fn texts(&self) -> Arc<Mutex<Texts>> {
         self.texts.clone()
+    }
+
+    /// The Diagnostics rows (Feed, Panels, settings, Colour Setup, timings) for Report a problem, kept current
+    /// once a second by [`FeedLoop::step`].
+    pub fn diagnostics(&self) -> Arc<Mutex<Vec<(String, String)>>> {
+        self.rows.clone()
     }
 
     pub fn displays(&self) -> &DisplaySet {
@@ -123,10 +155,14 @@ impl FeedLoop {
         uploader: &mut FrameUploader,
         now_ns: u64,
     ) -> Changed {
+        let started = Instant::now();
         let (displays, conversion, scope_frames) =
             (&self.displays, &mut self.conversion, &mut self.scope_frames);
         let mut shown = false;
+        let mut work_ms = 0.0f32;
+        let mut frames = 0u32;
         monitor.poll(now_ns, &mut |frame| {
+            let work = Instant::now();
             uploader.upload(frame, |encoder, gpu_frame| {
                 // Every display sees the picture after Output Conversion: one upload, one conversion.
                 let Some(picture) = conversion.convert(encoder, gpu_frame) else {
@@ -137,6 +173,8 @@ impl FeedLoop {
                 displays.on_timeline_frame(encoder, gpu_frame);
                 *scope_frames += 1;
             });
+            work_ms += work.elapsed().as_secs_f32() * 1000.0;
+            frames += 1;
             shown = true;
         });
         // Idle costs a comparison, nothing more: the slower work below happens only when something it depends on
@@ -148,6 +186,7 @@ impl FeedLoop {
             self.seen = Some(status.clone());
             labels_stale = true;
             let connected = status.feed == FeedState::Connected;
+            self.sender = crate::machine::sender_state(&status.feed);
             self.status_text = if connected {
                 status.status_candidates()
             } else {
@@ -222,6 +261,7 @@ impl FeedLoop {
                 notice: self.memory_notice.clone().or_else(|| self.notice.clone()),
                 has_picture: self.has_picture,
                 frame: self.frame,
+                sender: self.sender.clone(),
             };
             if now != self.last {
                 *self.texts.lock().unwrap() = now.clone();
@@ -229,10 +269,70 @@ impl FeedLoop {
                 labels = true;
             }
         }
+        let step_ms = started.elapsed().as_secs_f32() * 1000.0;
+        if self.timings.record_step(now_ns, frames, work_ms, step_ms) {
+            self.refresh_diagnostics();
+        }
         Changed {
             picture: shown,
             labels,
         }
+    }
+
+    /// Once a second: rebuild the report's rows, and write to the log whatever changed since the last time
+    /// (the Feed, the Colour Setup, the Panels, their settings, frames lost).
+    fn refresh_diagnostics(&mut self) {
+        let mut rows = Vec::new();
+        if let Some(status) = &self.seen {
+            let feed = diagnostics::feed_line(status);
+            if feed != self.logged.feed {
+                tracing::info!("Feed: {}", if feed.is_empty() { "no frame" } else { &feed });
+                self.logged.feed = feed;
+            }
+            if status.dropped > self.logged.dropped {
+                tracing::warn!(
+                    "Feed: {} frames lost since attaching (app too slow {}, Sender busy {})",
+                    status.dropped,
+                    status.dropped_app_slow,
+                    status.dropped_sender_busy
+                );
+                self.logged.dropped = status.dropped;
+            }
+            let colour = diagnostics::colour_line(status);
+            if colour != self.logged.colour {
+                tracing::info!("Colour Setup: {colour}");
+                self.logged.colour = colour;
+            }
+            rows.push(("Feed".to_string(), non_empty(&self.logged.feed)));
+            rows.push(("Colour Setup".to_string(), self.logged.colour.clone()));
+        }
+        if self.sender != self.logged.sender {
+            tracing::info!("Sender: {}", self.sender);
+            self.logged.sender = self.sender.clone();
+        }
+        let names: Vec<String> = self.last.titles.iter().map(|t| t.name.clone()).collect();
+        let panels = diagnostics::panels_line(&names);
+        if panels != self.logged.panels {
+            tracing::info!("Panels open: {panels}");
+            self.logged.panels = panels;
+        }
+        let settings = diagnostics::settings_line(&self.chosen);
+        if settings != self.logged.settings {
+            tracing::info!("Panel settings: {settings}");
+            self.logged.settings = settings;
+        }
+        rows.push(("Panels open".to_string(), self.logged.panels.clone()));
+        rows.push(("Panel settings".to_string(), self.logged.settings.clone()));
+        rows.extend(self.timings.rows());
+        *self.rows.lock().unwrap() = rows;
+    }
+}
+
+fn non_empty(text: &str) -> String {
+    if text.is_empty() {
+        "no frame".to_string()
+    } else {
+        text.to_string()
     }
 }
 

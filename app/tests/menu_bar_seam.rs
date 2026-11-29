@@ -1,7 +1,6 @@
 //! The menu bar at the pure UI seam (#147, spec #142): the bar's and a menu's size and hit area at 1x and 2x,
 //! their states, opening, switching and closing, the Layout menu's entries (empty, in use, current) and that each
 //! entry runs the command its shown hotkey runs, and the menus on a small Window.
-use scopecreep::build_info::Build;
 use scopecreep::commands::{Command, Hotkey, Hotkeys, Key};
 use scopecreep::components::*;
 use scopecreep::layout_tree::LayoutTree;
@@ -758,7 +757,7 @@ fn a_help_entry_shows_the_hotkey_it_is_given() {
 
 #[test]
 fn each_link_command_gives_its_address() {
-    let at = |c| links::address(c, &Build::new("1.2.3", "1.2"));
+    let at = |c| links::address(c);
     assert_eq!(
         at(Command::Licence).as_deref(),
         Some(format!("{REPO}/blob/main/LICENSING.md").as_str())
@@ -783,23 +782,8 @@ fn each_link_command_gives_its_address() {
 }
 
 #[test]
-fn report_a_problem_opens_a_new_issue_carrying_the_version_and_feed_protocol() {
-    let url = links::address(Command::ReportProblem, &Build::new("1.2.3", "1.2")).unwrap();
-    let (base, query) = url.split_once('?').unwrap();
-    assert_eq!(base, format!("{REPO}/issues/new"));
-    let body = query.strip_prefix("body=").expect("the body is filled in");
-    assert!(
-        body.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.~%".contains(&b)),
-        "URL-encoded: {body}"
-    );
-    assert!(body.contains("ScopeCreep%201.2.3"));
-    assert!(body.contains("Feed%20protocol%201.2"));
-    let odd = links::address(Command::ReportProblem, &Build::new("1 & 2#x", "1.2")).unwrap();
-    assert!(
-        odd.contains("1%20%26%202%23x"),
-        "odd characters are encoded"
-    );
+fn report_a_problem_is_not_a_plain_link_it_opens_the_preview() {
+    assert_eq!(links::address(Command::ReportProblem), None);
 }
 
 #[test]
@@ -843,5 +827,144 @@ fn a_menu_taller_than_the_cap_flows_into_a_second_column_with_every_row_hit() {
             assert!(r[0] >= 0.0 && r[0] + r[2] <= w + 0.01 && r[1] + r[3] <= h + 0.01);
             assert_eq!(long.hit(area, centre(r), scale), Some(i));
         }
+    }
+}
+
+// ---- The quiet strip after a crash (#278, spec #264, ADR 0054) ----
+
+mod crash_strip {
+    use scopecreep::build_info::Build;
+    use scopecreep::crash::{self, CrashStrip, StripHit};
+    use scopecreep::report::Machine;
+    use scopecreep::report_preview::ReportPreview;
+    use std::path::PathBuf;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("scopecreep-strip-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn machine() -> Machine {
+        Machine {
+            os: "Linux".into(),
+            os_version: "6".into(),
+            cpu: "cpu".into(),
+            gpu: "gpu".into(),
+            driver: "d".into(),
+            backend: "Vulkan".into(),
+            sender: "connected".into(),
+            extra: vec![],
+            home: "/home/colourist".into(),
+            user: "colourist".into(),
+        }
+    }
+
+    fn crash_once(dir: &std::path::Path) {
+        crash::write(
+            dir,
+            &Build::current(),
+            &machine(),
+            "",
+            "   0: scopecreep::boom\n             at /home/colourist/Grades/Smith Film/src/lib.rs:7",
+        )
+        .unwrap();
+    }
+
+    fn centre(r: [f32; 4]) -> [f32; 2] {
+        [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]
+    }
+
+    #[test]
+    fn no_crash_means_no_strip() {
+        assert!(crash::take_unseen(&folder("none")).is_none());
+    }
+
+    #[test]
+    fn the_strip_is_shown_once_per_crash() {
+        let dir = folder("once");
+        crash_once(&dir);
+        assert!(
+            crash::take_unseen(&dir).is_some(),
+            "the next launch shows it"
+        );
+        assert!(
+            crash::take_unseen(&dir).is_none(),
+            "and the one after does not"
+        );
+        crash_once(&dir);
+        assert!(
+            crash::take_unseen(&dir).is_some(),
+            "a new crash is shown again"
+        );
+    }
+
+    #[test]
+    fn dismiss_closes_the_strip_and_a_click_elsewhere_passes_through() {
+        let dir = folder("dismiss");
+        crash_once(&dir);
+        let strip = CrashStrip::new(crash::take_unseen(&dir).unwrap());
+        for scale in [1.0, 2.0] {
+            let window = [1420.0 * scale, 800.0 * scale];
+            let l = strip.layout(window, scale);
+            assert!(l.area[3] < window[1] / 4.0, "a strip, not a dialog");
+            assert_eq!(
+                strip.hit(window, centre(l.dismiss), scale),
+                Some(StripHit::Dismiss)
+            );
+            assert_eq!(
+                strip.hit(window, centre(l.report), scale),
+                Some(StripHit::Report)
+            );
+            assert_eq!(
+                strip.hit(window, [window[0] / 2.0, 10.0 * scale], scale),
+                None,
+                "not modal: the Window behind still takes clicks"
+            );
+        }
+    }
+
+    #[test]
+    fn report_opens_the_preview_with_the_backtrace_and_no_path_or_name() {
+        let dir = folder("report");
+        crash_once(&dir);
+        let crash = crash::take_unseen(&dir).unwrap();
+        let preview = ReportPreview::for_crash(Build::current(), machine(), String::new(), &crash);
+        let text = preview.report().text;
+        assert!(
+            text.contains("## Backtrace") && text.contains("scopecreep::boom"),
+            "{text}"
+        );
+        for secret in ["colourist", "Smith Film", "/home"] {
+            assert!(!text.contains(secret), "{secret} leaked: {text}");
+        }
+        let file = std::fs::read_dir(dir.join("crashes"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| e.path().extension().is_some_and(|x| x == "md"))
+            .unwrap();
+        let saved = std::fs::read_to_string(file.path()).unwrap();
+        assert!(saved.contains("## Diagnostics") && saved.contains("## Backtrace"));
+        assert!(!saved.contains("colourist") && !saved.contains("Smith Film"));
+    }
+
+    #[test]
+    fn only_the_last_few_crash_reports_are_kept() {
+        let dir = folder("keep");
+        for _ in 0..(crash::KEEP + 4) {
+            crash_once(&dir);
+        }
+        let n = std::fs::read_dir(dir.join("crashes"))
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "md")
+            })
+            .count();
+        assert_eq!(n, crash::KEEP);
     }
 }

@@ -143,6 +143,16 @@ pub const SPACE_ABOUT_BEFORE_LINKS: f32 = 18.0;
 pub const SPACE_UPDATE_WIDTH: f32 = 400.0;
 pub const SPACE_UPDATE_PAD: f32 = 24.0;
 pub const SPACE_UPDATE_GAP: f32 = 12.0;
+/// The quiet strip after a crash (#278).
+pub const SPACE_CRASH_PAD: f32 = 8.0;
+pub const SPACE_CRASH_GAP: f32 = 12.0;
+/// The Report a problem preview (#275): its width, the room round its content, the gap between its parts, how many
+/// lines of the report show at once and how long the user's sentence may be.
+pub const SPACE_REPORT_WIDTH: f32 = 640.0;
+pub const SPACE_REPORT_PAD: f32 = 24.0;
+pub const SPACE_REPORT_GAP: f32 = 12.0;
+pub const REPORT_VISIBLE_LINES: usize = 16;
+pub const REPORT_SENTENCE_LIMIT: usize = 280;
 /// The tallest a menu's column grows; a longer list flows into a second column (the Hotkeys panel).
 pub const SPACE_MENU_MAX_HEIGHT: f32 = 720.0;
 /// Inside a menu row: the on-mark's left edge and side, the text's left edge (the heading's is nearer), and the

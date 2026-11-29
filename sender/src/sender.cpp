@@ -24,6 +24,7 @@
 #include "feed_copy.h"
 #include "platform.h"
 #include "scopecreep_feed.h"
+#include "sender_log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -124,15 +125,37 @@ Instance* instanceOf(OfxImageEffectHandle effect)
     return (Instance*)data;
 }
 
+std::string hostString(const char* prop)
+{
+    char* value = nullptr;
+    if (gProp->propGetString(gHost->host, prop, 0, &value) != kOfxStatOK || !value) return std::string();
+    return value;
+}
+
+// The host's own version numbers (Resolve: 21,2,0,6), as many as it gives, up to four.
+int hostVersion(const char* prop, int (&numbers)[4])
+{
+    int count = 0;
+    while (count < 4 && gProp->propGetInt(gHost->host, prop, count, &numbers[count]) == kOfxStatOK) ++count;
+    return count;
+}
+
 std::string hostName()
 {
-    char* name = nullptr;
-    char* version = nullptr;
-    gProp->propGetString(gHost->host, kOfxPropName, 0, &name);
-    gProp->propGetString(gHost->host, kOfxPropVersionLabel, 0, &version);
-    std::string s = name ? name : "unknown host";
-    if (version && *version) s += std::string(" ") + version;
+    const std::string name = hostString(kOfxPropName), label = hostString(kOfxPropVersionLabel);
+    std::string s = name.empty() ? "unknown host" : name;
+    if (!label.empty()) s += " " + label;
     return s;
+}
+
+// The `host` line of the Sender's log: the host's name, the Resolve version and the OFX API version.
+std::string hostLogLine()
+{
+    int version[4] = {0, 0, 0, 0}, api[4] = {0, 0, 0, 0};
+    const int versionCount = hostVersion(kOfxPropVersion, version), apiCount = hostVersion(kOfxPropAPIVersion, api);
+    std::string apiText;
+    for (int i = 0; i < apiCount; ++i) apiText += (i ? "." : "") + std::to_string(api[i]);
+    return scopecreep::sender_log::hostSummary(hostString(kOfxPropName), hostString(kOfxPropVersionLabel), version, versionCount, apiText);
 }
 
 struct Image {
@@ -257,12 +280,16 @@ OfxStatus createInstance(OfxImageEffectHandle effect)
     gProp->propSetPointer(props, kOfxPropInstanceData, 0, inst);
     enableManualControls(inst);
     scopecreep::feedRegister(inst->id, inst->frameRate);
+    scopecreep::sender_log::write(scopecreep::sender_log::Level::Info, "instance %u created, timeline rate %g", inst->id, inst->frameRate);
     return kOfxStatOK;
 }
 
 OfxStatus destroyInstance(OfxImageEffectHandle effect)
 {
-    if (Instance* inst = instanceOf(effect)) scopecreep::feedUnregister(inst->id);
+    if (Instance* inst = instanceOf(effect)) {
+        scopecreep::feedUnregister(inst->id);
+        scopecreep::sender_log::write(scopecreep::sender_log::Level::Info, "instance %u destroyed", inst->id);
+    }
     delete instanceOf(effect);
     return kOfxStatOK;
 }
@@ -366,6 +393,13 @@ OfxStatus mainEntry(const char* action, const void* handle, OfxPropertySetHandle
     if (!std::strcmp(action, kOfxImageEffectActionIsIdentity)) return isIdentity(inArgs, outArgs);
     if (!std::strcmp(action, kOfxActionLoad)) {
         if (!gProp || !gEffect) return kOfxStatErrMissingHostFeature;
+        using scopecreep::sender_log::Level;
+#ifdef SCOPECREEP_METAL
+        scopecreep::sender_log::write(Level::Info, "loaded Sender %s gpu=Metal", SCOPECREEP_SENDER_VERSION);
+#else
+        scopecreep::sender_log::write(Level::Info, "loaded Sender %s gpu=CUDA", SCOPECREEP_SENDER_VERSION);
+#endif
+        scopecreep::sender_log::write(Level::Info, "%s", hostLogLine().c_str());
         scopecreep::feedOpen(hostName().c_str());
         return kOfxStatOK;
     }

@@ -32,6 +32,7 @@ use scopecreep::commands::{Command, Hotkey, Hotkeys, Key};
 use scopecreep::components::{
     self, AboutHit, AboutPopover, Align, MenuBar, Prim, State, Tooltip, UpdateDialog, UpdateHit,
 };
+use scopecreep::crash::{CrashStrip, StripHit};
 use scopecreep::display::{DisplaySet, Pointer};
 use scopecreep::dock::{self, Zone};
 use scopecreep::feed_loop::{FeedLoop, Texts};
@@ -49,6 +50,7 @@ use scopecreep::page_bar::{self, BarPart, PageBar};
 use scopecreep::page_edit::{self, Room};
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
+use scopecreep::report_preview::{ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
 use scopecreep::settings::{Amount, EditKey, Menu, PanelAction, PanelSettings};
 use scopecreep::style;
@@ -123,7 +125,7 @@ fn write_pages(pages: &Pages, keys: &[String]) {
     if let Some(path) = pages_file()
         && let Err(e) = scopecreep::settings::save(&path, &pages.to_text(&as_strs(keys)))
     {
-        eprintln!("ScopeCreep: cannot remember the pages: {e}");
+        tracing::warn!("cannot remember the pages: {e}");
     }
 }
 
@@ -172,6 +174,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // The log (#275): always on, local, about 3 MB in the platform's data folder. The app runs without it.
+    if let Some(dir) = scopecreep::platform::log_folder() {
+        scopecreep::log::init(&dir);
+        // A panic also leaves a Crash report, for the strip at the next launch (#278).
+        if let Some(root) = scopecreep::platform::settings_folder() {
+            scopecreep::crash::install_hook(root, dir);
+        }
+    }
+    tracing::info!("{} starting", Build::current().line());
     let event_loop = EventLoop::<Wake>::with_user_event().build()?;
     let mut app = App {
         feed,
@@ -310,6 +321,14 @@ struct AppWindow {
     about: Option<AboutPopover>,
     /// The Update dialog, while open (#246): centred in the Window, over everything, never blocking the Feed.
     update_dialog: Option<(UpdateDialog, updates::Offer)>,
+    /// The Report a problem preview, while open (#275): centred in the Window, over everything.
+    report: Option<ReportPreview>,
+    /// Save a frame was clicked: the next draw leaves the preview out and writes the Window as a still (#279).
+    still_pending: bool,
+    /// The quiet strip after a crash (#278): offered once, never modal.
+    crash_strip: Option<CrashStrip>,
+    /// The GPU wgpu chose, for the report's Diagnostics.
+    gpu: wgpu::AdapterInfo,
     /// The Hotkeys panel, while it shows in place of the Settings menu (#148).
     hotkeys_panel: Option<HotkeysPanel>,
     /// The Appearance panel, when open in place of the Settings menu, and the accent it edits.
@@ -364,6 +383,8 @@ struct AppWindow {
     grid_gap: f32,
     scale: f32,
     texts: Arc<Mutex<Texts>>,
+    /// The rows Report a problem adds to its Diagnostics, kept by the Feed loop.
+    diagnostics: Arc<Mutex<Vec<(String, String)>>>,
     font_system: FontSystem,
     swash_cache: SwashCache,
     viewport: Viewport,
@@ -447,7 +468,7 @@ impl AppWindow {
                 info.name, info.backend
             )
         })?;
-        device.on_uncaptured_error(Arc::new(|e| eprintln!("ScopeCreep: graphics error: {e}")));
+        scopecreep::log::watch_device(&device);
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         // Not an sRGB surface: the Feed's values are shown as they are, with no extra encoding.
@@ -462,6 +483,10 @@ impl AppWindow {
             .ok_or("the window surface is not supported by the GPU")?;
         config.format = format;
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        // Read back for Save a frame, where the surface allows it.
+        if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         surface.configure(&device, &config);
 
         let displays = DisplaySet::standard(&device, &queue, format, filterable);
@@ -551,6 +576,7 @@ impl AppWindow {
             OutputConversion::new(&device, &queue),
         );
         let texts = feed_loop.texts();
+        let diagnostics = feed_loop.diagnostics();
         // The one start-up check, on its own thread (unless the setting is off); the Window is woken to take it in.
         let mut updates = Updates::new(
             updates_file().map_or_else(UpdatePrefs::default, |p| UpdatePrefs::load(&p)),
@@ -581,7 +607,7 @@ impl AppWindow {
                 if let Some(path) = std::env::var_os("SCOPECREEP_FRAME_LOG").filter(|p| !p.is_empty()) {
                     match std::fs::File::create(&path) {
                         Ok(f) => monitor.set_trace(Box::new(std::io::LineWriter::new(f))),
-                        Err(e) => eprintln!("ScopeCreep: cannot write the frame log: {e}"),
+                        Err(e) => tracing::warn!("cannot write the frame log: {e}"),
                     }
                 }
                 // SCOPECREEP_STATUS_LOG=1: one line a second on stderr with what the app made of the Feed (diagnostics).
@@ -592,7 +618,7 @@ impl AppWindow {
                         next_log += 1_000_000_000;
                         let s = monitor.status();
                         let fed = s.feed_stats.map_or(0, |f| f.frames_published);
-                        eprintln!(
+                        tracing::info!(
                             "status feed={:?} fed={} viewer_frames={} scope_frames={} repeats={} cache_ignored={} dropped={} frame={:?} project={:?} timeline={:?} colour={:?} project_state={:?} reads={} rate={} line={:?} notice={:?}",
                             s.feed,
                             fed,
@@ -620,6 +646,8 @@ impl AppWindow {
                 // `monitor` is dropped here: the app detaches from the Feed and the Sender stops copying.
             })?
         };
+        // A panic from here on writes its Crash report with the whole Diagnostics table.
+        scopecreep::crash::set_machine(scopecreep::machine::describe(&info, "unknown"));
         Ok(AppWindow {
             device,
             queue,
@@ -636,6 +664,12 @@ impl AppWindow {
             layout_mode: LayoutMode::Show,
             about: None,
             update_dialog: None,
+            report: None,
+            still_pending: false,
+            crash_strip: scopecreep::platform::settings_folder()
+                .and_then(|root| scopecreep::crash::take_unseen(&root))
+                .map(CrashStrip::new),
+            gpu: info,
             hotkeys_panel: None,
             appearance_panel: None,
             accent: {
@@ -673,6 +707,7 @@ impl AppWindow {
             grid_gap: 0.0,
             scale: 1.0,
             texts,
+            diagnostics,
             font_system,
             swash_cache: SwashCache::new(),
             viewport,
@@ -1075,7 +1110,7 @@ impl AppWindow {
         if let Some(path) = accent_file()
             && let Err(e) = accent::save(&path, self.accent)
         {
-            eprintln!("ScopeCreep: cannot remember the accent colour: {e}");
+            tracing::warn!("cannot remember the accent colour: {e}");
         }
     }
 
@@ -1084,7 +1119,7 @@ impl AppWindow {
         if let Some(path) = hotkeys_file()
             && let Err(e) = scopecreep::settings::save(&path, &self.hotkeys.to_text())
         {
-            eprintln!("ScopeCreep: cannot remember the hotkeys: {e}");
+            tracing::warn!("cannot remember the hotkeys: {e}");
         }
     }
 
@@ -1141,7 +1176,7 @@ impl AppWindow {
                 if let Some(path) = updates_file()
                     && let Err(e) = self.updates.prefs().save(&path)
                 {
-                    eprintln!("ScopeCreep: cannot remember the update setting: {e}");
+                    tracing::warn!("cannot remember the update setting: {e}");
                 }
                 self.close_bar();
             }
@@ -1385,6 +1420,21 @@ impl AppWindow {
             }
             _ => None,
         };
+        // The Report a problem preview takes every key while it is open: Escape closes it, the keys type the
+        // sentence.
+        if let Some(report) = self.report.as_mut() {
+            match &event.logical_key {
+                LogicalKey::Named(NamedKey::Escape) => self.report = None,
+                LogicalKey::Named(NamedKey::Backspace) => report.backspace(),
+                _ => {
+                    if let Some(text) = event.text.as_ref() {
+                        report.type_text(text);
+                    }
+                }
+            }
+            self.window.request_redraw();
+            return;
+        }
         // The Update dialog takes every key while it is open: Escape is Later.
         if let Some((dialog, _)) = &self.update_dialog {
             if dialog.key(event.logical_key == LogicalKey::Named(NamedKey::Escape)) {
@@ -1527,6 +1577,147 @@ impl AppWindow {
         }
     }
 
+    /// Help > Report a problem…: open the preview, built from this machine and the log so far. Nothing live stays
+    /// behind it, as with the Update dialog.
+    fn open_report(&mut self) {
+        let (machine, log) = self.report_inputs();
+        self.show_report(ReportPreview::new(Build::current(), machine, log));
+    }
+
+    /// Open the preview over the Window, with every menu and popover behind it closed.
+    fn show_report(&mut self, preview: ReportPreview) {
+        self.report = Some(preview);
+        self.bar.open = None;
+        self.menu = None;
+        self.hover = None;
+        self.finish_rename(false);
+        self.reset_bar_menus();
+        self.window.request_redraw();
+    }
+
+    /// A click on the crash strip: Report opens the preview with the backtrace, Dismiss closes the strip. Returns
+    /// whether the click was the strip's (off it, the Window behind takes it).
+    fn crash_strip_click(&mut self) -> bool {
+        let Some(strip) = self.crash_strip.as_ref() else {
+            return false;
+        };
+        let scale = self.window.scale_factor() as f32;
+        let size = self.window.inner_size();
+        let window = [size.width as f32, size.height as f32];
+        let Some(hit) = strip.hit(window, self.cursor, scale) else {
+            return false;
+        };
+        match hit {
+            StripHit::Report => {
+                let crash = strip.crash.clone();
+                self.crash_strip = None;
+                let (machine, log) = self.report_inputs();
+                self.show_report(ReportPreview::for_crash(
+                    Build::current(),
+                    machine,
+                    log,
+                    &crash,
+                ));
+            }
+            StripHit::Dismiss => self.crash_strip = None,
+            StripHit::Inside => {}
+        }
+        self.window.request_redraw();
+        true
+    }
+
+    /// The machine and the log so far, for a report.
+    fn report_inputs(&self) -> (scopecreep::report::Machine, String) {
+        let sender = self.texts.lock().unwrap().sender.clone();
+        let mut machine = scopecreep::machine::describe(
+            &self.gpu,
+            if sender.is_empty() {
+                "not connected"
+            } else {
+                &sender
+            },
+        );
+        machine
+            .extra
+            .extend(self.diagnostics.lock().unwrap().iter().cloned());
+        machine
+            .extra
+            .push(("Update check".to_string(), self.updates.status()));
+        let (mut log, sender_log) = scopecreep::platform::log_folder()
+            .map(|dir| {
+                (
+                    scopecreep::log::read(&dir),
+                    scopecreep::sender_log::read(&dir),
+                )
+            })
+            .unwrap_or_default();
+        machine
+            .extra
+            .extend(scopecreep::sender_log::rows(&sender_log));
+        log.push_str(&sender_log);
+        (machine, log)
+    }
+
+    /// A click with the Report a problem preview open: Open on GitHub opens the filled-in issue (the whole text
+    /// goes on the clipboard first when it is too long for a link), Copy text copies it, and Close or a click
+    /// outside closes it.
+    fn report_click(&mut self) {
+        let Some(preview) = self.report.as_mut() else {
+            return;
+        };
+        let size = self.window.inner_size();
+        let window = [size.width as f32, size.height as f32];
+        let scale = self.window.scale_factor() as f32;
+        match preview.hit(window, self.cursor, scale) {
+            ReportHit::OpenOnGithub => {
+                let report = preview.report();
+                match &report.clipboard {
+                    Some(text) => {
+                        preview.notice = Some(
+                            match scopecreep::platform::copy_to_clipboard(text) {
+                                Ok(()) => {
+                                    "The whole text is on the clipboard: paste it into the issue."
+                                        .to_string()
+                                }
+                                Err(e) => {
+                                    tracing::warn!("cannot copy the report: {e}");
+                                    "The clipboard is not available here. Use Copy text from a terminal, or write the details in the issue.".to_string()
+                                }
+                            },
+                        );
+                    }
+                    None => preview.notice = None,
+                }
+                links::open_in_browser(&report.url);
+            }
+            ReportHit::CopyText => {
+                let text = preview.report().text;
+                preview.notice = Some(match scopecreep::platform::copy_to_clipboard(&text) {
+                    Ok(()) => "Copied to the clipboard.".to_string(),
+                    Err(e) => {
+                        tracing::warn!("cannot copy the report: {e}");
+                        "The clipboard is not available here.".to_string()
+                    }
+                });
+            }
+            ReportHit::SaveFrame => {
+                // The next draw leaves the preview out, writes the still and puts the preview back.
+                self.still_pending = true;
+            }
+            ReportHit::ShowLogFolder => {
+                preview.notice = Some(match scopecreep::platform::log_folder() {
+                    Some(dir) if scopecreep::platform::reveal(&dir) => {
+                        "Opened the log folder.".to_string()
+                    }
+                    _ => "The log folder could not be opened.".to_string(),
+                });
+            }
+            ReportHit::Close | ReportHit::Outside => self.report = None,
+            ReportHit::Inside => {}
+        }
+        self.window.request_redraw();
+    }
+
     /// A click with the Update dialog open: What's new and Update open the Release's page. Update installs in place
     /// where the platform can (Windows; the app quits once the Installer is open) and opens the page elsewhere. Skip remembers the version, and Later or a click outside closes it.
     fn update_dialog_click(&mut self) {
@@ -1567,7 +1758,7 @@ impl AppWindow {
                 if let Some(path) = updates_file()
                     && let Err(e) = self.updates.prefs().save(&path)
                 {
-                    eprintln!("ScopeCreep: cannot remember the skipped version: {e}");
+                    tracing::warn!("cannot remember the skipped version: {e}");
                 }
                 self.update_dialog = None;
             }
@@ -1619,7 +1810,7 @@ impl AppWindow {
             return;
         }
         // A link is a page in the browser: nothing in the Window changes, and a failure to open only logs.
-        if let Some(url) = links::address(command, &Build::current()) {
+        if let Some(url) = links::address(command) {
             links::open_in_browser(&url);
             return;
         }
@@ -1710,11 +1901,14 @@ impl AppWindow {
                 self.window.request_redraw();
                 return;
             }
+            Command::ReportProblem => {
+                self.open_report();
+                return;
+            }
             // The links went to the browser above.
             Command::Licence
             | Command::Changelog
             | Command::Website
-            | Command::ReportProblem
             | Command::CheckForUpdates
             | Command::BuyMeACoffee => return,
             Command::ToggleLegends => {
@@ -1968,7 +2162,7 @@ impl AppWindow {
         let Some(path) = settings_file() else { return };
         let text = self.settings.lock().unwrap().to_text();
         if let Err(e) = scopecreep::settings::save(&path, &text) {
-            eprintln!("ScopeCreep: cannot remember the Panel settings: {e}");
+            tracing::warn!("cannot remember the Panel settings: {e}");
         }
     }
 
@@ -1999,6 +2193,17 @@ impl AppWindow {
 
     /// The scroll wheel: over a display that uses it (a Loupe's zoom), else nothing.
     fn wheel(&mut self, lines: f32) {
+        // The Report a problem preview scrolls its text under the pointer and keeps the wheel from the app behind.
+        if let Some(report) = self.report.as_mut() {
+            let size = self.window.inner_size();
+            let window = [size.width as f32, size.height as f32];
+            let scale = self.window.scale_factor() as f32;
+            if report.over_text(window, self.cursor, scale) {
+                report.scroll_by(-(lines * 3.0).round() as isize, scale);
+                self.window.request_redraw();
+            }
+            return;
+        }
         if self.menu.is_some() || self.bar.open.is_some() {
             return;
         }
@@ -2106,6 +2311,11 @@ impl AppWindow {
             }
             return;
         }
+        // The Report a problem preview takes every click while it is open.
+        if self.report.is_some() {
+            self.report_click();
+            return;
+        }
         // The Update dialog takes every click while it is open.
         if self.update_dialog.is_some() {
             self.update_dialog_click();
@@ -2114,6 +2324,10 @@ impl AppWindow {
         // The About popover takes every click while it is open.
         if self.about.is_some() {
             self.about_click();
+            return;
+        }
+        // The quiet strip after a crash takes only the clicks that land on it.
+        if self.crash_strip.is_some() && self.crash_strip_click() {
             return;
         }
         // The menu bar: with one of its menus open, the click is the menu's; on a title, it opens that menu (and
@@ -2699,7 +2913,7 @@ impl AppWindow {
             &mut self.swash_cache,
         );
         if let Err(e) = prepared {
-            eprintln!("ScopeCreep: text could not be prepared: {e}");
+            scopecreep::log::warn_once(format!("text could not be prepared: {e}"));
         }
 
         // The right-click menu, drawn as the popover component, over everything: its rectangles, then its own text
@@ -2949,6 +3163,12 @@ impl AppWindow {
         if let Some((dialog, _)) = &self.update_dialog {
             over.extend(dialog.draw([width, height], self.cursor, scale));
         }
+        if let Some(strip) = self.crash_strip.as_ref().filter(|_| !self.still_pending) {
+            over.extend(strip.draw([width, height], self.cursor, scale));
+        }
+        if let Some(report) = self.report.as_ref().filter(|_| !self.still_pending) {
+            over.extend(report.draw([width, height], self.cursor, scale));
+        }
         let mut texts_used = 0;
         for prim in over {
             match prim {
@@ -3014,7 +3234,7 @@ impl AppWindow {
             menu_text_areas,
             &mut self.swash_cache,
         ) {
-            eprintln!("ScopeCreep: menu text could not be prepared: {e}");
+            scopecreep::log::warn_once(format!("menu text could not be prepared: {e}"));
         }
 
         let frame = match self.surface.get_current_texture() {
@@ -3058,17 +3278,28 @@ impl AppWindow {
                 .text_renderer
                 .render(&self.atlas, &self.viewport, &mut pass)
             {
-                eprintln!("ScopeCreep: text could not be drawn: {e}");
+                scopecreep::log::warn_once(format!("text could not be drawn: {e}"));
             }
             self.flat.draw(&mut pass);
             if let Err(e) = self
                 .menu_renderer
                 .render(&self.atlas, &self.viewport, &mut pass)
             {
-                eprintln!("ScopeCreep: menu text could not be drawn: {e}");
+                scopecreep::log::warn_once(format!("menu text could not be drawn: {e}"));
             }
         }
+        let still = self.still_pending.then(|| {
+            scopecreep::still::queue(&self.device, &self.config, &mut encoder, &frame.texture)
+        });
         self.queue.submit([encoder.finish()]);
+        if let Some(read) = still {
+            self.still_pending = false;
+            let message = scopecreep::still::finish(&self.device, read);
+            if let Some(report) = self.report.as_mut() {
+                report.notice = Some(message);
+            }
+            self.window.request_redraw();
+        }
         self.queue.present(frame);
         self.atlas.trim();
     }
@@ -3105,7 +3336,7 @@ impl ApplicationHandler<Wake> for App {
         match made {
             Ok(window) => self.window = Some(window),
             Err(e) => {
-                eprintln!("ScopeCreep: cannot open the window: {e}");
+                tracing::error!("cannot open the window: {e}");
                 event_loop.exit();
             }
         }
@@ -3123,9 +3354,7 @@ impl ApplicationHandler<Wake> for App {
                         return;
                     }
                     Ok(Err(e)) => {
-                        eprintln!(
-                            "ScopeCreep: cannot update in place ({e:?}); opening the Release page"
-                        );
+                        tracing::warn!("cannot update in place ({e:?}); opening the Release page");
                         links::open_in_browser(page);
                         w.installing = None;
                     }

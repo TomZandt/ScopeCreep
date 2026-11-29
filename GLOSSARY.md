@@ -81,7 +81,7 @@ The app's one look, at start-up, for a newer Release that has an Installer for i
 _Avoid_: Auto-update (nothing installs without the user), phone home
 
 **Diagnostics**:
-The facts and recent log lines Report a problem can attach: app version, Feed protocol, operating system, CPU, GPU and driver, whether Resolve and the Sender are connected (and the Sender's version), non-identifying settings and the last lines of the app's log, with the home folder and user name redacted. Never project or clip names, file paths or picture data. It fills in the public GitHub issue, so the user reads all of it before submitting.
+The facts and recent log lines Report a problem can attach: app version, Feed protocol, operating system, CPU, GPU and driver, whether Resolve and the Sender are connected (and the Sender's version), non-identifying settings and the Resolve and OFX host versions the Sender recorded, the last lines of the app's log and of the Sender's own log (a small capped file the Sender writes into the same folder), with the home folder and user name redacted. Never project or clip names, file paths or picture data. It fills in the public GitHub issue, so the user reads all of it before submitting.
 _Avoid_: Telemetry, analytics, phone home
 
 **Crash report**:
@@ -292,7 +292,7 @@ The menu on the Menu bar between Layout and Settings for display choices that co
 _Avoid_: Display menu, Window menu
 
 **Help menu**:
-The last menu on the Menu bar, after Settings, and the only place in the everyday chrome where ScopeCreep speaks about itself: About ScopeCreep…, Licence…, Website, Report a problem…, Check for updates and Buy Me a Coffee…. Every entry but About opens a page in the browser; the app goes online only for the start-up Update check (ADR 0048, a setting) and never asks for a donation unprompted.
+The last menu on the Menu bar, after Settings, and the only place in the everyday chrome where ScopeCreep speaks about itself: About ScopeCreep…, Licence…, Website, Report a problem…, Check for updates and Buy Me a Coffee…. Report a problem… opens a preview of the Diagnostics with a box for what happened, and its Open on GitHub button fills in a public GitHub issue (ADR 0054); About opens the About popover; every other entry opens a page in the browser; the app goes online only for the start-up Update check (ADR 0048, a setting) and never asks for a donation unprompted.
 _Avoid_: About menu, ScopeCreep menu
 
 **About popover**:
