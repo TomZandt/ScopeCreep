@@ -26,4 +26,8 @@ Uninstall
 Check your download
   sha256sum -c SHA256SUMS   (the file is on the Releases page)
 
+Licences
+  The third-party components ScopeCreep includes and their licences are
+  listed in THIRD-PARTY-NOTICES.txt in this folder.
+
 Help: https://github.com/TomZandt/ScopeCreep

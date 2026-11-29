@@ -69,9 +69,9 @@ class PackageWindowsTest(unittest.TestCase):
         self.log = os.path.join(self.tmp, "iscc.log")
         self.out = os.path.join(self.tmp, "out")
 
-    def package(self, version="1.2.3", app=None, bundle=None):
-        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out],
-                   env={"SCOPECREEP_ISCC": self.iscc, "FAKE_ISCC_LOG": self.log})
+    def package(self, version="1.2.3", app=None, bundle=None, notices=None, env=None):
+        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out, *([notices] if notices else [])],
+                   env={"SCOPECREEP_ISCC": self.iscc, "FAKE_ISCC_LOG": self.log, **(env or {})})
 
     def setup_exe(self, version="1.2.3"):
         return os.path.join(self.out, f"scopecreep-{version}-windows-x86_64-setup.exe")
@@ -85,6 +85,25 @@ class PackageWindowsTest(unittest.TestCase):
                      "scopecreep_sender.ofx.bundle/Contents/Win64/scopecreep_sender.ofx"):
             self.assertIn(name, listing)
         self.assertEqual(pathlib.Path(self.out, "INSTALL.txt").exists(), False)
+
+    def test_the_installer_holds_the_third_party_notices_when_given_them(self):
+        notices = os.path.join(self.tmp, "notices.txt")
+        pathlib.Path(notices).write_text("notices")
+        with open(self.iscc, "a") as f:
+            f.write('cp version.iss "$FAKE_ISCC_LOG.iss"' + chr(10))
+        r = self.package(notices=notices)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("THIRD-PARTY-NOTICES.txt", pathlib.Path(self.setup_exe()).read_text().splitlines())
+        self.assertIn("#define Notices", pathlib.Path(self.log + ".iss").read_text().splitlines())
+
+    def test_without_notices_it_warns_and_with_them_required_it_fails(self):
+        r = self.package()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WARNING", r.stderr)
+        self.assertNotIn("THIRD-PARTY-NOTICES.txt", pathlib.Path(self.setup_exe()).read_text())
+        os.remove(self.setup_exe())
+        self.assertNotEqual(self.package(env={"SCOPECREEP_REQUIRE_NOTICES": "1"}).returncode, 0)
+        self.assertFalse(os.path.exists(self.setup_exe()))
 
     def test_the_setup_icon_is_made_from_the_one_source_image(self):
         # The fake compiler lists files only; the staged icon is checked when it runs, by copying it aside.

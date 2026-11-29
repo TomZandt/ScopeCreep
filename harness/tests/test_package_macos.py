@@ -102,9 +102,9 @@ class PackageMacosFakeToolsTest(Fixture):
             os.chmod(p, 0o755)
         self.keep = os.path.join(self.tmp, "kept.txt")
 
-    def package(self, version="1.2.3", app=None, bundle=None):
-        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out],
-                   env={"PATH": self.bin + os.pathsep + os.environ["PATH"], "FAKE_KEEP": self.keep})
+    def package(self, version="1.2.3", app=None, bundle=None, notices=None, env=None):
+        return run([PACKAGE, version, app or self.app, bundle or self.bundle, self.out, *([notices] if notices else [])],
+                   env={"PATH": self.bin + os.pathsep + os.environ["PATH"], "FAKE_KEEP": self.keep, **(env or {})})
 
     def staged(self):
         return pathlib.Path(self.keep).read_text().splitlines()
@@ -116,6 +116,20 @@ class PackageMacosFakeToolsTest(Fixture):
         for path in (f"{APP_DIR}/Contents/MacOS/scopecreep", f"{APP_DIR}/Contents/Info.plist",
                      f"{SENDER_DIR}/Contents/MacOS/scopecreep_sender.ofx", INSTALL_TXT_PATH):
             self.assertIn(path, listing)
+
+    def test_the_payload_holds_the_third_party_notices_beside_install_txt_when_given_them(self):
+        notices = os.path.join(self.tmp, "notices.txt")
+        pathlib.Path(notices).write_text("notices")
+        r = self.package(notices=notices)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Library/Application Support/ScopeCreep/THIRD-PARTY-NOTICES.txt", self.staged())
+
+    def test_without_notices_it_warns_and_with_them_required_it_fails(self):
+        r = self.package()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WARNING", r.stderr)
+        self.assertNotIn("Library/Application Support/ScopeCreep/THIRD-PARTY-NOTICES.txt", self.staged())
+        self.assertNotEqual(self.package(env={"SCOPECREEP_REQUIRE_NOTICES": "1"}).returncode, 0)
 
     def test_the_package_is_named_as_the_update_chooser_expects_and_is_the_only_output_besides_sha256sums(self):
         pattern = re.search(r'Platform::MacOs, "([^"]+)"', pathlib.Path(UPDATES_RS).read_text()).group(1)

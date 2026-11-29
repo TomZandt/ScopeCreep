@@ -1,0 +1,29 @@
+# cargo-deny: the licences a Rust crate ScopeCreep ships may have (ADR 0062). CI runs `cargo deny check licenses`.
+# The allow list below is the one licence policy: scripts/third-party-notices.sh hands it to cargo-about, which
+# generates the crate notices every Installer carries.
+
+[graph]
+# The platforms Installers are built for; a crate used only on another platform is not checked.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+# Test-only crates are never shipped.
+exclude-dev = true
+
+[licenses]
+# Permissive licences only: no GPL, AGPL or LGPL (a crate offering one of them OR an allowed licence is used under
+# the allowed one). One quoted SPDX identifier per line: scripts/third-party-notices.sh reads the list, in this
+# order, as cargo-about's preference when a crate offers a choice.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+
+# The workspace's own crates (publish = false) are under the ScopeCreep Licence, not a crate licence.
+[licenses.private]
+ignore = true

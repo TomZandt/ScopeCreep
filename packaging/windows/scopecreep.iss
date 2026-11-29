@@ -1,7 +1,7 @@
 ; ScopeCreep's Windows Installer (#251, spec #235), compiled with Inno Setup 6.3 or later by
 ; scripts/package-windows.sh, which stages this script beside scopecreep.exe, scopecreep_sender.ofx.bundle,
-; INSTALL.txt and the version.iss it writes. Unsigned (code signing is out of scope): INSTALL.txt explains
-; SmartScreen's "Windows protected your PC" warning.
+; INSTALL.txt, THIRD-PARTY-NOTICES.txt (when given) and the version.iss it writes. Unsigned (code signing is out
+; of scope): INSTALL.txt explains SmartScreen's "Windows protected your PC" warning.
 
 #include "version.iss"
 #ifndef AppVersion
@@ -50,6 +50,9 @@ Type: filesandordirs; Name: "{commoncf64}\OFX\Plugins\scopecreep_sender.ofx.bund
 [Files]
 Source: "scopecreep.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "INSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef Notices
+Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "scopecreep_sender.ofx.bundle\*"; DestDir: "{commoncf64}\OFX\Plugins\scopecreep_sender.ofx.bundle"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
