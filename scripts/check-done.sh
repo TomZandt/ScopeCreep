@@ -22,7 +22,11 @@ done
 # User-visible commits since the last tag need a line under [Unreleased].
 tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
 range=${tag:+$tag..HEAD}
-if [ -n "$(git log --first-parent --format=%s ${range:-HEAD} | grep -E '^(feat|fix|perf)(\(|!|:)' || true)" ]; then
+# A release prepared but not yet tagged has moved them under its own version heading: nothing is owed.
+top=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -1)
+if [ -n "$top" ] && [ "$top" = "$(scripts/workspace-version.sh)" ] && ! git rev-parse -q --verify "refs/tags/v$top" >/dev/null; then
+  :
+elif [ -n "$(git log --first-parent --format=%s ${range:-HEAD} | grep -E '^(feat|fix|perf)(\(|!|:)' || true)" ]; then
   unreleased=$(awk '/^## \[Unreleased\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md | grep -c '^- ')
   [ "$unreleased" -gt 0 ] || open "feat/fix/perf commits since ${tag:-the start} but nothing under ## [Unreleased] in CHANGELOG.md"
 fi
