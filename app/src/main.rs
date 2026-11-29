@@ -3090,10 +3090,20 @@ impl AppWindow {
         } else {
             page_bar.hit(page_top, width, self.cursor, scale)
         };
-        over.extend(page_bar.draw(page_top, width, page_hover, scale));
+        let page_prims = page_bar.draw(page_top, width, page_hover, scale);
         let bar_menu = self
             .bar_menu()
             .and_then(|m| self.bar_menu_rect(&m).map(|r| (m, r)));
+        // All the overlay's text is drawn after all its rectangles, so a tab's name would show through a menu
+        // opened over it. Text of the Page bar under an open menu is left out.
+        let covered = bar_menu
+            .as_ref()
+            .map(|(_, r)| *r)
+            .or_else(|| self.menu_rect());
+        over.extend(page_prims.into_iter().filter(|prim| match (prim, covered) {
+            (Prim::Text { rect: t, .. }, Some(c)) => !rects_overlap(*t, c),
+            _ => true,
+        }));
         if let Some((menu, rect)) = bar_menu {
             let hover = menu.drop.hit(rect, self.cursor, scale);
             over.extend(menu.drop.draw(rect, hover, self.left_down, scale));
@@ -3309,6 +3319,11 @@ impl AppWindow {
             let _ = thread.join();
         }
     }
+}
+
+/// Do two rectangles (left, top, width, height) share any area?
+fn rects_overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
 impl ApplicationHandler<Wake> for App {

@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+- A menu opened over the Page bar (Layout, View) no longer shows a page tab's name through it: the Page bar's text under an open menu is left out.
+
 ## [0.5.0] - 2026-11-29
 
 ### Added
