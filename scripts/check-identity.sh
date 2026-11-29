@@ -17,10 +17,10 @@ email_of() { sed -E 's/.*<([^>]*)>.*/\1/'; }
 
 if [[ "${1:-}" == "--current" ]]; then
   status=0
-  for who in AUTHOR COMMITTER; do
-    email=$(git var "GIT_${who}_IDENT" | email_of)
+  for who in author committer; do  # lower case: macOS bash 3.2 has no ${var,,}
+    email=$(git var "GIT_$(echo "$who" | tr a-z A-Z)_IDENT" | email_of)
     if [[ ! "$email" =~ $noreply ]]; then
-      echo "Not a GitHub noreply identity: commit ${who,,} email is $email" >&2
+      echo "Not a GitHub noreply identity: commit $who email is $email" >&2
       status=1
     fi
   done
