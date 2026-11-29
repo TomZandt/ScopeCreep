@@ -20,7 +20,7 @@ class ScriptingPaths(unittest.TestCase):
         p = resolve_api.scripting_paths("win32", {"PROGRAMDATA": "D:\\Data", "PROGRAMFILES": "D:\\Apps"})
         self.assertEqual(p.modules, "D:\\Data\\Blackmagic Design\\DaVinci Resolve\\Support\\Developer\\Scripting\\Modules")
         self.assertEqual(p.lib, "D:\\Apps\\Blackmagic Design\\DaVinci Resolve\\fusionscript.dll")
-        self.assertEqual(p.python, "D:\\Apps\\Blackmagic Design\\DaVinci Resolve\\ResolvePython.exe")
+        self.assertEqual(p.python, "D:\\Apps\\Blackmagic Design\\DaVinci Resolve\\ResolvePython\\ResolvePython.exe")
 
     def test_windows_defaults_without_the_environment(self):
         p = resolve_api.scripting_paths("win32", {})

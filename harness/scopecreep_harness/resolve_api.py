@@ -20,7 +20,7 @@ def scripting_paths(platform, environ):
     if platform == "win32":
         join = ntpath.join
         resolve = join(environ.get("PROGRAMFILES") or "C:\\Program Files", "Blackmagic Design", "DaVinci Resolve")
-        python = join(resolve, "ResolvePython.exe")
+        python = join(resolve, "ResolvePython", "ResolvePython.exe")
         api = join(environ.get("PROGRAMDATA") or "C:\\ProgramData",
                    "Blackmagic Design", "DaVinci Resolve", "Support", "Developer", "Scripting")
         lib = join(resolve, "fusionscript.dll")

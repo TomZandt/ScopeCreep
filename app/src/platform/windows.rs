@@ -47,8 +47,8 @@ pub fn resolve_python() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("python.exe"))
 }
 
-/// Where a Python able to run the helper may be, best first: a Python bundled with Resolve (as Linux's
-/// ResolvePython, should Resolve ship one on Windows), the Python launcher `py.exe` (installed with python.org's
+/// Where a Python able to run the helper may be, best first: the Python Resolve bundles in its install folder's
+/// `ResolvePython` subfolder (Python 3.14 with Resolve 21; it imports the scripting module by itself), the Python launcher `py.exe` (installed with python.org's
 /// Python, it runs the newest Python 3 and passes the arguments on), then `python.exe` on `PATH`. The
 /// `WindowsApps` folder goes last: its `python.exe` may be Windows' stand-in that only offers the Store.
 /// Resolve's install paths are listed in `scripting_paths` of harness/scopecreep_harness/resolve_api.py; keep the
@@ -62,7 +62,9 @@ fn python_candidates(
     let mut found = Vec::new();
     let program_files =
         program_files.map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from);
-    found.push(program_files.join(r"Blackmagic Design\DaVinci Resolve\ResolvePython.exe"));
+    found.push(
+        program_files.join(r"Blackmagic Design\DaVinci Resolve\ResolvePython\ResolvePython.exe"),
+    );
     found.push(
         system_root
             .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
@@ -194,7 +196,9 @@ mod tests {
         assert_eq!(
             c,
             [
-                PathBuf::from(r"D:\Apps\Blackmagic Design\DaVinci Resolve\ResolvePython.exe"),
+                PathBuf::from(
+                    r"D:\Apps\Blackmagic Design\DaVinci Resolve\ResolvePython\ResolvePython.exe"
+                ),
                 PathBuf::from(r"C:\WINDOWS\py.exe"),
                 PathBuf::from(r"C:\Users\c\AppData\Local\Programs\Python\Launcher\py.exe"),
             ]
