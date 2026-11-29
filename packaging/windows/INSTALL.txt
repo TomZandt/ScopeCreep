@@ -10,8 +10,10 @@ What you need
   with CUDA. AMD and Intel GPUs are not supported, and Auto or OpenCL will
   not do.
 
-  For the Colour Setup to be read from your project automatically, Python 3
-  (64-bit) must also be installed. Without it ScopeCreep still works, and you
+  The Colour Setup is read from your project automatically through
+  Preferences > System > General > External scripting using = Local. It uses
+  the Python that comes with Resolve; with an older Resolve that has none,
+  install Python 3 (64-bit). Without either, ScopeCreep still works, and you
   set the Colour Setup by hand.
 
 "Windows protected your PC"
