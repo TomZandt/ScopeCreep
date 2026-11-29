@@ -118,7 +118,7 @@ def _frame_to_tc(frame, fps):
 
 def import_candidate(pm, drp, setup):
     cand = setup.project_name + CANDIDATE_SUFFIX
-    projects.delete_project(pm, cand)  # leaves Resolve in the scopecreep folder
+    projects.delete_project(pm, cand)  # leaves Resolve in the test-project folder
     if not pm.ImportProject(drp, cand):
         raise RuntimeError("Resolve would not import %s as %s" % (drp, cand))
     project = projects.load(pm, cand)

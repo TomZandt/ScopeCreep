@@ -15,21 +15,30 @@ def _is_ours(name):
 
 
 def enter_folder(pm, environ=os.environ):
-    """Go to the scopecreep folder at the root of the Project Manager, creating it if needed.
+    """Go to the test-project folder (paths.project_folder) at the root of the Project Manager, creating it if needed.
 
     Every scopecreep-test-* project lives there, apart from the user's own projects. When SCOPECREEP_RESOLVE_DATABASE
     names a project database, nothing is made or opened unless it is Resolve's current one, so test projects never
-    land in a database kept for real work."""
+    land in a database kept for real work. A folder under an older name is not replaced by a new empty one: the user
+    is asked to rename it (Resolve's scripting cannot rename a folder)."""
+    folder = paths.project_folder(environ)
     wanted = environ.get("SCOPECREEP_RESOLVE_DATABASE")
     current = (pm.GetCurrentDatabase() or {}).get("DbName")
     if wanted and current != wanted:
         raise RuntimeError("Resolve's current project database is %r, not %r (SCOPECREEP_RESOLVE_DATABASE): "
                            "switch to it in the Project Manager first" % (current, wanted))
     pm.GotoRootFolder()
-    if FOLDER not in (pm.GetFolderListInCurrentFolder() or []) and not pm.CreateFolder(FOLDER):
-        raise RuntimeError("Resolve would not create the project folder %s" % FOLDER)
-    if not pm.OpenFolder(FOLDER):
-        raise RuntimeError("Resolve would not open the project folder %s" % FOLDER)
+    existing = pm.GetFolderListInCurrentFolder() or []
+    if folder not in existing:
+        old = [f for f in paths.OLD_PROJECT_FOLDERS if f in existing]
+        if old:
+            raise RuntimeError("The test projects are in the folder %r. Rename it to %r in Resolve's Project Manager "
+                               "(right-click > Rename), or set SCOPECREEP_PROJECT_FOLDER=%s to keep using it"
+                               % (old[0], folder, old[0]))
+        if not pm.CreateFolder(folder):
+            raise RuntimeError("Resolve would not create the project folder %s" % folder)
+    if not pm.OpenFolder(folder):
+        raise RuntimeError("Resolve would not open the project folder %s" % folder)
 
 
 def remember_original(pm):
@@ -140,7 +149,7 @@ def build_all(resolve, selected=None):
 
 
 def load(pm, name):
-    """Open a project by name: ours from the scopecreep folder, the user's from the root.
+    """Open a project by name: ours from the test-project folder, the user's from the root.
 
     Resolve's LoadProject returns None when it is already the open one."""
     cur = pm.GetCurrentProject()

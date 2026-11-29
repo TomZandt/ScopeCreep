@@ -11,9 +11,13 @@ PROJECT_PREFIX = "scopecreep-test-"
 
 
 def project_folder(environ):
-    """The Project Manager folder (at the root) holding every test project: SCOPECREEP_PROJECT_FOLDER, else
-    scopecreep."""
-    return environ.get("SCOPECREEP_PROJECT_FOLDER") or "scopecreep"
+    """The Project Manager folder (at the root) holding every test project, the same on every machine:
+    SCOPECREEP_PROJECT_FOLDER, else ScopeCreepTesting."""
+    return environ.get("SCOPECREEP_PROJECT_FOLDER") or "ScopeCreepTesting"
+
+
+# Names the folder had before; a machine that still has one is asked to rename it (projects.enter_folder).
+OLD_PROJECT_FOLDERS = ("scopecreep",)
 
 
 PROJECT_FOLDER = project_folder(os.environ)

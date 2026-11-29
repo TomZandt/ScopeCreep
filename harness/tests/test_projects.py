@@ -2,6 +2,8 @@ import unittest
 
 from scopecreep_harness import paths, projects
 
+F = paths.PROJECT_FOLDER  # the test-project folder, whatever this machine names it
+
 
 class FakeProject:
     def __init__(self, name):
@@ -71,43 +73,54 @@ class FakePM:
 
 
 class ProjectFolderTest(unittest.TestCase):
-    def test_test_projects_open_from_the_scopecreep_folder(self):
-        pm = FakePM(root=["mine"], folders={"scopecreep": ["scopecreep-test-dwg-rec709"]})
+    def test_test_projects_open_from_their_folder(self):
+        pm = FakePM(root=["mine"], folders={F: ["scopecreep-test-dwg-rec709"]})
         self.assertIsNotNone(projects.load(pm, "scopecreep-test-dwg-rec709"))
-        self.assertEqual(pm.folder, "scopecreep")
+        self.assertEqual(pm.folder, F)
 
     def test_the_users_project_reopens_from_the_root(self):
-        pm = FakePM(root=["mine"], folders={"scopecreep": []}, current="scopecreep-test-x")
-        pm.folder = "scopecreep"
+        pm = FakePM(root=["mine"], folders={F: []}, current="scopecreep-test-x")
+        pm.folder = F
         self.assertIsNotNone(projects.load(pm, "mine"))
         self.assertEqual(pm.folder, "")
 
     def test_the_folder_is_created_when_missing(self):
         pm = FakePM(root=["mine"])
         projects.enter_folder(pm)
-        self.assertEqual(pm.folder, "scopecreep")
+        self.assertEqual(pm.folder, F)
 
     def test_new_test_projects_are_made_in_the_folder_not_beside_the_users(self):
         pm = FakePM(root=["mine"], current="mine")
         projects._ensure_scratch(pm)
         self.assertEqual(pm.tree[""], ["mine"])
-        self.assertEqual(pm.tree["scopecreep"], [projects.SCRATCH])
+        self.assertEqual(pm.tree[F], [projects.SCRATCH])
 
     def test_clean_deletes_only_the_folders_test_projects_and_reopens_the_users(self):
         pm = FakePM(root=["mine", "scopecreep-test-stray-at-root"],
-                    folders={"scopecreep": ["scopecreep-test-a", projects.SCRATCH]}, current="mine")
+                    folders={F: ["scopecreep-test-a", projects.SCRATCH]}, current="mine")
         gone = projects.clean(pm, "mine")
         self.assertEqual(sorted(gone), sorted(["scopecreep-test-a", projects.SCRATCH]))
-        self.assertEqual(pm.tree["scopecreep"], [])
+        self.assertEqual(pm.tree[F], [])
         self.assertEqual(pm.tree[""], ["mine", "scopecreep-test-stray-at-root"])
         self.assertEqual(pm.current.GetName(), "mine")
 
 
 class WhereTestProjectsLiveTest(unittest.TestCase):
-    def test_the_folder_is_scopecreep_unless_the_environment_names_another(self):
-        self.assertEqual(paths.project_folder({}), "scopecreep")
-        self.assertEqual(paths.project_folder({"SCOPECREEP_PROJECT_FOLDER": "ScopeCreepTesting"}),
-                         "ScopeCreepTesting")
+    def test_the_folder_is_scopecreeptesting_unless_the_environment_names_another(self):
+        self.assertEqual(paths.project_folder({}), "ScopeCreepTesting")
+        self.assertEqual(paths.project_folder({"SCOPECREEP_PROJECT_FOLDER": "scopecreep"}), "scopecreep")
+
+    def test_a_folder_under_the_old_name_is_not_replaced_but_asked_to_be_renamed(self):
+        pm = FakePM(root=["mine"], folders={"scopecreep": ["scopecreep-test-bench50"]})
+        with self.assertRaises(RuntimeError) as raised:
+            projects.enter_folder(pm, {"SCOPECREEP_PROJECT_FOLDER": "ScopeCreepTesting"})
+        self.assertIn("rename", str(raised.exception).lower())
+        self.assertNotIn("ScopeCreepTesting", pm.tree, "no empty folder made beside the old one")
+
+    def test_the_old_name_is_fine_when_it_is_the_one_asked_for(self):
+        pm = FakePM(root=["mine"], folders={"scopecreep": []})
+        projects.enter_folder(pm, {"SCOPECREEP_PROJECT_FOLDER": "scopecreep"})
+        self.assertEqual(pm.folder, "scopecreep")
 
     def test_nothing_is_touched_in_another_database_than_the_one_named(self):
         pm = FakePM(root=["mine"])
