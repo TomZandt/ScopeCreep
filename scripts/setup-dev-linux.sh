@@ -2,7 +2,7 @@
 # Set up a Linux machine to build and test ScopeCreep (spec #235): installs, with the distro's package manager, whatever
 # of these is missing, and skips what is there. Needs sudo for the installs (apt, dnf, pacman and zypper are known).
 #   Git, the GitHub CLI, a C++ toolchain (g++, make, pkg-config), CMake, Python 3, Rust (rustup), the window-system
-#   and Vulkan libraries the app links, and curl.
+#   and Vulkan libraries the app links, curl, and the licence tools (scripts/install-licence-tools.sh).
 # Not installed for you, since the right package depends on the GPU driver: the NVIDIA driver (nvidia-smi) and the CUDA
 # toolkit (CUDA_HOME, default /opt/cuda); this prints what is missing. Resolve Studio and its settings are set by hand:
 # CONTRIBUTING, "Developing" and "Test projects".
@@ -44,6 +44,7 @@ if ! have rustup; then
   echo "Open a new shell (or: source \"\$HOME/.cargo/env\") so cargo is on PATH."
 fi
 have rustup && rustup component add rustfmt clippy >/dev/null 2>&1 || true
+bash scripts/install-licence-tools.sh
 
 git config core.hooksPath .githooks
 
