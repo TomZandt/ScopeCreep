@@ -57,7 +57,8 @@ enum { SCFEED_FREE = 0, SCFEED_WRITING = 1, SCFEED_READY = 2, SCFEED_READING = 3
 enum { SCFEED_PIXEL_RGBA32F = 1 };
 enum { SCFEED_ROWS_BOTTOM_UP = 0, SCFEED_ROWS_TOP_DOWN = 1 };
 enum { SCFEED_PROVENANCE_NONE = 0, SCFEED_PROVENANCE_PROJECT = 1, SCFEED_PROVENANCE_MANUAL = 2 };
-enum { SCFEED_OK = 0, SCFEED_ERR_NO_FEED = -1, SCFEED_ERR_NOT_A_FEED = -2, SCFEED_ERR_VERSION = -3, SCFEED_ERR_BUSY = -4, SCFEED_ERR_IO = -5 };
+enum { SCFEED_OK = 0, SCFEED_ERR_NO_FEED = -1, SCFEED_ERR_NOT_A_FEED = -2, SCFEED_ERR_VERSION = -3, SCFEED_ERR_BUSY = -4, SCFEED_ERR_IO = -5,
+       SCFEED_ERR_ACCESS_DENIED = -6 /* Windows: Resolve runs as administrator and this process does not, or the reverse */ };
 
 /* One Sender instance in the registry (version 1.2). 128 bytes. */
 typedef struct scfeed_entry {
@@ -184,8 +185,20 @@ static inline uint64_t scfeed_pid(void)
 /* The Feed path: SCOPECREEP_FEED if set, else the default. */
 static inline const char* scfeed_path(void)
 {
+#ifdef _WIN32
+    /* The process's own environment: a static C runtime (the Sender's) keeps a copy taken at load, which a later
+     * change does not reach. A thread's own buffer, since the Sender asks from several threads. */
+#ifdef __cplusplus
+    static thread_local char buf[1024];
+#else
+    static __declspec(thread) char buf[1024];
+#endif
+    const DWORD n = GetEnvironmentVariableA(SCFEED_PATH_ENV, buf, (DWORD)sizeof buf);
+    return n > 0 && n < sizeof buf ? buf : SCFEED_DEFAULT_PATH;
+#else
     const char* p = getenv(SCFEED_PATH_ENV);
     return p && *p ? p : SCFEED_DEFAULT_PATH;
+#endif
 }
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -297,12 +310,27 @@ static inline void scfeed_os_name(char* out, size_t cap, const char* path, uint6
     snprintf(out, cap, "%s.%llu", path, (unsigned long long)n);
 }
 
-/* Open the Feed published at `path`. SCFEED_OK, SCFEED_ERR_NO_FEED or SCFEED_ERR_IO. */
+/* What failing to open or make a mapping means: no Feed there, Windows refusing access (Resolve running as
+ * administrator makes its mappings admin-only), or an I/O error. */
+static inline int scfeed_os_open_error(DWORD e)
+{
+    return e == ERROR_FILE_NOT_FOUND ? SCFEED_ERR_NO_FEED : e == ERROR_ACCESS_DENIED ? SCFEED_ERR_ACCESS_DENIED : SCFEED_ERR_IO;
+}
+
+/* Did mapping beyond a section's end just fail? Windows tells a section's size only by mapping it, so a header
+ * that claims more than the section holds fails here (GetLastError is the mapping's), not at a size check. */
+static inline int scfeed_os_map_outside(void)
+{
+    const DWORD e = GetLastError();
+    return e == ERROR_ACCESS_DENIED || e == ERROR_INVALID_PARAMETER || e == ERROR_NOT_ENOUGH_MEMORY;
+}
+
+/* Open the Feed published at `path`. SCFEED_OK, SCFEED_ERR_NO_FEED, SCFEED_ERR_ACCESS_DENIED or SCFEED_ERR_IO. */
 static inline int scfeed_os_open(scfeed_os_feed* f, const char* path)
 {
     memset(f, 0, sizeof *f);
     f->locator = OpenFileMappingA(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, path);
-    if (!f->locator) return GetLastError() == ERROR_FILE_NOT_FOUND ? SCFEED_ERR_NO_FEED : SCFEED_ERR_IO;
+    if (!f->locator) return scfeed_os_open_error(GetLastError());
     uint64_t* l = scfeed_os_locator(f);
     if (!l) { scfeed_os_close(f); return SCFEED_ERR_IO; }
     f->n = scfeed_load64(&l[0]);
@@ -314,7 +342,7 @@ static inline int scfeed_os_open(scfeed_os_feed* f, const char* path)
     if (!f->section) {
         const DWORD e = GetLastError();
         scfeed_os_close(f);
-        return e == ERROR_FILE_NOT_FOUND ? SCFEED_ERR_NO_FEED : SCFEED_ERR_IO;
+        return scfeed_os_open_error(e);
     }
     /* Its size, read from its header: Windows tells a mapping's size only by mapping all of it. A mapping that does
      * not start with a Feed header counts as the one page its header would be (and is then refused as not a Feed). */
@@ -331,26 +359,31 @@ static inline int scfeed_os_open(scfeed_os_feed* f, const char* path)
     return SCFEED_OK;
 }
 
-/* Make a new Feed of `bytes` bytes in the paging file, not yet published at `path`. SCFEED_OK or SCFEED_ERR_IO. */
+/* Make a new Feed of `bytes` bytes in the paging file, not yet published at `path`. SCFEED_OK,
+ * SCFEED_ERR_ACCESS_DENIED (a locator another privilege level made) or SCFEED_ERR_IO. */
 static inline int scfeed_os_create(scfeed_os_feed* f, const char* path, size_t bytes)
 {
     memset(f, 0, sizeof *f);
     f->locator = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, SCFEED_LOCATOR_BYTES, path);
-    if (!f->locator) return SCFEED_ERR_IO;
+    if (!f->locator) return GetLastError() == ERROR_ACCESS_DENIED ? SCFEED_ERR_ACCESS_DENIED : SCFEED_ERR_IO;
     uint64_t* l = scfeed_os_locator(f);
     if (!l) { scfeed_os_close(f); return SCFEED_ERR_IO; }
+    int denied = 0;
     for (int attempt = 0; attempt < 16 && !f->section; ++attempt) {
         f->n = scfeed_inc64(&l[1]);
         char name[600];
         scfeed_os_name(name, sizeof name, path, f->n);
         SetLastError(0);
         HANDLE s = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, (DWORD)((uint64_t)bytes >> 32), (DWORD)bytes, name);
-        if (!s) break;
+        if (!s) {
+            denied = GetLastError() == ERROR_ACCESS_DENIED;
+            break;
+        }
         if (GetLastError() == ERROR_ALREADY_EXISTS) CloseHandle(s); /* left from an earlier locator: take the next N */
         else f->section = s;
     }
     UnmapViewOfFile(l);
-    if (!f->section) { scfeed_os_close(f); return SCFEED_ERR_IO; }
+    if (!f->section) { scfeed_os_close(f); return denied ? SCFEED_ERR_ACCESS_DENIED : SCFEED_ERR_IO; }
     f->size = bytes;
     return SCFEED_OK;
 }
@@ -423,6 +456,8 @@ static inline void* scfeed_os_map(scfeed_os_feed* f, size_t len)
     return p == MAP_FAILED ? NULL : p;
 }
 static inline void scfeed_os_unmap(void* p, size_t len) { munmap(p, len); }
+/* Did mapping beyond the file's end just fail? Never here: the file's size is known, so the size check refuses it. */
+static inline int scfeed_os_map_outside(void) { return 0; }
 
 /* Make the Feed from scfeed_os_create the one at `path`. SCFEED_OK or SCFEED_ERR_IO (errno set). */
 static inline int scfeed_os_publish(scfeed_os_feed* f, const char* path)
@@ -565,14 +600,15 @@ typedef struct scfeed_writer {
 
 /* Publish a new Feed at `path` with `slot_count` slots of `slot_capacity` bytes (rounded up to 4096).
  * The Feed is built out of sight and then published at `path`; a Feed already there is marked retired.
- * Returns SCFEED_OK or SCFEED_ERR_IO (errno set on Linux). */
+ * Returns SCFEED_OK, SCFEED_ERR_ACCESS_DENIED (Windows only) or SCFEED_ERR_IO (errno set on Linux). */
 static inline int scfeed_writer_create(scfeed_writer* w, const char* path, uint32_t slot_count, uint64_t slot_capacity,
                                        const char* sender_version, const char* host_name)
 {
     memset(w, 0, sizeof *w);
     slot_capacity = (slot_capacity + 4095ull) & ~4095ull;
     const size_t bytes = SCFEED_HEADER_BYTES + (size_t)slot_count * (SCFEED_SLOT_HEADER_BYTES + (size_t)slot_capacity);
-    if (scfeed_os_create(&w->os, path, bytes) != SCFEED_OK) return SCFEED_ERR_IO;
+    const int made = scfeed_os_create(&w->os, path, bytes);
+    if (made != SCFEED_OK) return made;
     void* base = scfeed_os_map(&w->os, bytes);
     if (!base) { scfeed_os_discard(&w->os); return SCFEED_ERR_IO; }
     scfeed_os_close_unneeded(&w->os);
@@ -715,7 +751,11 @@ static inline int scfeed_reader_open(scfeed_reader* r, const char* path)
     scfeed_os_unmap(h, SCFEED_HEADER_BYTES);
     if (rc != SCFEED_OK) { scfeed_os_close(&f); return rc; }
     void* base = scfeed_os_map(&f, bytes);
-    if (!base) { scfeed_os_close(&f); return SCFEED_ERR_IO; }
+    if (!base) {
+        const int outside = scfeed_os_map_outside();
+        scfeed_os_close(&f);
+        return outside ? SCFEED_ERR_NOT_A_FEED : SCFEED_ERR_IO;
+    }
     scfeed_os_close_unneeded(&f);
     r->os = f;
     r->hdr = (scfeed_header*)base;
