@@ -64,3 +64,4 @@ The displays were renamed later (Clean picture is now Channel Viewer, and so on)
 - [0058](0058-one-app-icon-from-one-source-image.md): One app icon on every OS, generated from `packaging/icon/scopecreep.png`; only the source and the generator are in git
 - [0059](0059-macos-ships-on-a-1080p50-check.md): macOS joins the Releases on a 1080p 50 check, with UHD 50 not yet re-checked on a capable Mac and listed as a Known limitation (an exception to the UHD 50 rule)
 - [0060](0060-free-to-use-and-modify-commercial-licence-to-sell-or-bundle.md): ScopeCreep is free to use and modify; selling, sharing or bundling needs a commercial licence
+- [0061](0061-on-linux-the-user-chooses-in-place-update-or-the-manual-download.md): On Linux the user chooses between Update in place (checksum checked, `install.sh` through `pkexec`'s password prompt) and the manual download from the Release page; Install is offered only where it can work, and never runs without a click
