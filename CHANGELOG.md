@@ -6,6 +6,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
 ### Added
 - The macOS Installer in the release pipeline (#257, spec #236), in Releases from the next one: `scripts/package-macos.sh` (the same arguments as the Linux and Windows ones) makes the unsigned `scopecreep-X.Y.Z-macos-arm64.pkg` with the system packaging tools, built on a hosted Apple Silicon runner. It installs ScopeCreep.app to `/Applications` and the Sender to `/Library/OFX/Plugins`, tells you to close DaVinci Resolve first, and refuses an Intel Mac with a message. Its `INSTALL.txt` explains opening an unsigned `.pkg` (right-click Open, or Privacy & Security, Open Anyway) and how to uninstall. `packaging/platforms.txt` lists macOS as `yes` for Releases. Not yet installed on a Mac from a Test build; see Known limitations for UHD 50.
 - The Sender has a Metal path for macOS on Apple Silicon (#255, spec #236), built and run on an Apple Silicon Mac with Resolve 21.1.1: when Resolve renders on Metal, each Viewer Frame is blitted from Resolve's private buffer straight into the Feed and published when the GPU has finished, without Resolve ever waiting (ADR 0053). Thumbnails, the last-Sender rule and the registry are the same code as on CUDA. `make -C sender` builds it for arm64 into `Contents/MacOS`, linking only Metal and Foundation, and `make -C sender test` runs the fake-host test on the Mac. Linux and Windows are unchanged.
@@ -34,6 +36,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Known limitations
 - macOS (Apple Silicon) is in Releases on a 1080p 50 check only (ADR 0059): a first Mac run held 1080p 50 with the Sender and the app, but played UHD 50 at about 18 fps with the Sender on, on a base Mac mini (M4) (#258). UHD 50 has not yet been re-checked on a capable Mac, so it is not claimed there.
 - GPU processing in Resolve must be CUDA on Linux and Windows (NVIDIA only) and Metal on a Mac. Builds are unsigned.
+- Problem reports are filled in on a public GitHub issue, so sending one needs a GitHub account (#266 would remove that).
 
 ## [0.4.0] - 2026-11-25
 
