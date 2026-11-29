@@ -1,9 +1,8 @@
 # ScopeCreep
 
-[![Release](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&label=release)](https://github.com/TomZandt/ScopeCreep/releases)
-[![Linux](https://img.shields.io/badge/Linux-released-brightgreen)](https://github.com/TomZandt/ScopeCreep/releases)
-[![macOS](https://img.shields.io/badge/macOS-released-brightgreen)](https://github.com/TomZandt/ScopeCreep/releases)
-[![Windows](https://img.shields.io/badge/Windows-released-brightgreen)](https://github.com/TomZandt/ScopeCreep/releases)
+[![Linux](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=Linux)](https://github.com/TomZandt/ScopeCreep/releases)
+[![macOS](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=macOS)](https://github.com/TomZandt/ScopeCreep/releases)
+[![Windows](https://img.shields.io/github/v/release/TomZandt/ScopeCreep?include_prereleases&sort=semver&label=Windows)](https://github.com/TomZandt/ScopeCreep/releases)
 
 Real-time video scopes for DaVinci Resolve, on their own screen. For Linux, Windows and macOS.
 
