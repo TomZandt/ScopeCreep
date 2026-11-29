@@ -49,4 +49,7 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
 }
 
 /// The graphics backends wgpu may choose from: any. `WGPU_BACKEND` narrows them, for trying another.
-pub const GRAPHICS_BACKENDS: wgpu::Backends = wgpu::Backends::all();
+pub fn graphics(mut descriptor: wgpu::InstanceDescriptor) -> wgpu::InstanceDescriptor {
+    descriptor.backends = wgpu::Backends::all();
+    descriptor
+}

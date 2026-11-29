@@ -24,6 +24,8 @@ serde_json = "1"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# DXC built in: DirectX's older FXC compiler is slow and imprecise on the scopes' shaders (platform/windows.rs).
+wgpu = { version = "30.0.2", features = ["static-dxc"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

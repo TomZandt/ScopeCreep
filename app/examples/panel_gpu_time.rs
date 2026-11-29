@@ -323,8 +323,10 @@ fn main() {
         }
     }
 
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(
+        scopecreep::platform::graphics(wgpu::InstanceDescriptor::new_without_display_handle())
+            .with_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()

@@ -405,10 +405,10 @@ impl AppWindow {
         proxy: EventLoopProxy<Wake>,
     ) -> Result<AppWindow, Box<dyn std::error::Error>> {
         // The platform's graphics backend; WGPU_BACKEND and friends are honoured, for trying another.
-        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-            event_loop.owned_display_handle(),
-        ));
-        descriptor.backends = scopecreep::platform::GRAPHICS_BACKENDS;
+        let descriptor =
+            scopecreep::platform::graphics(wgpu::InstanceDescriptor::new_with_display_handle(
+                Box::new(event_loop.owned_display_handle()),
+            ));
         let instance = wgpu::Instance::new(descriptor.with_env());
         let surface = instance
             .create_surface(window.clone())

@@ -24,8 +24,11 @@ fn gpu() -> (MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue) {
     static TURN: Mutex<()> = Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (device, queue) = GPU.get_or_init(|| {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        // The app's own backend and shader compiler, so the tests draw through what users run.
+        let instance = wgpu::Instance::new(
+            scopecreep::platform::graphics(wgpu::InstanceDescriptor::new_without_display_handle())
+                .with_env(),
+        );
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()

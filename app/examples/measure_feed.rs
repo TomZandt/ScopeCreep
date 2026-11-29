@@ -31,8 +31,10 @@ fn main() {
             other => panic!("unknown argument {other}"),
         }
     }
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(
+        scopecreep::platform::graphics(wgpu::InstanceDescriptor::new_without_display_handle())
+            .with_env(),
+    );
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).expect("a GPU");
     let (device, queue) =
         pollster::block_on(adapter.request_device(&Default::default())).expect("a GPU device");

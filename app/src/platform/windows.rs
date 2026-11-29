@@ -164,8 +164,15 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
 
-/// The graphics backend: DirectX 12. `WGPU_BACKEND` still overrides it, for trying another.
-pub const GRAPHICS_BACKENDS: wgpu::Backends = wgpu::Backends::DX12;
+/// The graphics backend: DirectX 12, its shaders compiled by DXC built into the app. FXC, the older compiler
+/// wgpu falls back to, takes most of a minute over the scopes' shaders at start-up, rejects some of them and
+/// loses precision in the ACES 2 output transforms. `WGPU_BACKEND` and `WGPU_DX12_COMPILER` still override
+/// these, for trying another.
+pub fn graphics(mut descriptor: wgpu::InstanceDescriptor) -> wgpu::InstanceDescriptor {
+    descriptor.backends = wgpu::Backends::DX12;
+    descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
+    descriptor
+}
 
 #[cfg(test)]
 mod tests {
