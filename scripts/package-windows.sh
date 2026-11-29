@@ -36,7 +36,8 @@ mkdir -p "$out"
 # Everything the script names sits beside it, so ISCC gets no paths to translate between Git Bash and Windows.
 cp "$app" "$stage/scopecreep.exe"
 cp -r "$bundle" "$stage/scopecreep_sender.ofx.bundle"
-cp "$src/scopecreep.iss" "$src/INSTALL.txt" "$stage/"
+cp "$src/scopecreep.iss" "$stage/"
+"$root/scripts/doc-fragments.sh" install-txt "$src/INSTALL.txt" "$stage/INSTALL.txt"
 # The setup .exe's own icon (SetupIconFile), made from the one source image (packaging/icon).
 "$root/scripts/make-icons.sh" ico "$stage/scopecreep.ico" >&2
 printf '#define AppVersion "%s"\n#define OutputName "%s"\n' "$version" "$name" > "$stage/version.iss"

@@ -5,7 +5,7 @@
 #   and Vulkan libraries the app links, and curl.
 # Not installed for you, since the right package depends on the GPU driver: the NVIDIA driver (nvidia-smi) and the CUDA
 # toolkit (CUDA_HOME, default /opt/cuda); this prints what is missing. Resolve Studio and its settings are set by hand:
-# README, "Developing" and "Test projects".
+# CONTRIBUTING, "Developing" and "Test projects".
 #   scripts/setup-dev-linux.sh
 # Afterwards run scripts/build-sender-linux.sh.
 set -euo pipefail

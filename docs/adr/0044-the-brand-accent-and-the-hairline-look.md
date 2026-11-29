@@ -23,7 +23,7 @@ ScopeCreep is a professional colour grading tool: the chrome around the picture 
 ## Consequences
 
 - Checks for a person (queue #219): the lime against the false colour legends (Stops +½ to +1 stop, Arri's green band) at the app, and the look at UHD.
-- The Window's least size and the Panel's least width are quoted in the changelog and the README; tests derive them from the tokens.
+- The Window's least size and the Panel's least width are quoted in the changelog; tests derive them from the tokens.
 
 ## Note (#238)
 

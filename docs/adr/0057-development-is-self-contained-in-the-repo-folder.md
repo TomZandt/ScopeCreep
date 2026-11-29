@@ -22,4 +22,4 @@ Until the Windows checks, developing ScopeCreep assumed one Linux machine: test 
 ## Consequences
 
 - Building the app and packaging want a Python 3 (the icon generator, ADR 0058, and the harness).
-- `docs/porting-workflow.md` and README "Developing" describe the setup; CONTRIBUTING holds the rules (generated data, commit identity).
+- `docs/porting-workflow.md` and CONTRIBUTING "Developing" describe the setup; CONTRIBUTING holds the rules (generated data, commit identity).

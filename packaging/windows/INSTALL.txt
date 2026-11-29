@@ -5,16 +5,12 @@ The setup program installs the ScopeCreep app and the Sender (the plugin
 that sends DaVinci Resolve's picture to the app).
 
 What you need
-  An NVIDIA GPU, and DaVinci Resolve Studio with Preferences > System >
-  Memory and GPU > GPU Processing Mode set to CUDA. The Sender works only
-  with CUDA. AMD and Intel GPUs are not supported, and Auto or OpenCL will
-  not do.
+  @requirements@
 
-  The Colour Setup is read from your project automatically through
-  Preferences > System > General > External scripting using = Local. It uses
-  the Python that comes with Resolve; with an older Resolve that has none,
-  install Python 3 (64-bit). Without either, ScopeCreep still works, and you
-  set the Colour Setup by hand.
+  Reading the Colour Setup from your project uses the Python that comes with
+  Resolve; with an older Resolve that has none, install Python 3 (64-bit).
+  Without either, ScopeCreep still works, and you set the Colour Setup by
+  hand.
 
 "Windows protected your PC"
   The setup program is not code-signed yet, so Windows SmartScreen may stop
@@ -29,10 +25,11 @@ Install
      C:\Program Files\ScopeCreep and the Sender to
      C:\Program Files\Common Files\OFX\Plugins, where Resolve looks for
      plugins.
-  3. Start DaVinci Resolve. On the Color page, add ScopeCreep from
-     Effects > OpenFX to a node (a serial node at the end of your grade),
-     then start ScopeCreep from the Start menu.
+  3. Set up DaVinci Resolve as below. ScopeCreep is in the Start menu.
   Installing a newer version over an older one replaces it.
+
+Set up Resolve
+  @set-up-resolve@
 
 Uninstall
   Settings > Apps > Installed apps (or Add or Remove Programs), ScopeCreep,

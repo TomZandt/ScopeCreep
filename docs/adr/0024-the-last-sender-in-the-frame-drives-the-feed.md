@@ -15,6 +15,6 @@ A project can hold more than one Sender: one left on a clip node, another on the
 
 ## Consequences
 
-- The glossary and the README's placement guidance say "the last Sender in the frame drives".
+- The glossary says "the last Sender in the frame drives".
 - If telling "last in the frame" apart needs more in the Feed protocol's registry and that is a breaking change, the protocol and product versions bump (#38).
 - Decided by the product owner on 2026-11-18 (#39); built by #38.

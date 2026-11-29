@@ -4,7 +4,7 @@ rem missing, and skips what is there. Run from an administrator prompt, since Vi
 rem   Git, the GitHub CLI, Rust (rustup, MSVC toolchain), Visual Studio 2022 Build Tools with the C++ workload, CMake,
 rem   the CUDA toolkit, Python 3 and Inno Setup.
 rem Needs an NVIDIA GPU with a current driver (nvidia-smi). Resolve Studio and its settings (GPU processing CUDA,
-rem External scripting Local) are set by hand: README, "Windows".
+rem External scripting Local) are set by hand: README, "Set up Resolve".
 rem Afterwards, open a new prompt (so PATH and CUDA_PATH are set) and run scripts\build-sender-windows.cmd.
 setlocal
 cd /d "%~dp0.."

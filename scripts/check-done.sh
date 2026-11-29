@@ -7,11 +7,14 @@ cd "$(git rev-parse --show-toplevel)"
 fail=0
 open() { echo "OPEN: $1" >&2; fail=1; }
 
-# Every ADR is listed in README.md under Documentation.
+# Every ADR is listed in the ADR index.
 for f in docs/adr/[0-9]*.md; do
   n=$(basename "$f")
-  grep -qF "docs/adr/$n" README.md || open "README.md does not list ADR $n"
+  grep -qF "($n)" docs/adr/README.md || open "docs/adr/README.md does not list ADR $n"
 done
+
+# End-user text written once in packaging/shared/ is the same in README.md.
+scripts/doc-fragments.sh check || open "README.md differs from packaging/shared/: scripts/doc-fragments.sh sync"
 
 # Every findings file has a row in the findings index.
 for f in docs/findings/[0-9]*.md; do

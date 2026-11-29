@@ -1,9 +1,9 @@
 # Platforms whose Installer CI builds (spec #233), one per line, each with whether Releases include it:
 #   yes  every Test build and every Release carry its Installer
 #   no   only Test builds do, so it can be tried on its machine first
-# Set a platform to yes only once its UHD 50 check has passed on that build (GLOSSARY, Release), and change its
-# badge at the top of README.md to "released" in the same change, and the GitHub repo's description and topics
-# (`gh repo edit --description ... --add-topic <platform>`).
+# Set a platform to yes only once its UHD 50 check has passed on that build (GLOSSARY, Release; macOS's 1080p 50
+# exception is ADR 0059), and in the same change name it in packaging/shared/requirements.md (then
+# scripts/doc-fragments.sh sync) and the GitHub repo's description and topics (`gh repo edit --description ... --add-topic <platform>`).
 #
 # platform  in Releases
 linux       yes

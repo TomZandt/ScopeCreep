@@ -37,8 +37,9 @@ mkdir -p "$payload/Applications" "$payload/Library/OFX/Plugins" "$payload/Librar
 "$root/scripts/package-macos-app.sh" "$version" "$app" "$stage/app" >/dev/null
 cp -R "$stage/app/ScopeCreep.app" "$payload/Applications/ScopeCreep.app"
 cp -R "$bundle" "$payload/Library/OFX/Plugins/scopecreep_sender.ofx.bundle"
-install -m644 "$src/INSTALL.txt" "$payload/Library/Application Support/ScopeCreep/INSTALL.txt"
-install -m644 "$src/INSTALL.txt" "$src/welcome.txt" "$stage/resources/"
+"$root/scripts/doc-fragments.sh" install-txt "$src/INSTALL.txt" "$stage/resources/INSTALL.txt"
+install -m644 "$stage/resources/INSTALL.txt" "$payload/Library/Application Support/ScopeCreep/INSTALL.txt"
+install -m644 "$src/welcome.txt" "$stage/resources/"
 sed "s/@VERSION@/$version/g" "$src/distribution.xml" > "$stage/distribution.xml"
 
 pkgbuild --root "$payload" --install-location / --identifier io.github.tomzandt.scopecreep.pkg \
