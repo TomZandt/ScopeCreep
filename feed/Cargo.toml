@@ -20,3 +20,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Performance",
     "Win32_System_Threading",
 ] }
+
+# The C interop tests (feed/tests/c_interop.rs) find MSVC through it on Windows.
+[target.'cfg(windows)'.dev-dependencies]
+cc = "1"

@@ -10,11 +10,40 @@
  *   feed_c_tool guest <path> <renders>                           start as a Sender process does (join a live Feed of another
  *                                                                process as a guest, else publish), print the role, record renders
  *   feed_c_tool registry <path>                                  print the live registry entries
- * The writing commands register their frames' Sender instance (7, or 3 for `guest`) in the registry.
+ *   feed_c_tool published <path>                                 print frames_published, without attaching as a reader
+ *   feed_c_tool hold <command> <args...>                         run a command that publishes a Feed, print "held", keep the
+ *                                                                Feed until stdin closes, then print "retired=<0|1>" for it
+ * The writing commands register their frames' Sender instance (7, or 3 for `guest`) in the registry. `hold` is for the
+ * reader's side of a test: on Windows a Feed goes when the last process holding it ends (PROTOCOL.md, "Windows").
  */
 #include "scopecreep_feed.h"
 
 #include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+static int held_by_caller; /* set by `hold` */
+
+/* A Feed this process published is complete: under `hold`, keep it until the caller closes stdin. */
+static void hold_point(const scfeed_header* h)
+{
+    if (!held_by_caller) return;
+    printf("held\n");
+    fflush(stdout);
+    while (getchar() != EOF) {}
+    printf("retired=%u\n", scfeed_load32(&h->retired));
+}
+
+static void sleep_ms(unsigned ms)
+{
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    usleep(ms * 1000u);
+#endif
+}
 
 static void fill_slot(scfeed_writer* w, int i, uint32_t width, uint32_t height, uint64_t f)
 {
@@ -37,14 +66,15 @@ static int cmd_write(const char* path, uint32_t slots, uint32_t width, uint32_t 
 {
     scfeed_writer w;
     if (scfeed_writer_create(&w, path, slots, (uint64_t)width * height * 16, "c-tool", "feed_c_tool") != SCFEED_OK) { perror("create"); return 1; }
-    scfeed_registry_add(w.hdr, (uint64_t)getpid(), 7, 25.0, "feed_c_tool");
+    scfeed_registry_add(w.hdr, scfeed_pid(), 7, 25.0, "feed_c_tool");
     for (uint64_t f = 0; f < frames; ++f) {
-        scfeed_registry_note(w.hdr, (uint64_t)getpid(), 7, 100.0 + (double)f, scfeed_now_ns());
+        scfeed_registry_note(w.hdr, scfeed_pid(), 7, 100.0 + (double)f, scfeed_now_ns());
         int i = scfeed_writer_acquire(&w);
         if (i < 0) continue;
         fill_slot(&w, i, width, height, f);
         scfeed_writer_publish(&w, i);
     }
+    hold_point(w.hdr);
     scfeed_writer_close(&w);
     return 0;
 }
@@ -87,6 +117,7 @@ static int cmd_write_colour(const char* path, uint32_t provenance, const char* t
         else scfeed_slot_set_colour_setup(s, provenance, text, strlen(text));
         scfeed_writer_publish(&w, i);
     }
+    hold_point(w.hdr);
     scfeed_writer_close(&w);
     return 0;
 }
@@ -109,6 +140,8 @@ static int cmd_serve(const char* path, uint32_t width, uint32_t height, uint64_t
 {
     scfeed_writer w;
     if (scfeed_writer_create(&w, path, 4, (uint64_t)width * height * 16, "c-tool", "feed_c_tool") != SCFEED_OK) { perror("create"); return 1; }
+    printf("serving\n"); /* the Feed is published */
+    fflush(stdout);
     const uint64_t end = scfeed_now_ns() + ms * 1000000ull;
     uint64_t f = 0;
     while (scfeed_now_ns() < end) {
@@ -122,7 +155,7 @@ static int cmd_serve(const char* path, uint32_t width, uint32_t height, uint64_t
                 scfeed_writer_publish(&w, i);
             }
         }
-        usleep(5000);
+        sleep_ms(5);
     }
     printf("published=%llu idle=%llu\n", (unsigned long long)w.hdr->frames_published, (unsigned long long)w.hdr->renders_idle);
     scfeed_writer_close(&w);
@@ -131,7 +164,7 @@ static int cmd_serve(const char* path, uint32_t width, uint32_t height, uint64_t
 
 static int cmd_guest(const char* path, int renders)
 {
-    const uint64_t me = (uint64_t)getpid();
+    const uint64_t me = scfeed_pid();
     scfeed_os_feed held;
     scfeed_header* owner = scfeed_live_feed_of_another(path, me, &held);
     scfeed_writer w;
@@ -144,17 +177,27 @@ static int cmd_guest(const char* path, int renders)
     scfeed_registry_add(h, me, 3, 25.0, "feed_c_tool");
     for (int k = 0; k < renders; ++k) scfeed_registry_note(h, me, 3, (double)k, scfeed_now_ns());
     if (owner) scfeed_header_unmap(owner, &held);
-    else scfeed_writer_close(&w);
+    else {
+        hold_point(h);
+        scfeed_writer_close(&w);
+    }
     return 0;
+}
+
+/* Map the header of the Feed at `path` without attaching as a reader (attaching would start a Sender copying). */
+static const scfeed_header* peek(const char* path, scfeed_os_feed* f)
+{
+    if (scfeed_os_open(f, path) != SCFEED_OK) { fprintf(stderr, "no feed at %s\n", path); return NULL; }
+    const scfeed_header* h = f->size >= SCFEED_HEADER_BYTES ? (const scfeed_header*)scfeed_os_map(f, SCFEED_HEADER_BYTES) : NULL;
+    if (!h) fprintf(stderr, "cannot map %s\n", path);
+    return h;
 }
 
 static int cmd_registry(const char* path)
 {
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) { perror("open"); return 1; }
-    const scfeed_header* h = (const scfeed_header*)mmap(NULL, SCFEED_HEADER_BYTES, PROT_READ, MAP_SHARED, fd, 0);
-    close(fd);
-    if (h == MAP_FAILED) { perror("mmap"); return 1; }
+    scfeed_os_feed f;
+    const scfeed_header* h = peek(path, &f);
+    if (!h) return 1;
     for (uint32_t i = 0; i < SCFEED_REGISTRY_ENTRIES; ++i) {
         const scfeed_entry* e = &h->registry[i];
         if (scfeed_load32(&e->state) != SCFEED_ENTRY_LIVE) continue;
@@ -164,8 +207,26 @@ static int cmd_registry(const char* path)
     return 0;
 }
 
+static int cmd_published(const char* path)
+{
+    scfeed_os_feed f;
+    const scfeed_header* h = peek(path, &f);
+    if (!h) return 1;
+    printf("%llu\n", (unsigned long long)scfeed_load64(&h->frames_published));
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY); /* end lines as on Linux, without a carriage return */
+#endif
+    if (argc > 2 && !strcmp(argv[1], "hold")) {
+        held_by_caller = 1;
+        ++argv;
+        --argc;
+    }
+    if (argc == 3 && !strcmp(argv[1], "published")) return cmd_published(argv[2]);
     if (argc == 4 && !strcmp(argv[1], "guest")) return cmd_guest(argv[2], atoi(argv[3]));
     if (argc == 3 && !strcmp(argv[1], "registry")) return cmd_registry(argv[2]);
     if (argc == 7 && !strcmp(argv[1], "write"))
@@ -175,6 +236,7 @@ int main(int argc, char** argv)
         if (scfeed_writer_create(&w, argv[2], 0, 0, "c-tool", "feed_c_tool") != SCFEED_OK) { perror("create"); return 1; }
         w.hdr->version_major = (uint32_t)atoi(argv[3]);
         w.hdr->version_minor = (uint32_t)atoi(argv[4]);
+        hold_point(w.hdr);
         return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "read")) return cmd_read(argv[2]);

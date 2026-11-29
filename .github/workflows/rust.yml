@@ -19,8 +19,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
-  # Windows (#235): clippy for the Windows target, the Feed's tests, the app's tests that need no GPU and the
-  # harness's. The hosted runner has no GPU, so the app's GPU seams (every test file built on app/tests/common,
+  # Windows (#235): clippy for the Windows target, the Feed's tests (their C interop half built with the runner's
+  # MSVC, which the `cc` crate finds), the app's tests that need no GPU and the harness's. The hosted runner has no GPU, so the app's GPU seams (every test file built on app/tests/common,
   # which takes a GPU adapter) run on Linux only.
   windows:
     runs-on: windows-latest

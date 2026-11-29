@@ -1,14 +1,14 @@
 //! The two implementations of the Feed protocol, tested against each other: the C header the Sender uses
-//! (`feed/include/scopecreep_feed.h`, driven through `feed/c/feed_c_tool.c`) and this Rust crate.
-//! Built with `cc`, so Linux only for now; see #262.
-#![cfg(unix)]
+//! (`feed/include/scopecreep_feed.h`, driven through `feed/c/feed_c_tool.c`) and this Rust crate. The C tool is
+//! built with `cc` on Linux and with MSVC's `cl.exe`, found by the `cc` crate, on Windows.
 mod common;
 use common::temp_feed;
 use scopecreep_feed::{
     FeedReader, FeedWriter, FrameMeta, OpenError, Provenance, SentColourSetup, now_ns, synthetic,
 };
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,9 @@ fn c_tool() -> &'static Path {
     static TOOL: OnceLock<PathBuf> = OnceLock::new();
     TOOL.get_or_init(|| {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("feed_c_tool");
+        let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let out = tmp.join(format!("feed_c_tool{}", std::env::consts::EXE_SUFFIX));
+        #[cfg(unix)]
         let status = Command::new("cc")
             .args([
                 "-std=c11",
@@ -34,9 +36,33 @@ fn c_tool() -> &'static Path {
             .arg(&out)
             .status()
             .expect("a C compiler (cc) is needed for the interop tests");
+        #[cfg(windows)]
+        let status = msvc()
+            .args(["/std:c11", "/O1"])
+            .arg(format!("/I{}", dir.join("include").display()))
+            .arg(dir.join("c/feed_c_tool.c"))
+            .arg(format!("/Fe{}", out.display()))
+            .arg(format!("/Fo{}\\", tmp.display()))
+            .status()
+            .unwrap();
         assert!(status.success(), "feed_c_tool.c did not compile");
         out
     })
+}
+
+/// MSVC's compiler with the Sender's flags (`sender/CMakeLists.txt`), every warning at level 4 an error.
+#[cfg(windows)]
+fn msvc() -> Command {
+    let mut command = cc::windows_registry::find("x86_64-pc-windows-msvc", "cl.exe")
+        .expect("MSVC (Visual Studio's C++ build tools) is needed for the interop tests");
+    command.args([
+        "/nologo",
+        "/W4",
+        "/WX",
+        "/utf-8",
+        "/D_CRT_SECURE_NO_WARNINGS",
+    ]);
+    command
 }
 
 fn run(args: &[&str]) -> String {
@@ -47,6 +73,62 @@ fn run(args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
+}
+
+/// The C tool after a command that publishes a Feed, still running so the Feed stays while the test reads it: on
+/// Windows a Feed goes when the last process holding it ends. Let go when dropped, or by [`Held::release`].
+struct Held {
+    child: Child,
+    out: BufReader<ChildStdout>,
+    /// What the command printed before it held its Feed.
+    printed: String,
+}
+
+/// Run `args` under the C tool's `hold`, returning once its Feed is published and complete.
+fn hold(args: &[&str]) -> Held {
+    let mut child = Command::new(c_tool())
+        .arg("hold")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut printed = String::new();
+    loop {
+        let mut line = String::new();
+        assert!(
+            out.read_line(&mut line).unwrap() > 0,
+            "feed_c_tool {args:?} ended before it held its Feed, after {printed:?}"
+        );
+        if line == "held\n" {
+            break;
+        }
+        printed += &line;
+    }
+    Held {
+        child,
+        out,
+        printed,
+    }
+}
+
+impl Held {
+    /// Let the Feed go and wait for the tool to end. Returns what it printed then: `retired=<0|1>`, its Feed's flag.
+    fn release(mut self) -> String {
+        drop(self.child.stdin.take());
+        let mut rest = String::new();
+        self.out.read_to_string(&mut rest).unwrap();
+        assert!(self.child.wait().unwrap().success());
+        rest
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+    }
 }
 
 fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
@@ -63,6 +145,7 @@ fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
 #[test]
 fn the_header_compiles_as_cpp_for_the_sender() {
     let header = Path::new(env!("CARGO_MANIFEST_DIR")).join("include/scopecreep_feed.h");
+    #[cfg(unix)]
     let status = Command::new("c++")
         .args([
             "-std=c++17",
@@ -76,6 +159,12 @@ fn the_header_compiles_as_cpp_for_the_sender() {
         .arg(header)
         .status()
         .unwrap();
+    #[cfg(windows)]
+    let status = msvc()
+        .args(["/std:c++17", "/permissive-", "/DNOMINMAX", "/Zs", "/TP"])
+        .arg(header)
+        .status()
+        .unwrap();
     assert!(status.success());
 }
 
@@ -83,7 +172,7 @@ fn the_header_compiles_as_cpp_for_the_sender() {
 fn frames_written_by_the_c_writer_are_read_by_the_rust_reader() {
     let path = temp_feed("c-to-rust");
     // 3 frames of 16x9: the C tool fills pixel i of frame f with f * 1000 + i * 0.25 - 2
-    run(&["write", path.to_str().unwrap(), "4", "16", "9", "3"]);
+    let _c = hold(&["write", path.to_str().unwrap(), "4", "16", "9", "3"]);
     let mut reader = FeedReader::open(&path).unwrap();
     let sender = reader.sender();
     assert_eq!(sender.name, "ScopeCreep");
@@ -119,7 +208,7 @@ fn frames_written_by_the_c_writer_are_read_by_the_rust_reader() {
 #[test]
 fn the_c_writer_overwrites_the_oldest_unread_frame_and_counts_drops() {
     let path = temp_feed("c-overwrite");
-    run(&["write", path.to_str().unwrap(), "4", "8", "8", "10"]);
+    let _c = hold(&["write", path.to_str().unwrap(), "4", "8", "8", "10"]);
     let mut reader = FeedReader::open(&path).unwrap();
     let times: Vec<f64> =
         std::iter::from_fn(|| reader.next_frame().map(|f| f.frame_time())).collect();
@@ -158,7 +247,7 @@ fn frames_written_by_the_rust_writer_are_read_by_the_c_reader() {
 fn a_colour_setup_written_by_the_c_writer_is_read_by_the_rust_reader() {
     let path = temp_feed("c-colour");
     let text = "timeline=DaVinci WG/Intermediate\noutput=P3-D65\nlevels=full\n";
-    run(&["write-colour", path.to_str().unwrap(), "2", text]);
+    let _c = hold(&["write-colour", path.to_str().unwrap(), "2", text]);
     let mut reader = FeedReader::open(&path).unwrap();
     assert_eq!(
         reader.sender().protocol,
@@ -182,7 +271,7 @@ fn a_colour_setup_too_long_for_the_block_is_cut_at_a_line_end_by_the_c_writer() 
     let path = temp_feed("c-colour-long");
     let line = "note=".to_string() + &"x".repeat(1000) + "\n";
     let text = line.repeat(4); // 4024 bytes: only three whole lines fit in 3064
-    run(&["write-colour", path.to_str().unwrap(), "1", &text]);
+    let _c = hold(&["write-colour", path.to_str().unwrap(), "1", &text]);
     let mut reader = FeedReader::open(&path).unwrap();
     drop(reader.next_frame());
     let sent = reader.next_frame().unwrap().colour_setup().unwrap();
@@ -229,7 +318,7 @@ fn the_c_reader_reports_a_version_mismatch_and_a_missing_feed() {
 #[test]
 fn the_rust_reader_reports_a_c_feed_of_another_version() {
     let path = temp_feed("c-version2");
-    run(&["write-version", path.to_str().unwrap(), "3", "1"]);
+    let _c = hold(&["write-version", path.to_str().unwrap(), "3", "1"]);
     assert!(matches!(
         FeedReader::open(&path),
         Err(OpenError::VersionMismatch { found: (3, 1), .. })
@@ -241,12 +330,16 @@ fn the_c_sender_works_only_while_the_rust_reader_is_attached() {
     let path = temp_feed("c-presence");
     // `serve`: publish a Feed, then for every 5 ms tick behave as the Sender does: no reader, no copy.
     // It prints how many frames it copied and how many ticks it idled, and stops after 1.5 s.
-    let child = Command::new(c_tool())
+    let mut child = Command::new(c_tool())
         .args(["serve", path.to_str().unwrap(), "8", "8", "1500"])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    wait_for("the C tool to publish its Feed", || path.exists());
+    let mut line = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line, "serving\n", "the C tool published its Feed");
     std::thread::sleep(Duration::from_millis(100)); // no reader yet: these ticks must be idle
     {
         let mut reader = FeedReader::open(&path).unwrap();
@@ -262,10 +355,10 @@ fn the_c_sender_works_only_while_the_rust_reader_is_attached() {
             "the Sender idled while no reader was attached ({idle_before} idle renders)"
         );
     } // reader dropped: detached
-    let detached_at = FeedWriterProbe::published(&path);
+    let detached_at = published(&path);
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(
-        FeedWriterProbe::published(&path),
+        published(&path),
         detached_at,
         "no frames are copied once the reader has detached"
     );
@@ -273,18 +366,12 @@ fn the_c_sender_works_only_while_the_rust_reader_is_attached() {
     assert!(out.status.success());
 }
 
-/// Read a counter straight from a Feed file without attaching (attaching would start the Sender copying).
-struct FeedWriterProbe;
-impl FeedWriterProbe {
-    fn published(path: &Path) -> u64 {
-        use std::os::unix::fs::FileExt;
-        let mut b = [0u8; 8];
-        std::fs::File::open(path)
-            .unwrap()
-            .read_exact_at(&mut b, 328)
-            .unwrap();
-        u64::from_le_bytes(b)
-    }
+/// The Feed's `frames_published`, read by the C tool without attaching (attaching would start the Sender copying).
+fn published(path: &Path) -> u64 {
+    run(&["published", path.to_str().unwrap()])
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 #[test]
@@ -311,7 +398,7 @@ fn a_synthetic_test_card_reaches_the_c_reader() {
 fn instances_the_c_writer_registers_are_listed_by_the_rust_reader() {
     let path = temp_feed("c-registry");
     // `write` registers instance 7 at 25 fps and records each frame's render against it.
-    run(&["write", path.to_str().unwrap(), "4", "8", "8", "3"]);
+    let _c = hold(&["write", path.to_str().unwrap(), "4", "8", "8", "3"]);
     let reader = FeedReader::open(&path).unwrap();
     let reg = reader.registry();
     assert_eq!(reg.len(), 1);
@@ -368,7 +455,7 @@ fn a_c_sender_started_while_another_resolve_owns_the_feed_joins_as_a_guest() {
 #[test]
 fn a_c_sender_replaces_a_feed_whose_resolve_has_quit() {
     let path = temp_feed("c-stale");
-    let mut gone = Command::new("sleep").arg("0").spawn().unwrap();
+    let mut gone = common::short_process();
     let dead = gone.id() as u64;
     gone.wait().unwrap();
     let mut owner = FeedWriter::start(
@@ -380,7 +467,8 @@ fn a_c_sender_replaces_a_feed_whose_resolve_has_quit() {
     )
     .unwrap();
     owner.register(1, 24.0);
-    assert_eq!(run(&["guest", path.to_str().unwrap(), "2"]), "owner\n");
+    let c = hold(&["guest", path.to_str().unwrap(), "2"]);
+    assert_eq!(c.printed, "owner\n");
     let reader = FeedReader::open(&path).unwrap();
     assert_eq!(reader.sender().host, "feed_c_tool");
     assert_eq!(
@@ -390,6 +478,52 @@ fn a_c_sender_replaces_a_feed_whose_resolve_has_quit() {
             .map(|e| e.instance)
             .collect::<Vec<_>>(),
         [3]
+    );
+}
+
+// ------------------------------------------------------------------ a replaced Feed (the Windows locator, ADR 0049)
+
+#[test]
+fn a_feed_the_c_writer_publishes_replaces_the_rust_feed_a_rust_reader_holds() {
+    let path = temp_feed("c-replaces-rust");
+    let _rust = FeedWriter::create(&path, 4, 8 * 8 * 16).unwrap();
+    let reader = FeedReader::open(&path).unwrap();
+    assert!(!reader.replaced());
+    let _c = hold(&["write", path.to_str().unwrap(), "4", "16", "9", "3"]);
+    assert!(reader.retired(), "the C writer retired the Rust Feed");
+    assert!(reader.replaced(), "the location now names the C Feed");
+    let mut reopened = FeedReader::open(&path).unwrap();
+    assert_eq!(reopened.sender().host, "feed_c_tool");
+    let frame = reopened.next_frame().expect("the C Feed's first frame");
+    assert_eq!((frame.sequence(), frame.width()), (1, 16));
+}
+
+#[test]
+fn a_feed_the_rust_writer_publishes_replaces_the_c_feed_for_the_c_reader() {
+    let path = temp_feed("rust-replaces-c");
+    let c = hold(&["write", path.to_str().unwrap(), "4", "16", "9", "3"]);
+    let mut writer = FeedWriter::create(&path, 2, 8 * 8 * 16).unwrap();
+    let meta = FrameMeta {
+        width: 8,
+        height: 8,
+        frame_time: 7.0,
+        frame_rate: 24.0,
+        render_ns: now_ns(),
+        sender_instance: 1,
+    };
+    writer
+        .write_frame(&meta, &synthetic::solid(8, 8, [0.25; 4]))
+        .unwrap();
+    let read = run(&["read", path.to_str().unwrap()]);
+    assert!(
+        read.starts_with("sender=ScopeCreep slots=2\n1 8 8 128 0 7.000 24.000 1 ")
+            && read.ends_with("\nframes=1\n"),
+        "the C reader opened the Rust Feed: {read:?}"
+    );
+    assert_eq!(
+        c.release(),
+        "retired=1\n",
+        "the Rust writer retired the C Feed"
     );
 }
 
