@@ -33,6 +33,18 @@ timelines = {project.GetTimelineByIndex(i).GetName(): project.GetTimelineByIndex
              for i in range(1, project.GetTimelineCount() + 1)}
 SENDER_TL = [t for n, t in timelines.items() if n != "no-sender"][0]  # Sender on the timeline node
 PLAIN_TL = timelines["no-sender"]  # same clips, no timeline node: the Sender is not in the chain
+
+
+def sender_on_timeline_node(timeline):
+    """Whether ScopeCreep is on one of the timeline's own nodes (it is added by hand: build.py)."""
+    graph = timeline.GetNodeGraph()
+    nodes = graph.GetNumNodes() if graph else 0
+    return any("ScopeCreep" in str(graph.GetToolsInNode(i) or "") for i in range(1, nodes + 1))
+
+
+if not sender_on_timeline_node(SENDER_TL):
+    sys.exit("ScopeCreep is not on the %r timeline's timeline node: on the Color page, switch the Node editor to "
+             "Timeline, add a node and put ScopeCreep on it (build.py says how)" % SENDER_TL.GetName())
 tl = SENDER_TL
 
 
