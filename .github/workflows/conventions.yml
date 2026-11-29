@@ -22,6 +22,11 @@ jobs:
           else range="$BEFORE..$HEAD_SHA"; fi
           scripts/check-commits.sh "$range"
           scripts/check-identity.sh "$range"
+      # Windows does not keep the executable bit: a script added there is stored 644 and CI cannot run it.
+      - name: Shell scripts are executable
+        run: |
+          bad=$(git ls-files -s -- '*.sh' | awk '$1 != "100755" {print $4}')
+          [ -z "$bad" ] || { echo "Not executable in git (git update-index --chmod=+x <file>):"; echo "$bad"; exit 1; }
       - name: Changelog has an Unreleased section
         run: grep -q '^## \[Unreleased\]' CHANGELOG.md
       - name: Definition-of-done records
