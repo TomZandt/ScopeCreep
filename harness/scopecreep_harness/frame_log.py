@@ -73,7 +73,7 @@ def summarize(lines, skip_s=0.0):
 def verdict(sender_rates, app):
     """(passed, why) for a run: `sender_rates` maps the configs with the Sender on to its renders per second,
     `app` is the with-app Summary. Resolve's own fps readout is in the screenshots, not judged here."""
-    slow = ["%s %.2f/s" % (k, v) for k, v in sender_rates.items() if v is None or v < FULL_RATE]
+    slow = ["%s %s" % (k, "n/a" if v is None else "%.2f/s" % v) for k, v in sender_rates.items() if v is None or v < FULL_RATE]
     if slow:
         return False, "the Sender passed fewer than %.1f frames/s (%s): Resolve slowed" % (FULL_RATE, ", ".join(slow))
     if app is not None and app.missed:
