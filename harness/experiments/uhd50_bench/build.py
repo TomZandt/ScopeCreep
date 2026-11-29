@@ -1,6 +1,7 @@
 """Build the UHD 50 fps benchmark project in the scopecreep folder: one timeline with the Sender on its timeline
 node (from the s19 .drp; needs the Sender on that node, see README "Test projects") and a matching
-timeline "no-sender" without it. Then turn on loop playback in Resolve and run run.py.
+timeline "no-sender" without it. Then turn on loop playback in Resolve and run run.py. An existing bench project is
+opened as it is; --rebuild makes it again.
 
 Without the .drp (a machine that never built the s19 projects, such as a new Windows machine) the project is made
 by script with the same Colour Setup (yrgb-rec709g24 in setups.py) and an empty "sender" timeline: add ScopeCreep
@@ -30,6 +31,11 @@ NAME = "scopecreep-test-bench50"
 r = connect()
 pm = r.GetProjectManager()
 projects.enter_folder(pm)
+# An existing bench project is kept: it holds the Sender added by hand. --rebuild starts it again from scratch.
+if NAME in (pm.GetProjectListInCurrentFolder() or []) and "--rebuild" not in sys.argv:
+    projects.load(pm, NAME)
+    r.OpenPage("color")
+    sys.exit("%s exists in %s: opened it as it is (run with --rebuild to make it again)" % (NAME, projects.FOLDER))
 for stale in ("scopecreep-test-bench-yrgb-50-plain", "scopecreep-test-scratch", NAME):
     if stale in pm.GetProjectListInCurrentFolder():
         cur = pm.GetCurrentProject()
