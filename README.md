@@ -18,6 +18,8 @@ ScopeCreep shows the picture Resolve is playing in a window of its own, next to 
 - **Neutrals**
 - **Chromaticity:** the CIE 1931 diagram with your colour spaces' gamuts
 
+It is built to be:
+
 - **Accurate.** Every pixel is measured at full resolution in 32-bit float, in your project's own colour space. Anything that isn't exact is labelled as approximated.
 - **Invisible.** Turning ScopeCreep on does not change Resolve's playback frame rate.
 - **Quiet.** Sensible defaults read from your Resolve project, and no clutter.
