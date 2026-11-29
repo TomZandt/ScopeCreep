@@ -55,9 +55,9 @@ pub enum Command {
     Changelog,
     /// Open the author's website in the browser (the Help menu, #231). No default hotkey.
     Website,
-    /// Open a new GitHub issue with the version and Feed protocol filled in (the Help menu, #231). No default hotkey.
+    /// Open the Report a problem preview, which fills in a public GitHub issue (the Help menu, #231, #275). No default hotkey.
     ReportProblem,
-    /// Open the Releases page in the browser (the Help menu, #231). No default hotkey.
+    /// Check for a newer Release, then offer it or open the Releases page (the Help menu, #231, #245). No default hotkey.
     CheckForUpdates,
     /// Open the Buy Me a Coffee page in the browser (the Help menu, #231). No default hotkey.
     BuyMeACoffee,

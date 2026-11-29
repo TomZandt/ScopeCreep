@@ -22,6 +22,16 @@ for f in docs/findings/[0-9]*.md; do
   grep -qF "($n)" docs/findings/README.md || open "docs/findings/README.md has no row for $n"
 done
 
+# Each platform Releases include has its badge at the top of README.md, and no other platform has one.
+for p in linux macos windows; do
+  name=$(case $p in linux) echo Linux;; macos) echo macOS;; windows) echo Windows;; esac)
+  if scripts/platforms.sh | grep -qx "$p"; then
+    grep -q "badge/$name-released" README.md || open "README.md has no $name badge, though packaging/platforms.txt puts it in Releases"
+  else
+    ! grep -q "badge/$name-released" README.md || open "README.md has a $name badge, though packaging/platforms.txt leaves it out of Releases"
+  fi
+done
+
 # User-visible commits since the last tag need a line under [Unreleased].
 tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
 range=${tag:+$tag..HEAD}

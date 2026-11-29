@@ -18,6 +18,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The chrome check (ADR 0026) needs no GPU; the macOS and Windows jobs run it with the other GPU-free tests.
+      - run: cargo test -p scopecreep --test style_check
 
   # macOS (#236): the Feed's tests (shared memory, including two processes), the app's tests that need no GPU,
   # clippy for the macOS target (this runner is Apple Silicon, so it is the target) and the harness's tests. The
