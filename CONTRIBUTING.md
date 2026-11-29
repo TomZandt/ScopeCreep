@@ -4,6 +4,8 @@ Contributions are welcome. Sending one (a pull request, patch or design) means y
 
 ## Commits: Conventional Commits
 
+Every commit is made with your GitHub noreply address (`<id>+<user>@users.noreply.github.com`, GitHub > Settings > Emails), never a personal or work email: set it per clone with `git config --local user.email ...`, since a machine's global git email may be kept for other work. The `pre-commit` hook and CI refuse any other (`scripts/check-identity.sh`).
+
 Every commit message follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```

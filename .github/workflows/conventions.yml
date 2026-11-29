@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check Conventional Commits
+      - name: Check Conventional Commits and the GitHub noreply identity
         env:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -21,6 +21,7 @@ jobs:
           elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then range="$HEAD_SHA^!"
           else range="$BEFORE..$HEAD_SHA"; fi
           scripts/check-commits.sh "$range"
+          scripts/check-identity.sh "$range"
       - name: Changelog has an Unreleased section
         run: grep -q '^## \[Unreleased\]' CHANGELOG.md
       - name: Definition-of-done records
