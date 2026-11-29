@@ -31,10 +31,10 @@ pub enum Platform {
 }
 
 impl Platform {
-    /// Whether Update downloads and runs the Installer here. Linux opens the Release page; macOS does too until
-    /// its platform module and Installer exist (#236).
+    /// Whether Update downloads and runs the Installer here: Windows and macOS (ADR 0055). Linux opens the
+    /// Release page.
     pub fn installs_in_place(self) -> bool {
-        self == Platform::Windows
+        matches!(self, Platform::Windows | Platform::MacOs)
     }
 
     /// The platform this build runs on.
@@ -50,8 +50,7 @@ impl Platform {
 }
 
 /// Each platform's Installer name, `{v}` standing for the version: the names the packaging scripts make
-/// (`scripts/package-linux.sh`; the Windows one is `scopecreep-X.Y.Z-windows-x86_64-setup.exe`, #235). The macOS
-/// package is not defined yet (#236): this is a placeholder, so no Release has one and none is offered on a Mac.
+/// (`scripts/package-linux.sh`, `scripts/package-windows.sh` and `scripts/package-macos.sh`).
 const INSTALLERS: [(Platform, &str); 3] = [
     (Platform::Linux, "scopecreep-{v}-linux-x86_64.tar.gz"),
     (Platform::Windows, "scopecreep-{v}-windows-x86_64-setup.exe"),

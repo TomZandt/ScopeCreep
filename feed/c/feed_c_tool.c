@@ -11,6 +11,7 @@
  *                                                                process as a guest, else publish), print the role, record renders
  *   feed_c_tool registry <path>                                  print the live registry entries
  *   feed_c_tool published <path>                                 print frames_published, without attaching as a reader
+ *                                                                (exit 1 when there is no Feed yet)
  *   feed_c_tool hold <command> <args...>                         run a command that publishes a Feed, print "held", keep the
  *                                                                Feed until stdin closes, then print "retired=<0|1>" for it
  * The writing commands register their frames' Sender instance (7, or 3 for `guest`) in the registry. `hold` is for the

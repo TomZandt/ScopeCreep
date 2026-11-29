@@ -75,12 +75,22 @@ impl Rig {
         colour_setup: Option<&str>,
         project: Option<Box<dyn ProjectReader>>,
     ) -> Rig {
-        let path = PathBuf::from(format!(
-            "/dev/shm/scopecreep-test-{}-{}",
-            std::process::id(),
-            name
-        ));
-        let _ = std::fs::remove_file(&path);
+        // On macOS a shared-memory name holds 31 bytes, `.N` included.
+        let base = if cfg!(target_os = "macos") {
+            "/sctest"
+        } else {
+            "/dev/shm/scopecreep-test"
+        };
+        // A test's name can be long; on macOS keep the shared-memory name short and still unique with a hash.
+        #[cfg(target_os = "macos")]
+        let name = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            name.hash(&mut h);
+            format!("{:08x}", h.finish() as u32)
+        };
+        let path = PathBuf::from(format!("{base}-{}-{name}", std::process::id()));
+        scopecreep_feed::remove_feed(&path);
         let (turn, device, queue) = gpu();
         let mut writer = FeedWriter::create(&path, 4, capacity).unwrap();
         if let Some(text) = colour_setup {
@@ -235,7 +245,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        scopecreep_feed::remove_feed(&self.path);
     }
 }
 

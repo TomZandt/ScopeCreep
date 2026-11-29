@@ -8,3 +8,4 @@
 # platform  in Releases
 linux       yes
 windows     yes
+macos       yes

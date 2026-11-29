@@ -13,7 +13,7 @@ The app's one step per poll of the Feed: take a new frame, convert it once, hand
 _Avoid_: Feed thread (that is only where it runs)
 
 **Locator**:
-On Windows, what the Feed's name (`Local\scopecreep-feed`) holds: one page with the number of the Feed now published, each Feed being its own mapping beside it (`Local\scopecreep-feed.N`). Publishing a Feed is storing its number there. A Windows mapping's name can't be moved to a new Feed while anyone holds the old one, so the name points instead. Every process using a Feed keeps the locator open (ADR 0049, `feed/PROTOCOL.md` "Windows"). Linux has none: the Feed file is renamed into place.
+On Windows and macOS, what the Feed's name (`Local\scopecreep-feed`, or `/scopecreep-feed` on a Mac) holds: one page with the number of the Feed now published, each Feed being its own mapping beside it (`Local\scopecreep-feed.N`, `/scopecreep-feed.N`). Publishing a Feed is storing its number there. A Windows mapping's name can't be moved to a new Feed while anyone holds the old one, and macOS cannot rename shared memory, so the name points instead. Every process using a Feed keeps the locator open (ADR 0049, ADR 0052, `feed/PROTOCOL.md` "Locator"). Linux has none: the Feed file is renamed into place.
 _Avoid_: Index, pointer page, directory
 
 **Feed Source**:
@@ -69,7 +69,7 @@ The one download per platform that puts the app in place and the Sender in Resol
 _Avoid_: Package, bundle (the Sender's own folder is the OFX bundle), build
 
 **Release**:
-A numbered version (vX.Y.Z) published for download, carrying an Installer for each platform whose UHD 50 performance check has passed on that build. While the version is 0.y.z every Release is a pre-release.
+A numbered version (vX.Y.Z) published for download, carrying an Installer for each platform whose UHD 50 performance check has passed on that build (macOS is the one exception, in on a 1080p 50 check, ADR 0059). While the version is 0.y.z every Release is a pre-release.
 _Avoid_: Drop, ship, publish (as a noun)
 
 **Test build**:

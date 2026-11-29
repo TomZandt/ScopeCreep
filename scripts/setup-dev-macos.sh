@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set up a macOS machine with the toolchain shared by every OS (spec #235): installs whatever of these is missing and
-# skips what is there. The Sender's own build (Metal, its SDK) belongs to the macOS port (#236), not here.
+# skips what is there. The Sender is then built with scripts/build-sender-macos.sh.
 #   Xcode command line tools, Homebrew, then with Homebrew: git, gh, rustup, cmake, python3.
 #   scripts/setup-dev-macos.sh
 set -euo pipefail
@@ -36,4 +36,4 @@ echo
 echo "Commits must use your GitHub noreply address (CONTRIBUTING.md):"
 echo "  git config --local user.email <id>+<user>@users.noreply.github.com"
 bash scripts/check-identity.sh --current || true
-echo "The Sender build for macOS is #236's."
+echo "Build the Sender with scripts/build-sender-macos.sh."

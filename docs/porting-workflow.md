@@ -25,7 +25,7 @@ A ticket whose criteria need the target machine stays open until a person has co
 
 ## Setting up a target machine (once)
 
-Run the platform's script, which installs what is missing and skips what is there: `scripts/setup-dev-windows.cmd`, `scripts/setup-dev-linux.sh` or `scripts/setup-dev-macos.sh` (the shared toolchain; the macOS Sender build is #236's). Then build the Sender with `scripts/build-sender-windows.cmd` or `scripts/build-sender-linux.sh`. By hand: the GPU driver, Resolve Studio with external scripting set to Local (see `docs/findings/05-external-scripting.md`) and your GitHub noreply address as the commit identity. The agent's step-by-step brief for Windows is `docs/windows-agent-brief.md`.
+Run the platform's script, which installs what is missing and skips what is there: `scripts/setup-dev-windows.cmd`, `scripts/setup-dev-linux.sh` or `scripts/setup-dev-macos.sh` (the shared toolchain). Then build the Sender with `scripts/build-sender-windows.cmd`, `scripts/build-sender-linux.sh` or `scripts/build-sender-macos.sh`. By hand: the GPU driver, Resolve Studio with external scripting set to Local (see `docs/findings/05-external-scripting.md`) and your GitHub noreply address as the commit identity. The agent's step-by-step brief for Windows is `docs/windows-agent-brief.md`.
 
 Everything the workflow generates (builds, test data, bench results) lives inside the repo folder, git-ignored, so deleting the folder cleans up. The system toolchains, the `ScopeCreepTesting` projects in Resolve (the harness's `clean` command) and render staging (`~/Videos/scopecreep-test-render-tmp`, because Resolve renders only into its Media Storage locations; the render step empties it) are the three things outside it.
 

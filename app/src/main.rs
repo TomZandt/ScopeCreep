@@ -9,11 +9,12 @@
 //!   scopecreep [--feed <path>] [--no-scripting]
 //!
 //!   --feed           default: $SCOPECREEP_FEED, else the platform's Feed (on Linux /dev/shm/scopecreep-feed,
-//!                    on Windows the named mapping Local\scopecreep-feed)
+//!                    on Windows the named mapping Local\scopecreep-feed, on macOS the shared-memory object
+//!                    /scopecreep-feed)
 //!   --no-scripting   never read the project by Resolve scripting (the Colour Setup then comes only from the
 //!                    Sender node's manual override). Resolve's Python: $SCOPECREEP_RESOLVE_PYTHON, else
 //!                    on Linux /opt/resolve/bin/ResolvePython, on Windows the first found of Resolve's own
-//!                    ResolvePython.exe, the Python launcher (py.exe) and python.exe on PATH.
+//!                    ResolvePython.exe, the Python launcher (py.exe) and python.exe on PATH, on macOS /usr/bin/python3.
 //!
 //! Two threads. The Feed thread polls the Feed every millisecond (the ring is short and the Sender never waits),
 //! puts the frames to show on the GPU once, converts them once, hands that one frame to every display, and wakes
@@ -189,6 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scripting,
         proxy: event_loop.create_proxy(),
         window: None,
+        _app_menu: None,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -199,6 +201,8 @@ struct App {
     scripting: bool,
     proxy: EventLoopProxy<Wake>,
     window: Option<AppWindow>,
+    /// The system menu bar's app menu (a Mac's About and Quit), kept alive while the app runs.
+    _app_menu: Option<scopecreep::platform::AppMenu>,
 }
 
 /// How a piece of text is set: everything besides the words and the room that changes how it is shaped.
@@ -1410,14 +1414,9 @@ impl AppWindow {
             return;
         }
         let pressed = match event.physical_key {
-            PhysicalKey::Code(code) if !self.modifiers.super_key() => {
-                Key::from_code(code).map(|key| Hotkey {
-                    key,
-                    ctrl: self.modifiers.control_key(),
-                    shift: self.modifiers.shift_key(),
-                    alt: self.modifiers.alt_key(),
-                })
-            }
+            PhysicalKey::Code(code) => Key::from_code(code).and_then(|key| {
+                Hotkey::from_held(key, self.modifiers, scopecreep::platform::PRIMARY_IS_CMD)
+            }),
             _ => None,
         };
         // The Report a problem preview takes every key while it is open: Escape closes it, the keys type the
@@ -1719,7 +1718,7 @@ impl AppWindow {
     }
 
     /// A click with the Update dialog open: What's new and Update open the Release's page. Update installs in place
-    /// where the platform can (Windows; the app quits once the Installer is open) and opens the page elsewhere. Skip remembers the version, and Later or a click outside closes it.
+    /// where the platform can (Windows and macOS; the app quits once the Installer is open) and opens the page elsewhere. Skip remembers the version, and Later or a click outside closes it.
     fn update_dialog_click(&mut self) {
         let Some((dialog, offer)) = self.update_dialog.as_ref() else {
             return;
@@ -3317,6 +3316,7 @@ impl ApplicationHandler<Wake> for App {
         if self.window.is_some() {
             return;
         }
+        self._app_menu = scopecreep::platform::install_app_menu();
         let attributes = Window::default_attributes()
             .with_title("ScopeCreep")
             .with_inner_size(LogicalSize::new(1440.0, 840.0));

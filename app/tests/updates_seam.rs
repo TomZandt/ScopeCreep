@@ -657,11 +657,10 @@ fn a_failed_save_or_launch_is_a_failure() {
 }
 
 #[test]
-fn only_windows_installs_in_place_for_now() {
+fn windows_and_macos_install_in_place_and_linux_opens_the_release_page() {
     assert!(Platform::Windows.installs_in_place());
-    // Linux opens the Release page; macOS waits for its platform module and Installer (#236).
+    assert!(Platform::MacOs.installs_in_place());
     assert!(!Platform::Linux.installs_in_place());
-    assert!(!Platform::MacOs.installs_in_place());
     let (result, saved, launched) = run_install(&[], Platform::Linux);
     assert_eq!(result, Err(InstallError::Unsupported));
     assert!(saved.is_empty() && launched.is_empty());

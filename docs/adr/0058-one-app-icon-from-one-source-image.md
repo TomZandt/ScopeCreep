@@ -11,7 +11,7 @@ ScopeCreep had no icon on Linux or Windows (a generic one in the taskbar, the St
   - Windows: `app/build.rs` embeds the `.ico` in `scopecreep.exe` (taskbar, Start menu, uninstall entry), and `scripts/package-windows.sh` gives it to the Installer (`SetupIconFile`).
   - Window title bar: set at start-up from the same image where the OS takes one (Windows, Linux X11), behind `app/src/platform/`.
   - Linux: the Linux Installer installs the hicolor sizes and a `.desktop` entry.
-  - macOS: the app bundle takes the generated `.icns` once #236 is merged (the change is noted on #236).
+  - macOS: `scripts/package-macos-app.sh` puts the generated `.icns` in the app bundle (#236).
 
 ## Considered and rejected
 

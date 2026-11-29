@@ -1,6 +1,7 @@
 //! The two implementations of the Feed protocol, tested against each other: the C header the Sender uses
 //! (`feed/include/scopecreep_feed.h`, driven through `feed/c/feed_c_tool.c`) and this Rust crate. The C tool is
-//! built with `cc` on Linux and with MSVC's `cl.exe`, found by the `cc` crate, on Windows.
+//! built with `cc` on Linux and macOS (the header's two POSIX layouts) and with MSVC's `cl.exe`, found by the `cc`
+//! crate, on Windows.
 mod common;
 use common::temp_feed;
 use scopecreep_feed::{
@@ -152,6 +153,8 @@ fn the_header_compiles_as_cpp_for_the_sender() {
             "-Wall",
             "-Wextra",
             "-Werror",
+            // clang flags every unused static inline function when a header is the main file; the Sender includes it
+            "-Wno-unused-function",
             "-fsyntax-only",
             "-x",
             "c++",

@@ -5,7 +5,7 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/TomZandt/ScopeCreep/rust.yml?branch=main&label=build)](https://github.com/TomZandt/ScopeCreep/actions/workflows/rust.yml)
 ![Linux: released](https://img.shields.io/badge/Linux-released-brightgreen)
 ![Windows: released](https://img.shields.io/badge/Windows-released-brightgreen)
-![macOS: in development](https://img.shields.io/badge/macOS-in%20development-lightgrey)
+![macOS: released](https://img.shields.io/badge/macOS-released-brightgreen)
 ![Requires DaVinci Resolve Studio](https://img.shields.io/badge/requires-DaVinci%20Resolve%20Studio-informational)
 
 Real-time, professional-grade video scopes for DaVinci Resolve, on their own screen.
@@ -29,7 +29,7 @@ Pre-alpha.
 
 ## Download
 
-Installers are on the [Releases page](https://github.com/TomZandt/ScopeCreep/releases). Each Release lists the platforms it includes (Linux for now) and has a `SHA256SUMS` file to check your download. While the version starts with 0 it is a pre-release. Unpack the Installer and read its `INSTALL.txt`.
+Installers are on the [Releases page](https://github.com/TomZandt/ScopeCreep/releases). Each Release lists the platforms it includes (Linux and Windows with NVIDIA, and macOS on Apple Silicon from v0.5.0) and has a `SHA256SUMS` file to check your download. While the version starts with 0 it is a pre-release. Unpack the Installer and read its `INSTALL.txt`.
 
 | Stage | What | State |
 |---|---|---|
@@ -46,7 +46,7 @@ Installers are on the [Releases page](https://github.com/TomZandt/ScopeCreep/rel
 | Part | Where | What |
 |---|---|---|
 | Feed protocol | `feed/PROTOCOL.md`, `feed/include/scopecreep_feed.h`, `feed/` crate | The shared-memory ring between Sender and app: spec, C header (Sender), Rust reader and synthetic writer (app, tests) |
-| Sender | `sender/` | C++ OFX plugin, Resolve's CUDA render path, async pinned copy into the Feed |
+| Sender | `sender/` | C++ OFX plugin: Resolve's CUDA render path with an async pinned copy (Linux, Windows), or its Metal path with a blit into the Feed (macOS, Apple Silicon) |
 | App | `app/` | Rust + wgpu: one window of Pages, each a layout of Panels, by default 7 (Scopes and Picture Views: the Channel Viewer as the hero, one Vectorscope Panel showing 100 % and 200 % side by side; every display and its former name is in the [Displays table](GLOSSARY.md#displays)), all showing the latest Feed frame (GPU, every pixel, full resolution). Gamut Warning, Neutrals and Chromaticity are offered by Add panel but not in the default layout (#222); the Black and white Panel, the Colour Waveform and the Channel view are built and tested but not in the Window (#118, #145, #162) |
 
 ```sh
@@ -59,16 +59,18 @@ make -C sender test              # drive the built Sender with a fake CUDA host 
 make -C sender install           # developer install into /usr/OFX/Plugins, then restart Resolve
 ```
 
-**Developing.** One script per OS sets a machine up (it installs what is missing) and one builds the Sender: `scripts/setup-dev-windows.cmd` and `scripts/build-sender-windows.cmd`, `scripts/setup-dev-linux.sh` and `scripts/build-sender-linux.sh`, and `scripts/setup-dev-macos.sh` (the shared toolchain; the macOS Sender build is #236's). Everything the workflow generates (test media, renders, dumps, bench results, builds) lives in the repo folder, git-ignored (`.testdata/`, `target/`, `sender/build/`), so deleting the folder cleans up. Three things stay outside it: the system toolchains, the `ScopeCreepTesting` projects in Resolve (which `python3 harness/harness.py clean` removes), and render staging, `~/Videos/scopecreep-test-render-tmp` (override: `SCOPECREEP_RENDER_STAGING`), because Resolve renders only into its Media Storage locations; the render step empties it. The Installer's own state (`%APPDATA%\ScopeCreep`) is the end user's. How a port is run: `docs/porting-workflow.md`.
+On Windows the Sender builds with CMake and MSVC instead (commands at the top of `sender/CMakeLists.txt`). On a Mac (Apple Silicon) the same `make -C sender` builds the Metal Sender with clang into `sender/build/scopecreep_sender.ofx.bundle` (`Contents/MacOS`), needs only the Xcode command line tools and Resolve's OpenFX headers, and `make -C sender test` runs the fake-host test on the Mac's GPU; `make -C sender install` copies it to `/Library/OFX/Plugins` (asks for sudo).
 
-In Resolve, put **ScopeCreep** (Effects > OpenFX > ScopeCreep, the Sender) on its own last timeline node, with no grade on that node. GPU processing must be CUDA.
+**Developing.** One script per OS sets a machine up (it installs what is missing) and one builds the Sender: `scripts/setup-dev-windows.cmd` and `scripts/build-sender-windows.cmd`, `scripts/setup-dev-linux.sh` and `scripts/build-sender-linux.sh`, and `scripts/setup-dev-macos.sh` and `scripts/build-sender-macos.sh`. Everything the workflow generates (test media, renders, dumps, bench results, builds) lives in the repo folder, git-ignored (`.testdata/`, `target/`, `sender/build/`), so deleting the folder cleans up. Three things stay outside it: the system toolchains, the `ScopeCreepTesting` projects in Resolve (which `python3 harness/harness.py clean` removes), and render staging, `~/Videos/scopecreep-test-render-tmp` (override: `SCOPECREEP_RENDER_STAGING`), because Resolve renders only into its Media Storage locations; the render step empties it. The Installer's own state (`%APPDATA%\ScopeCreep`) is the end user's. How a port is run: `docs/porting-workflow.md`.
+
+In Resolve, put **ScopeCreep** (Effects > OpenFX > ScopeCreep, the Sender) on its own last timeline node, with no grade on that node. GPU processing must be CUDA (Metal on a Mac).
 
 ### Running the app from the app launcher
 
 The launcher entry (`~/.local/share/applications/scopecreep.desktop`) runs a copy of the app installed outside the repo, so cleaning build outputs (`cargo clean`) never breaks it:
 
 ```sh
-cargo build --release -p scopecreep && install -Dm755 target/release/scopecreep ~/.local/bin/scopecreep
+cargo build --release -p scopecreep && mkdir -p ~/.local/bin && install -m755 target/release/scopecreep ~/.local/bin/scopecreep
 ```
 
 The installed copy doesn't update itself: run the line above again after changing the app. The app shows a picture only while a Sender is playing in Resolve.
@@ -148,11 +150,14 @@ DaVinci Resolve                                 scopecreep app (Rust + wgpu)
   - [0049](docs/adr/0049-on-windows-the-feed-name-holds-a-locator.md): On Windows the Feed's name holds a locator and each Feed is its own mapping `<name>.N`, since a named mapping cannot be replaced while held
   - [0050](docs/adr/0050-on-windows-the-sender-carries-its-own-cpp-runtime.md): On Windows the Sender links the C++ runtime statically (`/MT`) and builds with CMake; it reads its environment from the process, not its runtime's copy
   - [0051](docs/adr/0051-on-windows-the-resolve-helper-runs-under-a-found-python-in-a-job-object.md): On Windows the Colour Setup helper runs under a Python the app finds (`SCOPECREEP_RESOLVE_PYTHON`, Resolve's, `py.exe`, `PATH`) and dies with the app through a kill-on-close job object
+  - [0052](docs/adr/0052-on-macos-the-feed-name-holds-a-locator-too.md): On macOS the Feed's name holds a locator too (a shared-memory object cannot be renamed), and publishing unlinks the Feed it replaces
+  - [0053](docs/adr/0053-on-macos-the-sender-blits-each-frame-straight-into-the-feed.md): On macOS the Sender blits each frame from Resolve's Metal buffer straight into the Feed slot and publishes from the completion handler; the GPU-independent half is shared with the CUDA path
   - [0054](docs/adr/0054-problem-reports-fill-in-a-public-github-issue-from-the-log.md): Problem reports fill in a public GitHub issue from the log and the user only submits it, with a quiet prompt after a crash and no server of ours; amends ADR 0048
-  - [0055](docs/adr/0055-update-installs-in-place-after-a-checksum-check.md): Update downloads the Installer in the background, checks it against the Release's SHA256SUMS before saving or opening it, opens it through ShellExecute on Windows (UAC) and quits; any failure opens the Release page
+  - [0055](docs/adr/0055-update-installs-in-place-after-a-checksum-check.md): Update downloads the Installer in the background, checks it against the Release's SHA256SUMS before saving or opening it, opens it through ShellExecute on Windows (UAC) or `open` on macOS and quits; any failure opens the Release page
   - [0056](docs/adr/0056-on-windows-the-app-draws-with-vulkan.md): On Windows the app draws with Vulkan, not DirectX 12: the scopes' atomics cost a UHD frame 28.5 ms of GPU on DirectX 12 against 4.6 ms on Vulkan
   - [0057](docs/adr/0057-development-is-self-contained-in-the-repo-folder.md): Development is self-contained in the repo folder on every OS: per-OS setup and build scripts, generated data in the git-ignored `.testdata/`, test projects only in Resolve's Local Database (`ScopeCreepTesting`)
   - [0058](docs/adr/0058-one-app-icon-from-one-source-image.md): One app icon on every OS, generated from `packaging/icon/scopecreep.png`; only the source and the generator are in git
+  - [0059](docs/adr/0059-macos-ships-on-a-1080p50-check.md): macOS joins the Releases on a 1080p 50 check, with UHD 50 not yet re-checked on a capable Mac and listed as a Known limitation (an exception to the UHD 50 rule)
 - [docs/findings/](docs/findings/): what testing showed, one file per ticket.
 - [docs/research/](docs/research/): what public sources say, with dates and links.
 
