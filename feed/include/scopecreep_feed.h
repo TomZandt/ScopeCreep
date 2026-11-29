@@ -549,6 +549,9 @@ static inline void* scfeed_os_map(scfeed_os_feed* f, size_t len)
     return p == MAP_FAILED ? NULL : p;
 }
 static inline void scfeed_os_unmap(void* p, size_t len) { munmap(p, len); }
+/* Did mapping beyond the shared memory's end just fail? Never here: its size is known (at least what was made), so
+ * the size check refuses it. */
+static inline int scfeed_os_map_outside(void) { return 0; }
 
 /* Make the Feed from scfeed_os_create the one at `path`, and unlink the Feed it replaces. SCFEED_OK or SCFEED_ERR_IO. */
 static inline int scfeed_os_publish(scfeed_os_feed* f, const char* path)
