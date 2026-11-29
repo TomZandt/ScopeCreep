@@ -1,7 +1,9 @@
 //! The reader side of the Feed: what the app uses.
 use crate::SentColourSetup;
 use crate::layout::*;
-use crate::platform::{Shared, current_identity, process_alive};
+use crate::platform::{
+    Shared, current_identity, is_access_denied, is_outside_section, process_alive,
+};
 use crate::{READER_TIMEOUT_NS, REGISTRY_ENTRIES, VERSION_MAJOR, VERSION_MINOR, now_ns};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,7 +26,33 @@ pub enum OpenError {
     Busy {
         pid: u64,
     },
+    /// The OS refused access to the Feed: on Windows, Resolve runs as administrator and this app does not (or the
+    /// other way round).
+    AccessDenied,
     Io(io::Error),
+}
+
+impl OpenError {
+    /// What a failure to open the Feed's shared memory means.
+    fn from_open(e: io::Error) -> OpenError {
+        if e.kind() == io::ErrorKind::NotFound {
+            OpenError::NoFeed
+        } else if is_access_denied(&e) {
+            OpenError::AccessDenied
+        } else {
+            OpenError::Io(e)
+        }
+    }
+
+    /// What a failure to map the Feed's whole computed size means: a header that claims more than the section
+    /// holds is not a Feed.
+    fn from_full_map(e: io::Error) -> OpenError {
+        if is_outside_section(&e) {
+            OpenError::NotAFeed
+        } else {
+            OpenError::Io(e)
+        }
+    }
 }
 
 impl std::fmt::Display for OpenError {
@@ -40,6 +68,10 @@ impl std::fmt::Display for OpenError {
                 )
             }
             OpenError::Busy { pid } => write!(f, "another app (process {pid}) is using the Feed"),
+            OpenError::AccessDenied => write!(
+                f,
+                "Resolve is running as administrator: start it normally, or start ScopeCreep as administrator too"
+            ),
             OpenError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -109,11 +141,7 @@ impl FeedReader {
     /// long as [`FeedReader::heartbeat`] keeps being called.
     pub fn open(path: impl AsRef<Path>) -> Result<FeedReader, OpenError> {
         let path = path.as_ref().to_path_buf();
-        let file = match Shared::open(&path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(OpenError::NoFeed),
-            Err(e) => return Err(OpenError::Io(e)),
-        };
+        let file = Shared::open(&path).map_err(OpenError::from_open)?;
         if (file.size() as usize) < HEADER_BYTES {
             return Err(OpenError::NotAFeed);
         }
@@ -147,7 +175,7 @@ impl FeedReader {
             return Err(OpenError::Busy { pid: other });
         }
         drop(header);
-        let map = Mapping::map(&file, bytes).map_err(OpenError::Io)?;
+        let map = Mapping::map(&file, bytes).map_err(OpenError::from_full_map)?;
         for i in 0..map.slot_count() {
             // Slots left READING belong to a reader that died.
             let _ = map
@@ -379,5 +407,78 @@ impl Drop for Frame {
         self.map
             .atomic_u32(self.slot + S_STATE)
             .store(FREE, Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_feed_is_no_feed() {
+        let e = io::Error::from(io::ErrorKind::NotFound);
+        assert!(matches!(OpenError::from_open(e), OpenError::NoFeed));
+    }
+
+    #[test]
+    fn another_failure_to_open_stays_an_io_error() {
+        let e = io::Error::from_raw_os_error(2000);
+        assert!(matches!(OpenError::from_open(e), OpenError::Io(_)));
+    }
+
+    #[test]
+    fn access_denied_says_what_to_do_about_resolve_running_as_administrator() {
+        let text = OpenError::AccessDenied.to_string();
+        assert!(
+            text.contains("Resolve is running as administrator"),
+            "{text}"
+        );
+        assert!(text.contains("start it normally"), "{text}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_access_denied_on_opening_is_access_denied() {
+        let e = io::Error::from_raw_os_error(5); // ERROR_ACCESS_DENIED
+        assert!(matches!(OpenError::from_open(e), OpenError::AccessDenied));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_refusing_the_full_size_of_a_section_is_not_a_feed() {
+        for code in [5, 87, 8] {
+            // ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY
+            let e = io::Error::from_raw_os_error(code);
+            assert!(matches!(OpenError::from_full_map(e), OpenError::NotAFeed));
+        }
+        let other = io::Error::from_raw_os_error(2000);
+        assert!(matches!(OpenError::from_full_map(other), OpenError::Io(_)));
+    }
+
+    /// A header that claims more slots than the section holds: Linux's size check refuses it, and so must Windows,
+    /// where the mapping itself fails.
+    #[cfg(windows)]
+    #[test]
+    fn a_truncated_section_is_not_a_feed() {
+        use crate::layout::{
+            H_HEADER_BYTES, H_MAGIC, H_SLOT_CAPACITY, H_SLOT_COUNT, H_SLOT_HEADER_BYTES,
+            H_VERSION_MAJOR, H_VERSION_MINOR, HEADER_BYTES, MAGIC, SLOT_HEADER_BYTES,
+        };
+        let at = std::path::PathBuf::from(format!(
+            "Local\\scfeed-unit-{}-truncated",
+            std::process::id()
+        ));
+        let made = Shared::create(&at, HEADER_BYTES + 4096).expect("create");
+        let m = Mapping::map(&made, HEADER_BYTES).expect("map");
+        m.set_u32(H_VERSION_MAJOR, VERSION_MAJOR);
+        m.set_u32(H_VERSION_MINOR, VERSION_MINOR);
+        m.set_u32(H_HEADER_BYTES, HEADER_BYTES as u32);
+        m.set_u32(H_SLOT_HEADER_BYTES, SLOT_HEADER_BYTES as u32);
+        m.set_u32(H_SLOT_COUNT, 4);
+        m.set_u64(H_SLOT_CAPACITY, 1 << 20);
+        m.set_u64(H_MAGIC, MAGIC);
+        made.publish(&at).expect("publish");
+        let refused = FeedReader::open(&at).err().expect("must refuse");
+        assert!(matches!(refused, OpenError::NotAFeed), "{refused:?}");
     }
 }

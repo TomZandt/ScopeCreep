@@ -115,6 +115,18 @@ impl Shared {
     }
 }
 
+/// Did the OS refuse this process access to the Feed because of who runs Resolve? Only Windows has that case
+/// (an elevated Resolve's mappings); a Linux permission error stays a plain I/O error.
+pub fn is_access_denied(_e: &io::Error) -> bool {
+    false
+}
+
+/// Is `e` what mapping beyond a section's end fails with? Only Windows has that case (`file_bytes` is the
+/// file's real size here, so the reader's size check catches it).
+pub fn is_outside_section(_e: &io::Error) -> bool {
+    false
+}
+
 /// The identity of the Feed at `location` now, if there is one.
 pub fn current_identity(location: &Path) -> Option<(u64, u64)> {
     std::fs::metadata(location).ok().map(|m| (m.dev(), m.ino()))

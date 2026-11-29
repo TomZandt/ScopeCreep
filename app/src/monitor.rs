@@ -50,6 +50,8 @@ pub enum FeedState {
         pid: u64,
     },
     NotAFeed,
+    /// The OS refused access to the Feed: Resolve and this app run at different privilege levels (Windows).
+    AccessDenied,
     Unreadable(String),
 }
 
@@ -323,6 +325,10 @@ impl Status {
                 "The file at {} is not a Feed.",
                 self.path.display()
             )),
+            FeedState::AccessDenied => Some(
+                "Resolve is running as administrator: start it normally, or start ScopeCreep as administrator too."
+                    .into(),
+            ),
             FeedState::Unreadable(why) => Some(format!(
                 "The Feed at {} cannot be opened: {why}.",
                 self.path.display()
@@ -524,6 +530,7 @@ impl Monitor {
                             FeedState::VersionMismatch { found, supported }
                         }
                         OpenError::Busy { pid } => FeedState::Busy { pid },
+                        OpenError::AccessDenied => FeedState::AccessDenied,
                         OpenError::Io(e) => FeedState::Unreadable(e.to_string()),
                     };
                 }
@@ -731,5 +738,26 @@ impl Monitor {
             self.status.project_reads += 1;
             self.read_started_ns = Some(now_ns);
         }
+    }
+}
+
+#[cfg(test)]
+mod access_denied_tests {
+    use super::*;
+
+    #[test]
+    fn an_elevated_resolve_is_named_and_the_way_out_is_given() {
+        let mut m = Monitor::new("unused-feed-location");
+        m.status.feed = FeedState::AccessDenied;
+        let notice = m.status().notice().expect("a notice");
+        assert!(
+            notice.contains("Resolve is running as administrator"),
+            "{notice}"
+        );
+        assert!(notice.contains("start it normally"), "{notice}");
+        assert!(
+            notice.contains("start ScopeCreep as administrator too"),
+            "{notice}"
+        );
     }
 }

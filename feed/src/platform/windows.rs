@@ -19,8 +19,9 @@ use crate::layout::{
     MAGIC, Mapping, SLOT_HEADER_BYTES,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, SetLastError, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_ENOUGH_MEMORY, GetLastError, HANDLE, INVALID_HANDLE_VALUE, SetLastError,
+    WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
@@ -74,6 +75,24 @@ pub fn process_alive(pid: u64) -> bool {
         // A process that has ended is signalled; one still running times out.
         WaitForSingleObject(h.0, 0) == WAIT_TIMEOUT
     }
+}
+
+/// Did the OS refuse this process access to the Feed? Resolve running as administrator makes its mappings
+/// High-integrity and admin-only, so a normal app's `OpenFileMappingW` fails with `ERROR_ACCESS_DENIED`.
+pub fn is_access_denied(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
+}
+
+/// Is `e` what mapping more of an already opened section than it holds fails with? Windows tells a section's size
+/// only by mapping it, so a Feed header that claims more than the section holds shows up here, not as a size check.
+pub fn is_outside_section(e: &io::Error) -> bool {
+    [
+        ERROR_ACCESS_DENIED,
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_ENOUGH_MEMORY,
+    ]
+    .iter()
+    .any(|code| e.raw_os_error() == Some(*code as i32))
 }
 
 /// A kernel handle, closed when dropped.
