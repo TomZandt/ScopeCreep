@@ -2,7 +2,8 @@
 #   yes  every Test build and every Release carry its Installer
 #   no   only Test builds do, so it can be tried on its machine first
 # Set a platform to yes only once its UHD 50 check has passed on that build (GLOSSARY, Release), and change its
-# badge at the top of README.md to "released" in the same change.
+# badge at the top of README.md to "released" in the same change, and the GitHub repo's description and topics
+# (`gh repo edit --description ... --add-topic <platform>`).
 #
 # platform  in Releases
 linux       yes
