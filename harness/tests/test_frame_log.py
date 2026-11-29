@@ -70,6 +70,11 @@ class Verdict(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("missed", why)
 
+    def test_an_app_that_read_nothing_fails(self):
+        ok, why = frame_log.verdict({"on": 50.0, "app": 50.0}, frame_log.summarize([]))
+        self.assertFalse(ok)
+        self.assertIn("no frames", why)
+
     def test_a_rate_that_could_not_be_measured_fails_as_n_a(self):
         ok, why = frame_log.verdict({"on": 50.0, "app": None}, frame_log.summarize(every_frame(10)))
         self.assertFalse(ok)

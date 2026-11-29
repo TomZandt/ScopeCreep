@@ -93,10 +93,15 @@ def run(label, sender_on, with_app):
     log("%s: %s" % (label, gpu.summary(gpu_log) if monitor else "GPU: nvidia-smi not found"))
     if app:
         viewer.grab(os.path.join(OUT, label + "-screen.png"))
+        exited = app.poll()  # not None: the app died before the end of the run
         app.terminate()
         app.wait(10)
-        with open(os.path.join(OUT, label + ".frames.log")) as f:
-            APP_SUMMARY[0] = frame_log.summarize(f, skip_s=WARM)
+        try:
+            with open(os.path.join(OUT, label + ".frames.log")) as f:
+                APP_SUMMARY[0] = frame_log.summarize(f, skip_s=WARM)
+        except OSError:
+            APP_SUMMARY[0] = frame_log.summarize([])  # no log: an empty summary, which the verdict fails
+            log("%s: the app wrote no frame log (exit code %s); see %s.app.log" % (label, exited, label))
         log("%s: %s" % (label, APP_SUMMARY[0].text()))
     if sender_on:
         SENDER_RATES[label] = rate

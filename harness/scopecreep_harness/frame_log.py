@@ -76,6 +76,8 @@ def verdict(sender_rates, app):
     slow = ["%s %s" % (k, "n/a" if v is None else "%.2f/s" % v) for k, v in sender_rates.items() if v is None or v < FULL_RATE]
     if slow:
         return False, "the Sender passed fewer than %.1f frames/s (%s): Resolve slowed" % (FULL_RATE, ", ".join(slow))
+    if app is not None and not app.read:
+        return False, "the app read no frames (it wrote no frame log: crashed, bad SCOPECREEP_BENCH_APP or no adapter?)"
     if app is not None and app.missed:
         return False, "the app missed %d of %d frames" % (app.missed, app.sent)
     return True, "the Sender passed every frame and the app read them all"
