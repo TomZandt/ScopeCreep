@@ -31,3 +31,17 @@ Copied from the product owner's checks at the app, a UHD monitor, with the Feed 
 - The Window at its least size (1420 x 833 after #226) and the look at UHD and HiDPI of the accent, the +N chip and the lime against the false-colour legends: a box on the standing queue #219.
 - Auto layout and Auto resize on 2.39:1 and 9:16 footage in Resolve, and the UHD 50 loop (Sender off, on, on with the app, ADR 0003) with the most Panels and with copies of a display, including the cost of two Vectorscopes and four Channel Viewers (#186, #187): a box on the standing queue #120.
 - The three displays that came back (#222), the new Sender name (#223): boxes already on #219 and #120.
+
+## Copies of a display at UHD 50 in Resolve (2026-11-30)
+
+Linux, DaVinci Resolve Studio 21.2.0.6 on `scopecreep-test-bench50`, RTX 3070 Ti, the installed 0.5.2 app. The page showed six Panels: four Channel Viewers (Y, R, G and B) and two Vectorscopes. The UHD 50 bench with the app, three runs; the app is not judged on its first 100 frames (ADR 0063).
+
+| Run | Sender renders/s | App missed | GPU mean (max) |
+|---|---|---|---|
+| 1 | 49.54 | 30 of 1,391 (2%) | 100% (100%) |
+| 2 | 49.55 | 37 of 1,392 (3%) | 100% (100%) |
+| 3 | 49.53 | 17 of 1,390 (1%) | 100% (100%) |
+
+- **The GPU is full for the whole clip and the app misses a few frames** (single frames spread through the clip, not a start-up burst), and **the Sender's own rate sits at 49.5 renders a second, not the 49.94 to 49.99 of every run with fewer Panels**: Resolve itself slows by about 1% when the six Panels run beside it. ADR 0003's rule is that turning the Sender on must not change Resolve's playback rate.
+- For comparison, one page of 10 Panels (the default Main page) missed none after the first 100 frames with the Sender at 49.97 and the GPU at 100% mean; the Waveform alone with any setting used 84% to 89%.
+- Not checked: Resolve's own fps readout (the bench's screenshot spot is wrong for this screen layout), which Panel of the six costs most, and Auto layout and Auto resize on 2.39:1 and 9:16 footage (still in the #120 box).
