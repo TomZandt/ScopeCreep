@@ -38,7 +38,6 @@ void noteDevice(id<MTLCommandQueue> queue)
     if (seen) return;
     void* mine = (void*)CFBridgingRetain(queue.device);
     if (!gDevice.compare_exchange_strong(seen, mine, std::memory_order_acq_rel)) CFRelease(mine);
-    else sender_log::write(sender_log::Level::Info, "Resolve renders on %s", [queue.device.name UTF8String]);
 }
 
 size_t roundUpToPage(size_t n)
@@ -62,6 +61,7 @@ public:
         if (!device) { err = "no Metal device has been seen yet"; return nullptr; }
         MetalRing* r = new MetalRing();
         r->device = (__bridge id<MTLDevice>)device;
+        sender_log::write(sender_log::Level::Info, "frames come from %s", [r->device.name UTF8String]);  // worker thread, not a render call
         return r;
     }
 

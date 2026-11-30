@@ -117,6 +117,7 @@ struct RingState {
 struct CudaRing : GpuRing {
     std::shared_ptr<RingState> state = std::make_shared<RingState>();
     bool pinned = false;
+    int pinDevice = 0;
     ~CudaRing() override
     {
         std::lock_guard<std::mutex> lock(state->mu);
@@ -244,14 +245,19 @@ public:
             cudaGetLastError();
             return "cannot pin the Feed's memory (" + cudaError("cudaHostRegister", e) + ")";
         }
-        static_cast<CudaRing*>(gpu)->pinned = true;
+        CudaRing* r = static_cast<CudaRing*>(gpu);
+        cudaGetDevice(&r->pinDevice);  // the context that pinned it is the one to unpin from
+        r->pinned = true;
         return "";
     }
 
     void detach(GpuRing* gpu, void* base) override
     {
         CudaRing* r = static_cast<CudaRing*>(gpu);
-        if (r->pinned) cudaHostUnregister(base);
+        if (r->pinned) {
+            cudaSetDevice(r->pinDevice);
+            cudaHostUnregister(base);
+        }
         r->pinned = false;
     }
 };
@@ -342,6 +348,9 @@ bool cudaPassthrough(void* hostStream, void* dst, size_t dstRowBytes, const void
 bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const FrameInfo& info)
 {
     int device = deviceOf(src);
+    // The runtime cannot always say (a frame Resolve allocated in a context of its own): then the GPU this thread is
+    // working on, which is what every copy here used before the Sender knew about more than one.
+    if (device < 0 && cudaGetDevice(&device) != cudaSuccess) { cudaGetLastError(); device = 0; }
     int none = -1;
     if (device >= 0) gFirstDevice.compare_exchange_strong(none, device, std::memory_order_acq_rel);  // the first ring is made for it
     CudaCopier copier(hostStream, src, srcRowBytes, device);
