@@ -6,6 +6,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-30
+
 ### Added
 - Every Installer now includes `THIRD-PARTY-NOTICES.txt`, the licence notices of every third-party component ScopeCreep includes: the fonts and icons, the Rust crates compiled into the app on that platform, the OpenFX headers, NVIDIA's CUDA runtime in the Sender, and Inno Setup on Windows (ADR 0062). It sits beside `INSTALL.txt` in the Linux download, in the install folder on Windows and in `/Library/Application Support/ScopeCreep` on macOS.
 
@@ -16,6 +18,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - A problem report is easier to act on: the Feed loop timings are no longer blanked out as if they were file paths, the Sender log keeps the start of its latest session (versions, GPUs) as well as its last lines, and a warning that repeats every second is shown as its first and last line with a count.
 - On Windows, a problem report names the processor as sold and its thread count ("AMD Ryzen 9 5950X 16-Core Processor, 32 threads") instead of the family, model and stepping numbers.
 - The install notes in each Installer and the README say the same things, written once: what you need (DaVinci Resolve 21, free with the Colour Setup set by hand or Studio reading it from the project; NVIDIA with CUDA on Linux and Windows, Apple Silicon on a Mac) and how to set Resolve up, with ScopeCreep on the last timeline node, since it sees the picture as it is at its node. The README is now written for the people who use ScopeCreep; building it moved to CONTRIBUTING.md.
+
+### Known limitations
+- Tested on Linux only: the UHD 50 check passed on this build on Linux (one NVIDIA GPU, a 30 s UHD clip of ZIP-compressed EXR frames played once: the Sender passed every frame at 50 per second and the app read them all). The Windows and macOS Installers of this release were built by CI and had their tests run there, but their UHD 50 check was not run on this build.
+- The fix for machines with more than one graphics card (#303) has not yet been confirmed on a Windows PC with two GPUs, the case it was reported from.
 
 ## [0.5.1] - 2026-11-29
 
