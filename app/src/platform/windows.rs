@@ -238,9 +238,37 @@ pub fn os_version() -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// The processor's name, from the environment Windows sets, or "unknown".
+/// The processor's name as the maker sells it ("AMD Ryzen 9 5950X 16-Core Processor") and its thread count, from the
+/// registry. Falls back to the environment's family/model/stepping line, which names no product, then to "unknown".
 pub fn cpu_name() -> String {
-    std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "unknown".to_string())
+    let named = Command::new("reg")
+        .args([
+            "query",
+            r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "/v",
+            "ProcessorNameString",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .and_then(|o| processor_name_from_reg(&String::from_utf8_lossy(&o.stdout)));
+    let name = named.unwrap_or_else(|| {
+        std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "unknown".to_string())
+    });
+    match std::env::var("NUMBER_OF_PROCESSORS") {
+        Ok(threads) if !threads.trim().is_empty() => format!("{name}, {} threads", threads.trim()),
+        _ => name,
+    }
+}
+
+/// The value of `ProcessorNameString` in the output of `reg query`, or None.
+fn processor_name_from_reg(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find(|l| l.trim_start().starts_with("ProcessorNameString"))
+        .and_then(|l| l.split_once("REG_SZ"))
+        .map(|(_, v)| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
 }
 
 /// Put `text` on the clipboard with PowerShell's `Set-Clipboard`, reading it as UTF-8.
@@ -260,6 +288,16 @@ pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn the_processor_name_is_read_from_reg_query_output() {
+        let out = "\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\r\n    ProcessorNameString    REG_SZ    AMD Ryzen 9 5950X 16-Core Processor            \r\n\r\n";
+        assert_eq!(
+            super::processor_name_from_reg(out).as_deref(),
+            Some("AMD Ryzen 9 5950X 16-Core Processor")
+        );
+        assert_eq!(super::processor_name_from_reg("ERROR: not found"), None);
+    }
 
     fn candidates(path: &str) -> Vec<PathBuf> {
         python_candidates(

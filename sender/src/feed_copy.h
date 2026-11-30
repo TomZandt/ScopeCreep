@@ -61,6 +61,13 @@ bool feedReaderPresent();
 // The first call with a reader attached builds the ring: a one-off cost of pinning the shared memory.
 bool feedSubmitCuda(void* hostStream, const void* src, size_t srcRowBytes, const FrameInfo& info);
 
+// The CUDA runtime and driver versions and every GPU on the machine, into the Sender's log (Load action; not the render path).
+// A problem report is read by someone who cannot see the machine, and "which cards, which one Resolve uses" settles most GPU bugs.
+void logCudaSetup();
+
+// The same for Metal builds: every Metal GPU on the Mac, into the Sender's log.
+void logMetalSetup();
+
 // The same for Metal builds. `queue` is Resolve's id<MTLCommandQueue>, `srcBuffer` the id<MTLBuffer> its image is in
 // (both passed as void* so this header stays plain C++), `srcOffset` the byte offset of the frame's first pixel in
 // that buffer. The frame's pixels are never read by the CPU: Resolve's buffers are private to the GPU.

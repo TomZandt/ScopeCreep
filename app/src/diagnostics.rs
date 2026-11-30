@@ -87,7 +87,7 @@ impl Timings {
         };
         let idle = self.seconds.iter().filter(|s| s.frames == 0).count();
         let overall = format!(
-            "last {n} s: {:.1} frames/s, frame work {avg:.2} ms average, {worst:.2} ms worst, slowest step {worst_step:.2} ms, {idle} s with no frame",
+            "last {n} s: {:.1} frames per second, frame work {avg:.2} ms average, {worst:.2} ms worst, slowest step {worst_step:.2} ms, {idle} s with no frame",
             frames as f32 / n as f32
         );
         let recent = self
@@ -96,14 +96,14 @@ impl Timings {
             .rev()
             .take(10)
             .rev()
-            .map(|s| format!("{}f/{:.1}ms", s.frames, s.work_ms_max))
+            .map(|s| format!("{} frames {:.1} ms", s.frames, s.work_ms_max))
             .collect::<Vec<_>>()
-            .join(" ");
+            .join(", ");
         vec![
             ("Feed loop".to_string(), overall),
             (
                 "Feed loop, last 10 s".to_string(),
-                format!("frames / worst frame work: {recent}"),
+                format!("frames and worst frame work, per second: {recent}"),
             ),
         ]
     }

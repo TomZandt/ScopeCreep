@@ -97,7 +97,7 @@ fn the_feed_loop_logs_what_it_sees_and_keeps_rows_for_the_report() {
     );
     assert!(row("Colour Setup").contains("DaVinci WG"), "{rows:?}");
     assert!(
-        row("Feed loop").contains("frames/s"),
+        row("Feed loop").contains("frames per second"),
         "timings for the seconds that passed: {rows:?}"
     );
     let text = log::read(&dir);
@@ -119,7 +119,11 @@ fn timings_keep_only_the_last_few_minutes_and_summarise_them() {
     }
     assert_eq!(t.seconds().len(), KEEP_SECONDS);
     let rows = t.rows();
-    assert!(rows[0].1.contains("50.0 frames/s"), "{}", rows[0].1);
+    assert!(
+        rows[0].1.contains("50.0 frames per second"),
+        "{}",
+        rows[0].1
+    );
     assert!(rows[0].1.contains("2.00 ms average"), "{}", rows[0].1);
-    assert!(rows[1].1.contains("50f/2.0ms"), "{}", rows[1].1);
+    assert!(rows[1].1.contains("50 frames 2.0 ms"), "{}", rows[1].1);
 }

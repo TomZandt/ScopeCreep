@@ -15,6 +15,7 @@
 
 #include "platform.h"
 #include "scopecreep_feed.h"
+#include "sender_log.h"
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -37,6 +38,7 @@ void noteDevice(id<MTLCommandQueue> queue)
     if (seen) return;
     void* mine = (void*)CFBridgingRetain(queue.device);
     if (!gDevice.compare_exchange_strong(seen, mine, std::memory_order_acq_rel)) CFRelease(mine);
+    else sender_log::write(sender_log::Level::Info, "Resolve renders on %s", [queue.device.name UTF8String]);
 }
 
 size_t roundUpToPage(size_t n)
@@ -101,7 +103,9 @@ public:
         @autoreleasepool {
             id<MTLCommandQueue> queue = (__bridge id<MTLCommandQueue>)queue_;
             id<MTLBuffer> src = (__bridge id<MTLBuffer>)src_;
-            if (queue.device != ring->device) return "Resolve is rendering on a different GPU than the one the Feed was set up for";
+            if (queue.device != ring->device)
+                return std::string("Resolve is rendering on a different GPU than the one the Feed was set up for (Resolve: ") + [queue.device.name UTF8String] +
+                       ", Feed: " + [ring->device.name UTF8String] + ")";
             // A blit outside a buffer is a Metal API error that can take Resolve down with it: check first.
             const size_t srcEnd = srcOffset_ + (size_t)(copy.height - 1) * srcRowBytes_ + copy.rowBytes;
             if (srcEnd > (size_t)src.length) return "the frame is larger than Resolve's buffer";
@@ -148,6 +152,17 @@ Backend& backend()
 {
     static MetalBackend b;
     return b;
+}
+
+void logMetalSetup()
+{
+    @autoreleasepool {
+        NSArray<id<MTLDevice>>* all = MTLCopyAllDevices();
+        sender_log::write(sender_log::Level::Info, "%lu Metal GPU(s)", (unsigned long)all.count);
+        for (id<MTLDevice> d in all)
+            sender_log::write(sender_log::Level::Info, "GPU: %s, unified memory %s, low power %s, removable %s", [d.name UTF8String], d.hasUnifiedMemory ? "yes" : "no",
+                              d.isLowPower ? "yes" : "no", d.isRemovable ? "yes" : "no");
+    }
 }
 
 bool metalPassthrough(void* queuePtr, void* dstPtr, size_t dstOffset, size_t dstRowBytes, void* srcPtr, size_t srcOffset, size_t srcRowBytes,
