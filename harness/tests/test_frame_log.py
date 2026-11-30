@@ -46,6 +46,16 @@ class Summary(unittest.TestCase):
         s = frame_log.summarize(lines, skip_s=5)
         self.assertEqual(s.missed, 0)
 
+    def test_the_first_frames_are_left_out_so_the_app_can_catch_up(self):
+        lines = []
+        for seq in range(1, 501):  # 500 frames sent; the app reads every other one of the first 100, then all
+            if seq > 100 or seq % 2:
+                lines += [frame(seq, (seq - 1) / 50), shown(seq, (seq - 1) / 50 + 0.02)]
+        self.assertEqual(frame_log.summarize(lines).missed, 50)
+        s = frame_log.summarize(lines, skip_frames=100)
+        self.assertEqual(s.missed, 0)
+        self.assertEqual(s.read, 400)
+
     def test_the_longest_wait_between_shown_frames_is_reported(self):
         lines = [frame(1, 0), shown(1, 0), frame(2, 0.02), shown(2, 0.5), frame(3, 0.04), shown(3, 0.52)]
         self.assertAlmostEqual(frame_log.summarize(lines).max_gap_ms, 500, delta=1)

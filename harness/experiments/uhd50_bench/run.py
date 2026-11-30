@@ -26,6 +26,7 @@ APP = os.environ.get("SCOPECREEP_BENCH_APP") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "target", "release",
     "scopecreep.exe" if WINDOWS else "scopecreep")
 WARM, MEASURE, SHOT_EVERY = 2, 28, 4  # the whole 30 s clip, once: 2 s of settling (left out of the counts), then 28 s
+CATCH_UP_FRAMES = 100  # the app is not judged on its first 100 frames (2 s at 50 fps): it catches up first
 # Resolve's fps readout, in global screen coordinates ("X,Y WxH"); set SCOPECREEP_BENCH_GRAB when Resolve sits
 # elsewhere. Only Linux has a default: on Windows and macOS every screen is grabbed unless it is set.
 INDICATOR = os.environ.get("SCOPECREEP_BENCH_GRAB") or ("1395,255 120x30" if LINUX else None)
@@ -49,6 +50,20 @@ if not sender_on_timeline_node(SENDER_TL):
     sys.exit("ScopeCreep is not on the %r timeline's timeline node: on the Color page, switch the Node editor to "
              "Timeline, add a node and put ScopeCreep on it (build.py says how)" % SENDER_TL.GetName())
 tl = SENDER_TL
+
+
+def app_running():
+    """Whether a copy of the app is already running: it would hold the Feed, and the bench's own copy would read nothing."""
+    name = os.path.basename(APP)
+    if WINDOWS:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + name], capture_output=True, text=True).stdout
+        return name.lower() in out.lower()
+    return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
+
+
+if (not sys.argv[1:] or "app" in sys.argv[1:]) and app_running():
+    sys.exit("The app is already running: quit it first. The bench starts its own copy (it needs its frame log), "
+             "and two copies cannot both read the Feed.")
 
 
 def log(msg):
@@ -102,7 +117,7 @@ def run(label, sender_on, with_app):
         app.wait(10)
         try:
             with open(os.path.join(OUT, label + ".frames.log")) as f:
-                APP_SUMMARY[0] = frame_log.summarize(f, skip_s=WARM)
+                APP_SUMMARY[0] = frame_log.summarize(f, skip_s=WARM, skip_frames=CATCH_UP_FRAMES)
         except OSError:
             APP_SUMMARY[0] = frame_log.summarize([])  # no log: an empty summary, which the verdict fails
             log("%s: the app wrote no frame log (exit code %s); see %s.app.log" % (label, exited, label))

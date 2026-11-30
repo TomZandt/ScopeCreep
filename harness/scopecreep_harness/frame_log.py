@@ -45,8 +45,9 @@ class Summary:
                    self.read_per_s, self.shown_per_s, self.max_gap_ms))
 
 
-def summarize(lines, skip_s=0.0):
-    """The frames sent, read and shown, leaving out the first `skip_s` seconds of renders (the warm-up)."""
+def summarize(lines, skip_s=0.0, skip_frames=0):
+    """The frames sent, read and shown, leaving out the warm-up: the first `skip_s` seconds of renders, and the first
+    `skip_frames` frames the app was sent (so the app can catch up before it is judged)."""
     reads, shown = [], []
     for line in lines:
         kv = dict(_FIELD.findall(line))
@@ -59,8 +60,9 @@ def summarize(lines, skip_s=0.0):
             continue
     if not reads:
         return Summary()
+    first_seq = reads[0][0]
     start = reads[0][1] + int(skip_s * 1e9)
-    reads = [r for r in reads if r[1] >= start]
+    reads = [r for r in reads if r[1] >= start and r[0] >= first_seq + skip_frames]
     shown = sorted(t for t in shown if t >= start)
     if not reads:
         return Summary()
