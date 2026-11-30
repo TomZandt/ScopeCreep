@@ -142,25 +142,40 @@ def natural(width, height, frame=0):
     return Image(width, height, rows)
 
 
-def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type="float", compression="none"):
-    """Write name.0001.exr ... Frames beyond `unique` loop the unique ones as links, not copies: symlinks, or hard
-    links where making a symlink needs a privilege (Windows without Developer Mode), or copies on a disk with neither."""
-    os.makedirs(directory, exist_ok=True)
-    unique = unique or frames
-    paths = []
-    for i in range(frames):
+def link_rest(directory, name, paths, frames):
+    """Frames beyond the written ones loop them as links, not copies: symlinks, or hard links where making a symlink
+    needs a privilege (Windows without Developer Mode), or copies on a disk with neither (exFAT, some network shares).
+    `paths` are the written frames, in order; returns all `frames` paths."""
+    unique = len(paths)
+    paths = list(paths)
+    for i in range(unique, frames):
         p = os.path.join(directory, "%s.%04d.exr" % (name, i + 1))
         if os.path.lexists(p):
             os.unlink(p)
-        if i < unique:
-            exr.write_exr(p, make_frame(i), pixel_type=pixel_type, compression=compression)
-        else:
+        try:
+            os.symlink(os.path.basename(paths[i % unique]), p)  # relative: the folder can move
+        except OSError:
             try:
-                os.symlink(paths[i % unique], p)
+                os.link(paths[i % unique], p)
             except OSError:
-                try:
-                    os.link(paths[i % unique], p)
-                except OSError:  # a disk that has neither (exFAT, some network shares): a copy
-                    shutil.copyfile(paths[i % unique], p)
+                shutil.copyfile(paths[i % unique], p)
         paths.append(p)
     return paths
+
+
+def frame_path(directory, name, i):
+    return os.path.join(directory, "%s.%04d.exr" % (name, i + 1))
+
+
+def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type="float", compression="none"):
+    """Write name.0001.exr ... one frame after another; frames beyond `unique` loop the unique ones (link_rest)."""
+    os.makedirs(directory, exist_ok=True)
+    unique = unique or frames
+    paths = []
+    for i in range(unique):
+        p = frame_path(directory, name, i)
+        if os.path.lexists(p):
+            os.unlink(p)
+        exr.write_exr(p, make_frame(i), pixel_type=pixel_type, compression=compression)
+        paths.append(p)
+    return link_rest(directory, name, paths, frames)
