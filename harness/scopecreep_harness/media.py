@@ -4,6 +4,7 @@ All values are scene-referred floats written to EXR. Pure standard library.
 """
 import math
 import os
+import shutil
 from array import array
 
 from .image import Image, solid_row
@@ -141,9 +142,9 @@ def natural(width, height, frame=0):
     return Image(width, height, rows)
 
 
-def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type="float"):
+def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type="float", compression="none"):
     """Write name.0001.exr ... Frames beyond `unique` loop the unique ones as links, not copies: symlinks, or hard
-    links where making a symlink needs a privilege (Windows without Developer Mode)."""
+    links where making a symlink needs a privilege (Windows without Developer Mode), or copies on a disk with neither."""
     os.makedirs(directory, exist_ok=True)
     unique = unique or frames
     paths = []
@@ -152,11 +153,14 @@ def write_sequence(directory, name, make_frame, frames, unique=None, pixel_type=
         if os.path.lexists(p):
             os.unlink(p)
         if i < unique:
-            exr.write_exr(p, make_frame(i), pixel_type=pixel_type)
+            exr.write_exr(p, make_frame(i), pixel_type=pixel_type, compression=compression)
         else:
             try:
                 os.symlink(paths[i % unique], p)
             except OSError:
-                os.link(paths[i % unique], p)
+                try:
+                    os.link(paths[i % unique], p)
+                except OSError:  # a disk that has neither (exFAT, some network shares): a copy
+                    shutil.copyfile(paths[i % unique], p)
         paths.append(p)
     return paths
