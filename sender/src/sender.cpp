@@ -432,8 +432,10 @@ OfxStatus mainEntry(const char* action, const void* handle, OfxPropertySetHandle
         using scopecreep::sender_log::Level;
 #ifdef SCOPECREEP_METAL
         scopecreep::sender_log::write(Level::Info, "loaded Sender %s gpu=Metal", SCOPECREEP_SENDER_VERSION);
+        scopecreep::logMetalSetup();
 #else
         scopecreep::sender_log::write(Level::Info, "loaded Sender %s gpu=CUDA", SCOPECREEP_SENDER_VERSION);
+        scopecreep::logCudaSetup();
 #endif
         scopecreep::sender_log::write(Level::Info, "%s", hostLogLine().c_str());
         scopecreep::feedOpen(hostName().c_str());

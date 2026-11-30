@@ -130,7 +130,13 @@ fn a_short_report_goes_in_the_link_and_needs_no_clipboard() {
 #[test]
 fn a_report_too_long_for_a_link_goes_whole_on_the_clipboard_with_a_line_to_paste_it() {
     let long: String = (0..400)
-        .map(|i| format!("2026-11-27T10:00:00.000000Z ERROR scopecreep: failure number {i}\n"))
+        // Different words each time: a message that repeats is cut down in the report, and this one must be long.
+        .map(|i| {
+            let word: String = (0..4)
+                .map(|d| (b'a' + ((i / 26usize.pow(d)) % 26) as u8) as char)
+                .collect();
+            format!("2026-11-27T10:00:00.000000Z ERROR scopecreep: failure {word}\n")
+        })
         .collect();
     let r = run(&long, "");
     assert!(r.too_long);
@@ -142,7 +148,14 @@ fn a_report_too_long_for_a_link_goes_whole_on_the_clipboard_with_a_line_to_paste
     );
     assert!(r.url.contains("paste"), "the link tells the user to paste");
     assert!(
-        r.text.contains("failure number 399"),
+        r.text.contains(
+            long.lines()
+                .last()
+                .unwrap()
+                .split("scopecreep: ")
+                .nth(1)
+                .unwrap()
+        ),
         "the text itself is whole"
     );
 }

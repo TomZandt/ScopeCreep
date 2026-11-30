@@ -135,3 +135,54 @@ fn the_folder_read_joins_the_previous_page_then_the_current_one() {
     assert_eq!(sender_log::read(&dir), "old\nnew\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_start_of_the_senders_latest_session_survives_a_long_log() {
+    let mut log = String::from("2026-11-27T10:00:00Z INFO sender: loaded Sender 0.5.1 gpu=CUDA\n");
+    log.push_str("2026-11-27T10:00:00Z INFO sender: CUDA runtime 12.4, 2 GPU(s)\n");
+    for i in 0..60 {
+        log.push_str(&format!("2026-11-27T10:00:01Z INFO sender: later {i}\n"));
+    }
+    let r = run(&log, &machine());
+    assert!(r.text.contains("2 GPU(s)"), "the load stays: {}", r.text);
+    assert!(r.text.contains("later 59"));
+    assert!(r.text.contains("lines left out"));
+    assert!(!r.text.contains("later 30\n"));
+}
+
+#[test]
+fn a_repeating_warning_is_cut_to_its_first_and_last_line() {
+    let log: String = (1..=40)
+        .map(|n| {
+            format!("2026-11-27T10:00:00Z  WARN scopecreep::feed_loop: Feed: {n} frames lost since attaching\n")
+        })
+        .collect();
+    let r = run(&log, &machine());
+    let section = r.text.split("## Errors and warnings").nth(1).unwrap();
+    assert!(section.contains("Feed: 1 frames lost"));
+    assert!(section.contains("Feed: 40 frames lost"));
+    assert!(section.contains("38 similar lines left out"));
+    assert!(!section.contains("Feed: 20 frames lost"));
+}
+
+#[test]
+fn feed_loop_timings_are_not_taken_for_paths() {
+    let r = run(
+        "",
+        &Machine {
+            extra: vec![
+                (
+                    "Feed loop".to_string(),
+                    "last 87 s: 0.0 frames per second, 0 s with no frame".to_string(),
+                ),
+                (
+                    "Feed loop, last 10 s".to_string(),
+                    "frames and worst frame work, per second: 0 frames 0.0 ms, 50 frames 2.0 ms"
+                        .to_string(),
+                ),
+            ],
+            ..machine()
+        },
+    );
+    assert!(!r.text.contains("<path>"), "{}", r.text);
+}

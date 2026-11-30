@@ -1,10 +1,11 @@
 """Build the UHD 50 fps benchmark project, the same way on every OS: scopecreep-test-bench50 in the test-project folder
 (paths.project_folder), with the s19 Colour Setup (yrgb-rec709g24 in setups.py), render cache off, a "sender" timeline
-of six copies of the UHD test clip and a "no-sender" timeline as long without a timeline node. The UHD clip is made
-first if it is missing.
+holding one clip, a 30 s UHD sequence at 50 fps (1500 frames), and a "no-sender" timeline of the same clip without a
+timeline node. The clip is made first if it is missing: it goes in
+.testdata/media (git-ignored, inside the repo folder), so deleting the folder cleans up.
 
 Then, once: on the Color page put ScopeCreep on the "sender" timeline's timeline node (Effects > OpenFX; a script
-cannot add an OpenFX plugin), turn on loop playback, and run run.py. An existing bench project is opened as it is, so
+cannot add an OpenFX plugin), and run run.py (it plays the clip once, no loop needed). An existing bench project is opened as it is, so
 the Sender added by hand stays; --rebuild makes it again."""
 import os
 import sys
@@ -34,6 +35,10 @@ if NAME in (pm.GetProjectListInCurrentFolder() or []) and "--rebuild" not in sys
     projects.load(pm, NAME)
     r.OpenPage("color")
     sys.exit("%s exists in %s: opened it as it is (run with --rebuild to make it again)" % (NAME, projects.FOLDER))
+cur = pm.GetCurrentProject()
+if cur and cur.GetName() == NAME:
+    pm.CloseProject(cur)  # an open project cannot be deleted, and a deleted one stays open and blocks its own name
+    projects.enter_folder(pm)
 for stale in ("scopecreep-test-bench-yrgb-50-plain", "scopecreep-test-scratch", NAME):
     if stale in pm.GetProjectListInCurrentFolder():
         cur = pm.GetCurrentProject()
@@ -42,8 +47,8 @@ for stale in ("scopecreep-test-bench-yrgb-50-plain", "scopecreep-test-scratch", 
         projects.enter_folder(pm)
         print("deleted", stale, pm.DeleteProject(stale))
 projects.enter_folder(pm)
-if not testmedia.is_complete("uhd"):
-    testmedia.generate(["uhd"])
+if not testmedia.is_complete("uhd50"):
+    testmedia.generate(["uhd50"])
 create(pm, NAME)
 p = projects.load(pm, NAME)
 tls = {p.GetTimelineByIndex(i).GetName(): p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)}
@@ -63,22 +68,30 @@ if str(tl.GetSetting("timelineFrameRate")).split(".")[0] != "50":
     tl.SetSetting("useCustomSettings", "1")
     tl.SetSetting("timelineFrameRate", "50")
 mp = p.GetMediaPool()
-got = mp.ImportMedia([{"FilePath": os.path.join(testmedia.clip_dir("uhd"), "uhd.%04d.exr"), "StartIndex": 1, "EndIndex": 120}])
+got = mp.ImportMedia([{"FilePath": os.path.join(testmedia.clip_dir("uhd50"), "uhd50.%04d.exr"), "StartIndex": 1,
+                       "EndIndex": testmedia.UHD50_FRAMES}])
 assert got, "UHD clip import failed"
-added = mp.AppendToTimeline(got * 6)  # 6 x 120 frames = 14.4 s at 50 fps
+clip = got[0]
+if str(clip.GetClipProperty("FPS")).split(".")[0] != "50":  # a sequence comes in at 24: one clip frame per timeline frame needs 50
+    clip.SetClipProperty("FPS", "50")
+print("clip", clip.GetClipProperty("FPS"), "fps,", clip.GetClipProperty("Frames"), "frames")
+added = mp.AppendToTimeline(got)
 g = tl.GetNodeGraph()
 print("rate", tl.GetSetting("timelineFrameRate"), "size", tl.GetSetting("timelineResolutionWidth"),
       tl.GetSetting("timelineResolutionHeight"), "clips", len(added or []),
       "frames", tl.GetEndFrame() - tl.GetStartFrame(),
       "timeline nodes", g.GetNumNodes(), [g.GetNodeLabel(i) for i in range(1, g.GetNumNodes() + 1)],
       "cache", p.GetSetting("perfRenderCacheMode"))
-plain = mp.CreateTimelineFromClips("no-sender", [got[0]])
+# The same clip, so both play alike; made at 50 fps like the Sender timeline (the project's own rate stays at 24).
+plain = mp.CreateEmptyTimeline("no-sender")
+assert plain, "could not create the no-sender timeline"
 p.SetCurrentTimeline(plain)
-while plain.GetEndFrame() - plain.GetStartFrame() < tl.GetEndFrame() - tl.GetStartFrame():
-    mp.AppendToTimeline([got[0]])  # same length as the Sender timeline, so both loop alike
+plain.SetSetting("useCustomSettings", "1")
+plain.SetSetting("timelineFrameRate", "50")
+assert mp.AppendToTimeline([clip]), "could not add the clip to the no-sender timeline"
 print("no-sender frames", plain.GetEndFrame() - plain.GetStartFrame())
 p.SetCurrentTimeline(tl)
 pm.SaveProject()
 r.OpenPage("color")
-print("Now, once: put ScopeCreep on the sender timeline's timeline node (Color page, Effects > OpenFX), turn on loop "
-      "playback, then run run.py.")
+print("Now, once: put ScopeCreep on the sender timeline's timeline node (Color page, Effects > OpenFX), then "
+      "run run.py (it plays the clip once).")

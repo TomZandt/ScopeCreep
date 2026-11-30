@@ -184,7 +184,13 @@ fn a_long_report_scrolls_within_what_there_is() {
 #[test]
 fn a_report_too_long_for_a_link_says_so_under_the_text() {
     let long: String = (0..400)
-        .map(|i| format!("2026-11-27T10:00:00.000000Z ERROR scopecreep: failure number {i}\n"))
+        // Different words each time: a message that repeats is cut down in the report, and this one must be long.
+        .map(|i| {
+            let word: String = (0..4)
+                .map(|d| (b'a' + ((i / 26usize.pow(d)) % 26) as u8) as char)
+                .collect();
+            format!("2026-11-27T10:00:00.000000Z ERROR scopecreep: failure {word}\n")
+        })
         .collect();
     let p = preview(&long);
     assert!(p.report().too_long);

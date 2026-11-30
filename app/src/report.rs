@@ -19,6 +19,10 @@ pub const MAX_URL_LEN: usize = 2000;
 /// How many of the Sender log's last lines the report carries (#280).
 const SENDER_LOG_LINES: usize = 15;
 
+/// How many lines the report keeps from the start of the Sender's latest session (its load: version, host, GPUs),
+/// which the last lines alone would push out.
+const SENDER_LOG_HEAD_LINES: usize = 12;
+
 /// What the Machine is, as text, and who it belongs to (so the report can leave the owner out).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Machine {
@@ -166,8 +170,8 @@ fn build_text(input: &Input, backtrace: Option<&str>) -> String {
         out.push_str("None in the log.\n");
     } else {
         out.push_str("```\n");
-        for line in lines {
-            out.push_str(line);
+        for line in condense(&lines) {
+            out.push_str(&line);
             out.push('\n');
         }
         out.push_str("```\n");
@@ -187,11 +191,74 @@ fn build_text(input: &Input, backtrace: Option<&str>) -> String {
         out.push_str("The Sender has not logged anything on this machine.\n");
     } else {
         out.push_str("```\n");
-        for line in &sender[sender.len().saturating_sub(SENDER_LOG_LINES)..] {
-            out.push_str(line);
+        for line in sender_excerpt(&sender) {
+            out.push_str(&line);
             out.push('\n');
         }
         out.push_str("```\n");
+    }
+    out
+}
+
+/// The Sender lines a report carries: the start of its latest session (the load, with the versions and GPUs) and
+/// its last lines, with a note where lines were left out.
+fn sender_excerpt(lines: &[&str]) -> Vec<String> {
+    let tail_from = lines.len().saturating_sub(SENDER_LOG_LINES);
+    let session = lines
+        .iter()
+        .rposition(|l| l.contains("sender: loaded Sender"))
+        .unwrap_or(tail_from);
+    let head_to = (session + SENDER_LOG_HEAD_LINES).min(lines.len());
+    if session >= tail_from || head_to >= tail_from {
+        let from = session.min(tail_from);
+        return lines[from..].iter().map(|l| l.to_string()).collect();
+    }
+    let mut out: Vec<String> = lines[session..head_to]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+    out.push(format!("... {} lines left out ...", tail_from - head_to));
+    out.extend(lines[tail_from..].iter().map(|l| l.to_string()));
+    out
+}
+
+/// `lines` with a message that repeats (the same words, whatever its numbers) cut to its first and last
+/// occurrence and a count between them: one "frames lost" warning a second would otherwise fill the report.
+fn condense(lines: &[&str]) -> Vec<String> {
+    // The message is what follows the time, the level and the module; its digits are dropped so a counter does not make it new.
+    let key = |l: &str| -> String {
+        l.split_whitespace()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect()
+    };
+    let mut seen: Vec<(String, usize, usize)> = Vec::new(); // key, first index, last index
+    let mut counts: Vec<usize> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let k = key(l);
+        match seen.iter().position(|(sk, _, _)| *sk == k) {
+            Some(p) => {
+                seen[p].2 = i;
+                counts[p] += 1;
+            }
+            None => {
+                seen.push((k, i, i));
+                counts.push(1);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for ((_, first, last), n) in seen.iter().zip(counts) {
+        out.push(lines[*first].to_string());
+        if n > 2 {
+            out.push(format!("   ... {} similar lines left out ...", n - 2));
+        }
+        if n > 1 {
+            out.push(lines[*last].to_string());
+        }
     }
     out
 }
