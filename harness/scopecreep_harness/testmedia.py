@@ -10,6 +10,7 @@ FPS = 24
 HD_FRAMES = 24      # one second
 UHD_UNIQUE = 24     # unique UHD frames, looped by symlink up to UHD_FRAMES
 UHD_FRAMES = 120    # five seconds
+UHD50_FRAMES = 1500  # the UHD 50 bench's one clip: 30 seconds at 50 fps, looped by playback
 
 # name -> (width, height, frames, unique, pixel_type, frame factory)
 CLIPS = {
@@ -18,6 +19,7 @@ CLIPS = {
     "outofrange": (*HD, HD_FRAMES, 1, "float", lambda w, h: (lambda f: media.out_of_range(w, h))),
     "natural": (*HD, HD_FRAMES, HD_FRAMES, "float", lambda w, h: (lambda f: media.natural(w, h, f))),
     "uhd": (*UHD, UHD_FRAMES, UHD_UNIQUE, "half", lambda w, h: (lambda f: media.natural(w, h, f))),
+    "uhd50": (*UHD, UHD50_FRAMES, UHD_UNIQUE, "half", lambda w, h: (lambda f: media.natural(w, h, f))),
 }
 
 

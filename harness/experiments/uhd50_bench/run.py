@@ -1,4 +1,4 @@
-"""UHD 50: Sender off (timeline without the Sender node) / on / on + app. Each: 15 s warm-up loop pass, then 60 s measured while looping.
+"""UHD 50: Sender off (timeline without the Sender node) / on / on + app. Each: the 30 s clip played once from its start, 3 s of settling, then 25 s measured (no looping needed).
 
 Rate with the Sender in the chain: Sender renders per second from the Feed header (no scripting during play).
 With the app, its frame log gives the frames it read, missed and showed; the run ends with PASS or FAIL.
@@ -25,7 +25,7 @@ os.makedirs(OUT, exist_ok=True)
 APP = os.environ.get("SCOPECREEP_BENCH_APP") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "target", "release",
     "scopecreep.exe" if WINDOWS else "scopecreep")
-WARM, MEASURE, SHOT_EVERY = 15, 60, 5
+WARM, MEASURE, SHOT_EVERY = 3, 25, 5  # 28 s of the 30 s clip: it ends before playback would wrap
 # Resolve's fps readout, in global screen coordinates ("X,Y WxH"); set SCOPECREEP_BENCH_GRAB when Resolve sits
 # elsewhere. Only Linux has a default: on Windows and macOS every screen is grabbed unless it is set.
 INDICATOR = os.environ.get("SCOPECREEP_BENCH_GRAB") or ("1395,255 120x30" if LINUX else None)
@@ -66,6 +66,7 @@ def renders():
 def run(label, sender_on, with_app):
     t = SENDER_TL if sender_on else PLAIN_TL
     assert project.SetCurrentTimeline(t), "could not switch timeline"
+    t.SetCurrentTimecode(t.GetStartTimecode())  # play from the start: the previous run left the playhead part-way
     time.sleep(1)
     log("%s: timeline %s (%d frames)" % (label, t.GetName(), t.GetEndFrame() - t.GetStartFrame()))
     app = None
