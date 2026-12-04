@@ -1,5 +1,5 @@
 //! The chart overlay on the Channel Viewer (#328, spec #322): drawing a chart with a diagonal drag, the quad with
-//! its eight handles and 24 sample boxes, and dragging the handles. Like Resolve's colour chart tool.
+//! its four corner handles and 24 sample boxes, and dragging the handles. Like Resolve's colour chart tool.
 //!
 //! Everything here is pure: a pointer event goes into the [`ChartEditor`] with the picture's current [`Mapping`]
 //! (where the picture sits on screen) and the chart's place comes out in source pixels, in the [`ChartProbe`];
@@ -82,7 +82,7 @@ impl Mapping {
 enum Grab {
     /// A new chart is being drawn from this corner; `previous` comes back if the drag stays too short to be one.
     Draw { from: Point, previous: Option<Quad> },
-    /// Handle `index` (see [`Quad::handles`]), held `offset` source pixels from the pointer's point.
+    /// Handle `index` (a corner of the quad), held `offset` source pixels from the pointer's point.
     Handle { index: usize, offset: Point },
 }
 
@@ -115,7 +115,7 @@ impl ChartEditor {
         let quad = probe.quad();
         let held = quad.and_then(|q| {
             nearest_handle(&q, mapping, at, style::SPACE_CHART_HIT * scale)
-                .map(|index| (index, q.handles()[index]))
+                .map(|index| (index, q.corners[index]))
         });
         self.grab = Some(match held {
             Some((index, handle)) => Grab::Handle {
@@ -180,7 +180,7 @@ impl ChartEditor {
 /// The handle of `quad` nearest to `at` within `radius` device pixels (corners win a tie).
 pub fn nearest_handle(quad: &Quad, mapping: &Mapping, at: [f32; 2], radius: f32) -> Option<usize> {
     let mut best: Option<(usize, f32)> = None;
-    for (i, h) in quad.handles().iter().enumerate() {
+    for (i, h) in quad.corners.iter().enumerate() {
         let s = mapping.to_screen(*h);
         let d = ((s[0] - at[0]).powi(2) + (s[1] - at[1]).powi(2)).sqrt();
         if d <= radius && best.is_none_or(|(_, b)| d < b) {
@@ -190,47 +190,30 @@ pub fn nearest_handle(quad: &Quad, mapping: &Mapping, at: [f32; 2], radius: f32)
     best.map(|(i, _)| i)
 }
 
-/// `quad` with handle `index` taken to `to` (source pixels): a corner goes there; a midpoint carries its whole
-/// edge, both end corners moving by what the midpoint moves, so the opposite edge stays. Nothing leaves the picture
-/// (`size`), and `None` for a move that would make the quad no chart (bow-tie, flat).
+/// `quad` with corner `index` taken to `to` (source pixels), so dragging a corner skews the quad. Nothing leaves the
+/// picture (`size`), and `None` for a move that would make the quad no chart (bow-tie, flat).
 pub fn move_handle(quad: &Quad, index: usize, to: Point, size: [u32; 2]) -> Option<Quad> {
-    let (w, h) = (size[0] as f64, size[1] as f64);
     let mut moved = *quad;
-    if index < 4 {
-        moved.corners[index] = [to[0].clamp(0.0, w), to[1].clamp(0.0, h)];
-    } else {
-        let edge = index - 4;
-        let (a, b) = (edge, (edge + 1) % 4);
-        let from = quad.midpoints()[edge];
-        let (pa, pb) = (quad.corners[a], quad.corners[b]);
-        // The most the edge can move before an end corner reaches the picture's edge.
-        let delta = [
-            (to[0] - from[0]).clamp(-pa[0].min(pb[0]), w - pa[0].max(pb[0])),
-            (to[1] - from[1]).clamp(-pa[1].min(pb[1]), h - pa[1].max(pb[1])),
-        ];
-        for corner in [a, b] {
-            moved.corners[corner] = [
-                quad.corners[corner][0] + delta[0],
-                quad.corners[corner][1] + delta[1],
-            ];
-        }
-    }
+    moved.corners[index] = [
+        to[0].clamp(0.0, size[0] as f64),
+        to[1].clamp(0.0, size[1] as f64),
+    ];
     moved.homography()?;
     Some(moved)
 }
 
-/// What the overlay draws, in device pixels: where the eight handles are (four corners, then the four edge
-/// midpoints) and the 24 sample boxes, each as its four corners.
+/// What the overlay draws, in device pixels: where the four corner handles are and the 24 sample boxes, each as its
+/// four corners.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartDrawn {
     pub quad: Quad,
-    pub handles: [[f32; 2]; 8],
+    pub handles: [[f32; 2]; 4],
     pub boxes: Vec<[[f32; 2]; 4]>,
 }
 
 /// `quad` with sample boxes `share` of a patch, as the picture is placed by `mapping`.
 pub fn drawn(quad: &Quad, share: f64, mapping: &Mapping) -> ChartDrawn {
-    let handles = quad.handles().map(|h| mapping.to_screen(h));
+    let handles = quad.corners.map(|c| mapping.to_screen(c));
     let boxes = (0..PATCHES)
         .filter_map(|i| window_corners(quad, i, share))
         .map(|corners| corners.map(|c| mapping.to_screen(c)))
@@ -273,12 +256,8 @@ pub fn shapes(chart: &ChartDrawn, scale: f32) -> Vec<Shape> {
     for (a, b, w) in &lines {
         out.push((segment(*a, *b, *w), light));
     }
-    for (i, h) in chart.handles.iter().enumerate() {
-        let side = weight(if i < 4 {
-            style::SPACE_CHART_HANDLE
-        } else {
-            style::SPACE_CHART_HANDLE_MID
-        });
+    for h in &chart.handles {
+        let side = weight(style::SPACE_CHART_HANDLE);
         out.push((square(*h, side + 2.0 * halo), dark));
         out.push((square(*h, side), light));
     }

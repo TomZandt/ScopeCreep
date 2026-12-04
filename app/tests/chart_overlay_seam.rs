@@ -254,67 +254,59 @@ fn the_24_boxes_sit_inset_in_the_patches_and_the_picture_keeps_its_colours() {
 }
 
 #[test]
-fn corner_handles_skew_and_midpoint_handles_move_their_edge() {
+fn there_are_four_corner_handles_and_each_can_be_dragged_to_skew_the_chart() {
     let mut b = Bench::new("chart-handles");
     b.play(PW, PH, &grey());
     b.mode().set_on(true);
     b.drag(FROM, TO);
-    let before = b.probe().quad().unwrap();
-    let handles = b.drawn(0).unwrap().handles;
-    assert_eq!(handles.len(), 8);
-    // Corners: the bottom right goes up and left, the others stay.
-    let by = [-60.0f32, -30.0];
-    b.pointer(0, Pointer::Down(handles[2]));
-    b.pointer(
-        0,
-        Pointer::Move([handles[2][0] + by[0], handles[2][1] + by[1]]),
-    );
-    b.pointer(0, Pointer::Up);
-    let skewed = b.probe().quad().unwrap();
-    assert_eq!(skewed.corners[0], before.corners[0]);
-    assert_eq!(skewed.corners[1], before.corners[1]);
-    assert_eq!(skewed.corners[3], before.corners[3]);
-    let want = [
-        before.corners[2][0] + by[0] as f64 * 1.2,
-        before.corners[2][1] + by[1] as f64 * 1.2,
-    ];
-    assert!(
-        near(skewed.corners[2], want, 0.01),
-        "{:?}",
-        skewed.corners[2]
-    );
-    // Midpoints: the top edge's handle moves the whole top edge, the bottom two corners stay.
-    let handles = b.drawn(0).unwrap().handles;
-    let top = handles[4];
-    b.pointer(0, Pointer::Down(top));
-    b.pointer(0, Pointer::Move([top[0] + 10.0, top[1] + 20.0]));
-    b.pointer(0, Pointer::Up);
-    let moved = b.probe().quad().unwrap();
-    assert_eq!(moved.corners[2], skewed.corners[2]);
-    assert_eq!(moved.corners[3], skewed.corners[3]);
-    for corner in [0, 1] {
+    assert_eq!(b.drawn(0).unwrap().handles.len(), 4);
+    for corner in 0..4 {
+        let before = b.probe().quad().unwrap();
+        let at = b.drawn(0).unwrap().handles[corner];
+        let by = [-14.0f32, -9.0];
+        b.pointer(0, Pointer::Down(at));
+        b.pointer(0, Pointer::Move([at[0] + by[0], at[1] + by[1]]));
+        b.pointer(0, Pointer::Up);
+        let after = b.probe().quad().unwrap();
+        for other in (0..4).filter(|c| *c != corner) {
+            assert_eq!(after.corners[other], before.corners[other]);
+        }
         let want = [
-            skewed.corners[corner][0] + 12.0,
-            skewed.corners[corner][1] + 24.0,
+            before.corners[corner][0] + by[0] as f64 * 1.2,
+            before.corners[corner][1] + by[1] as f64 * 1.2,
         ];
-        assert!(near(moved.corners[corner], want, 0.01), "corner {corner}");
+        assert!(near(after.corners[corner], want, 0.01), "corner {corner}");
     }
 }
 
 #[test]
-fn each_of_the_eight_handles_can_be_dragged() {
-    let mut b = Bench::new("chart-eight");
+fn an_edge_has_no_handle_a_press_on_it_draws_a_new_chart() {
+    let mut b = Bench::new("chart-no-midpoint");
     b.play(PW, PH, &grey());
     b.mode().set_on(true);
     b.drag(FROM, TO);
-    for handle in 0..8 {
-        let at = b.drawn(0).unwrap().handles[handle];
-        let before = b.probe().quad().unwrap();
-        b.pointer(0, Pointer::Down(at));
-        b.pointer(0, Pointer::Move([at[0] + 3.0, at[1] + 2.0]));
-        b.pointer(0, Pointer::Up);
-        assert_ne!(b.probe().quad().unwrap(), before, "handle {handle} moved");
-    }
+    // The middle of the top edge, where a midpoint handle would be.
+    let top = [(FROM[0] + TO[0]) / 2.0, FROM[1]];
+    b.pointer(0, Pointer::Down(top));
+    b.pointer(0, Pointer::Move([top[0] + 60.0, top[1] + 60.0]));
+    b.pointer(0, Pointer::Up);
+    let q = b.probe().quad().unwrap();
+    assert!(
+        near(q.corners[0], source(top), 0.01),
+        "a new chart starts at the press: {q:?}"
+    );
+    // And only four handle squares are drawn: the point on the edge is not a handle.
+    let image = b.render();
+    let at = b.drawn(0).unwrap();
+    let mid = [
+        (at.handles[0][0] + at.handles[1][0]) / 2.0,
+        (at.handles[0][1] + at.handles[1][1]) / 2.0,
+    ];
+    let corner = at.handles[0];
+    // A corner's square is light all through its 10 px; the same square on the edge's middle is only the thin line.
+    let lit = |p: [f32; 2]| px(&image, p[0] as u32 + 3, p[1] as u32 + 3)[0] > 200;
+    assert!(lit([corner[0] - 1.0, corner[1] - 1.0]));
+    assert!(!lit([mid[0], mid[1] + 2.0]));
 }
 
 #[test]
