@@ -120,9 +120,37 @@ fn tint_cast(rgb: vec3<f32>, grey: f32) -> vec3<f32> {
     return vec3<f32>(grey) + d * t;
 }
 
+// The colour around `uv` with the grain taken out: the mean of a 5 x 5 grid of texels two apart (a 9 pixel square),
+// counting only the texels that are like the middle one in brightness and in colour (within twice the tolerance, at
+// least 2 %), so a patch's border, a stripe or a saturated neighbour is never averaged in. The middle texel is always
+// counted. Film grain and compression noise average out; an edge stays as sharp as the gate is, a few pixels.
+fn smoothed(uv: vec2<f32>, centre: vec3<f32>) -> vec3<f32> {
+    let w = values.weights.xyz;
+    let size = stage.info.xy;
+    let luma = dot(centre, w);
+    let gate = max(2.0 * values.tolerance.x, 0.02);
+    var sum = vec3<f32>(0.0);
+    var count = 0.0;
+    for (var j = -2; j <= 2; j = j + 1) {
+        for (var i = -2; i <= 2; i = i + 1) {
+            let tap = load_picture(uv + vec2<f32>(f32(i), f32(j)) * 2.0 / size);
+            let l = dot(tap, w);
+            let off = (tap - vec3<f32>(l)) - (centre - vec3<f32>(luma));
+            let like = abs(l - luma) <= 0.08 && max(max(abs(off.r), abs(off.g)), abs(off.b)) <= gate;
+            if (like || (i == 0 && j == 0)) {
+                sum = sum + tap;
+                count = count + 1.0;
+            }
+        }
+    }
+    return sum / count;
+}
+
 fn colour(uv: vec2<f32>) -> vec3<f32> {
-    let rgb = load_picture(uv);
-    let grey = clamp(dot(rgb, values.weights.xyz), 0.0, 1.0);
+    let own = load_picture(uv);
+    let rgb = smoothed(uv, own);
+    // The picture itself stays as sharp as it was: the grey is the pixel's own Luma.
+    let grey = clamp(dot(own, values.weights.xyz), 0.0, 1.0);
     let spread = max(max(rgb.r, rgb.g), rgb.b) - min(min(rgb.r, rgb.g), rgb.b);
     if (spread <= values.tolerance.x) {
         if (values.tolerance.y > 0.5) { return tint_cast(rgb, grey); }

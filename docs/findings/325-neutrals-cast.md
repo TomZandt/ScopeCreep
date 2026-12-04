@@ -34,3 +34,14 @@ Not verified (a person at the app, queue #219): the wheel and middle-drag with a
 ### The default raised to 30 times, the range to 100 (after trying it on real grades)
 
 The first default (8 times) was chosen from a test frame with a 1.4 % cast. On a real clip with ARRI chart greys leaning about 0.5 to 1 % blue (readings of 4 to 10 codes), 8 times was too faint to read and the user needed the slider at 40 times, its old maximum, before the chart greys, the grey card and the shirt tinted clearly. The default is now 30 times and the slider runs to 100 times. At 40 times the film grain on dark areas also tints, so a quieter picture reads better at the lower end of the range.
+
+### Grain: the decision and the tint are smoothed (after trying it on the ARRI frame)
+
+On the user's kind of frame (two people, an ARRI chart with a grey card and a striped shirt, a slightly cool cast of about 0.5 to 1 % added, grain of 0.4 % per channel) both modes were speckled: with Cast off the grey card, the wall and the jumper were dust of green and grey (the per-pixel near-neutral test flips on every grain), and in Cast mode at 30 times the tint was bitty. Fixed in the shader, for both modes:
+
+- The pixel's colour is replaced, for the near-neutral test and the tint, by the mean of a 5 x 5 grid of source texels two apart (a 9 pixel square, 25 loads; only drawn pixels of a Panel pay, and only Neutrals runs it). A neighbour counts only if its brightness is within 0.08 of the middle texel's and its colour (the channels minus Luma) within twice the tolerance (at least 2 %) of it; the middle texel always counts. So a patch border, a stripe or a saturated neighbour is never averaged in, and an edge is sharp to within the few pixels the gate lets through (the seam tests: columns 5 pixels from a cast edge are already on their own side; a saturated block leaves the neighbouring grey's tint unchanged right up to the edge).
+- The decision uses the smoothed value, not the unsmoothed: the unsmoothed one is what flickers. The grey under the tint is still the pixel's own Luma, so the picture keeps its detail.
+- The tolerance keeps its meaning (the largest channel difference of the smoothed colour). A flat neutral card with 2 % grain, where over a tenth of the single pixels are past the 3 % tolerance, now reads more than 99 % green. Cast off therefore is no longer pixel-identical to before: it is the same rule on a cleaner value (earlier Neutrals tests, on flat frames, pass unchanged).
+- The tint's hue is still the Vectorscope's angle (the mean hue of a grainy blue-cast card is within 6 degrees of the input's, and its spread across the card is under 40 % of the unsmoothed tint's).
+
+The default stays 30 times: with the grain gone the card's 1 % cast reads clearly blue at 30 and only faintly at 15, so the lower end of the range is for strongly cast pictures and 100 for the faintest.
