@@ -9,21 +9,19 @@ The Vectorscope's chart mode lets a colourist box a ColorChecker in the picture 
 - **Two datasets, both X-Rite's own, both L\*a\*b\* under D50 (2°):**
   - **Classic**: `ColorChecker24 - After November 2014` (charts made after the November 2014 change: today's Calibrite ColorChecker Classic).
   - **Legacy**: `ColorChecker24 - Before November 2014` (older charts, the 2005 data).
-- **Edition names as shown in the interface:** "Classic" and "Legacy". Neither is X-Rite's name for an edition: X-Rite calls them "Before November 2014" and "After November 2014" (CGATS `ORIGINATOR` lines "ColorChecker24 - Before November2014 edition" and "ColorChecker24 - November2014 edition and newer"), and both are the ColorChecker Classic product. The interface names are short labels, and the hover or menu text says which dataset and date they mean. "Legacy" is also, per a forum report not confirmed in Resolve's own manual, how Resolve's Color Match lists the older data. **Classic is the default**, since new charts are the common case; the production date is printed on the back of the chart.
+- **Edition names as shown in the interface match Resolve's Color Match list:** "Calibrite ColorChecker Classic" (the After November 2014 data, the default) and "Calibrite ColorChecker Classic - Legacy" (the Before November 2014 data). X-Rite's own names are "Before November 2014" and "After November 2014" (CGATS `ORIGINATOR` lines "ColorChecker24 - Before November2014 edition" and "ColorChecker24 - November2014 edition and newer"); both are the ColorChecker Classic product. The wording was checked against a screenshot of Resolve's chart list on 2026-12-04. The tooltip carries the X-Rite date wording.
 - **Source:** X-Rite's CGATS files as mirrored on Zenodo ([record 3245895](https://zenodo.org/records/3245895)); the `colour` library's datasets of the same names were checked against them and agree exactly. Values are compiled into the app, not read from a file or the network.
 - **Patches** are numbered 1 to 24, left to right and top to bottom, as in the glossary; 19 to 24 are the six neutrals. X-Rite's CGATS names (`A1` to `F4`) are column-major (letter = column, digit = row) and are reordered once, in the data, never in the drawing code.
-- **Colour management rule:** a reference is turned into the Output as D50 L\*a\*b\* to XYZ, **Bradford** D50 to the Output's white (D65 for Rec.709, sRGB, P3-D65 and Rec.2020), to linear Output primaries, with **no clipping** (the cyan patch is out of Rec.709 gamut and stays negative until display), then through the Output's encoding. Display-referred: no tone mapping is added. Chart mode says what it assumed in the way ADR 0007 asks: it is only labelled exact for a Colour Setup whose Output Conversion is exact (tone and gamut mapping off).
+- **Colour management rule (decided 2026-12-04):** a reference is a scene-referred patch, not a display colour. It is D50 L\*a\*b\* to XYZ, **Bradford** D50 to the working space's white, to the working space, with **no clipping** (cyan is outside Rec.709 and stays negative until the end), at an exposure fitted so that **neutral 5 (patch 22)** renders to the luminance measured for it, then through the **same Output Conversion the picture goes through** (ACES 2.0, DaVinci Wide Gamut with or without tone mapping, Rec.709, any Colour Setup the app supports). So targets are right whatever the project's colour management, and an exposure error never reads as a colour error. Where the Colour Setup is only approximated, chart mode says so, as every display does (ADR 0007).
 - **Mapping four corners to the patches** needs no published patch size. The corner clicks are the centres of patches 1, 6, 19 and 24 (exact for any gap), or the outer corners of the grid with the patch centres at the equal fractions (c + 0.5)/6 and (r + 0.5)/4 (at most 1.9 % of the width off). A homography, not a bilinear blend, if the chart is seen at an angle.
 
-## Open: not decided
+## Decided with the user (2026-12-04)
 
-These are the user's to decide, with the options and trade-offs in the research note:
-
-- **Exposure and white balance in the comparison:** normalise by neutral 5 (patch 22, Y about 0.19 in both editions), by a gain fitted to the neutrals, take the picture as it is, or also fit a per-channel gain (which would hide a colour cast).
-- **The measure and its tolerance:** ΔE00, or the Cb/Cr offset from the reference (what a Vectorscope can draw), and the size of the target box. The editions differ by 0.4 to 1.95 ΔE00, so a box smaller than that is smaller than the doubt over which chart the user holds.
-- **Tone-mapped Outputs:** whether chart mode switches off or warns when Output tone mapping is on, since a tone curve moves every patch.
-- **The sample window** inside each patch (the research suggests the middle 40 %, not published).
-- **Whether the interface says "Legacy"**, as opposed to a date-based label ("Before Nov 2014"), once checked against Resolve.
+- **Exposure:** anchored on neutral 5 (patch 22); the fitted exposure is shared by all 24 targets. No per-channel gain, since it would hide the cast being judged.
+- **Error:** each patch shows a delta E 2000 number and its dot is drawn against its target square on the Vectorscope; the target box size follows a stated tolerance (about 2 delta E, never smaller than the doubt between editions).
+- **Tone-mapped Outputs:** references are run through the same Output Conversion, so chart mode works with tone mapping on, no warning-and-off.
+- **Sample window:** the middle 60 % of each patch by default, adjustable from the Vectorscope's popover (the user asked for it despite wanting few controls).
+- **Edition names:** as Resolve shows them, above.
 
 ## Alternatives not taken
 
