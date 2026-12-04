@@ -1,0 +1,32 @@
+# #325 and #324: Neutrals' Cast mode, and zoom, pan and Link on Neutrals
+
+What tickets #325 and #324 (spec #323) showed on 2026-12-04, at the Feed seam (`app/tests/neutrals_cast_seam.rs`, `app/tests/neutrals_zoom_seam.rs`, a GPU, no Resolve) and in the real app on a synthetic Feed.
+
+## Cast mode
+
+- The tint is the pixel's own Cb/Cr (the Vectorscope's weights and formula, `vectorscope::chroma`) laid on its Luma grey: red, yellow, green, cyan, blue and magenta casts of 0.7 % of the range, at brightnesses 0.2, 0.5 and 0.8, are drawn within 8 degrees of the Vectorscope's angle for the same input. A neutral grey stays grey (all three channels equal) at every brightness.
+- A frame cool in the shadows (0.18, 0.18, 0.20) and warm in the highlights (0.83, 0.83, 0.81) is drawn blue on the left and yellow on the right.
+- Pixels outside the tolerance are the plain Luma grey, as before; the tolerance slider decides which pixels are tinted (4 % apart: grey at 3 %, tinted at 5 %, grey again at 1 %).
+- With Cast off (or a rubbish saved value) the Panel is the green rule, pixel for pixel; every earlier Neutrals test passes unchanged, bar the count of settings.
+- Correct in a DaVinci Wide Gamut to Rec.709 project and in one to Rec.2100 PQ: grey stays grey, yellow, blue and magenta casts tint their way (the tint is the converted Output picture's cast, in its Measured Space).
+- The offset is scaled down, never turned, where it would leave 0 to 1, so the hue stays the Vectorscope's angle; so a pixel near black or near white has little room and shows a weaker tint. A pure black pixel stays black. The tint is also held to 0.25 in Cb/Cr (the Vectorscope's 100 % ring is 0.6), so a strong amplification still reads as a tint on a grey picture.
+- Saved settings: `cast` is `off` or `on`, `cast_gain` a number from 1 to 40; anything else falls back to off and 8. The amplification slider is a popover setting; the chip is the toolbar's.
+
+### The default amplification: 8 times
+
+Looked at in the app on a frame of real footage (a 720p padel court clip), graded warm in the highlights and cool in the shadows, with a pure grey card, a wall with a yellow cast (about 1.4 % of the range, three or four codes, falling in brightness) and two horizontal ramps (one neutral, one graded the same way), on a Rec.709-assumed Feed:
+
+- At 5 times the cast of the wall and the ramp's ends reads, but pale; the court floor's own cast is hard to tell from the grey.
+- At 20 times everything within the tolerance is saturated, the compression noise on the floor flickers in strong colours and the cast no longer reads as "a little".
+- At 8 times the ramp reads cool blue in the shadows, through grey where the grade crosses over, to yellow in the highlights; the grey card stays grey; the yellow wall reads clearly yellow all the way down; the floor shows its lean without drowning the picture. 10 was close; 8 was chosen for the quieter floor.
+
+The ramp's cool end only starts a little above black (the tint of a pixel under about 8 % has no room to show) and its warm end ends where the grade pushes the pixel past the 3 % tolerance, which is the tolerance doing its job.
+
+## Zoom, pan and Link on Neutrals (#324)
+
+- Neutrals and Gamut Warning (the same small change) zoom with the wheel from Fit to 400 % in exact squares (runs of 1, 2 and 4 device pixels on a stripes frame), come back to Fit drawn as before, and pan with a middle-drag.
+- Zoomed and panned to the frame's edge, nothing is drawn outside the Panel.
+- Zooming one leaves the others at their own zoom while Link is off; with Link on, a zoom or pan in ARRI False Colour reaches Neutrals and one in Neutrals reaches ARRI; Fit in Neutrals' view block takes every Panel back to Fit; its block reads the zoom and shows Link lit.
+- Neutrals' title bar is its Cast chip, then the view block (the zoom readout, Fit and Link, ADR 0042); the zoom is not among what the Panel saves.
+
+Not verified (a person at the app, queue #219): the wheel and middle-drag with a real mouse on Neutrals; the look of Cast on the user's own footage; Cast in a real Resolve project with a Colour Setup (the app run used the Rec.709-assumed Feed).

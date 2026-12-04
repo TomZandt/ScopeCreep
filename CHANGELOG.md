@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Neutrals has a Cast mode (#325): a **Cast** chip on its title bar tints the near-neutral pixels not green but towards the colour they are off by, so you see which way the darks, mids and highlights lean: a white wall with a yellow cast tints yellow, a blue-ish grey blue, and likewise red, green, cyan and magenta; a truly neutral pixel stays grey, and pixels outside the tolerance stay Luma grey. The tint's direction is the Vectorscope's angle for the same pixel in the same Measured Space. A **Cast amplification** slider in the settings popover (1 to 40 times, 8 by default) makes a cast of a few codes readable. Off, the Panel is exactly as before (green over grey). Both are remembered per Panel.
+- Neutrals and Gamut Warning zoom, pan and Link like the other picture Panels (#324): the wheel zooms from Fit to 400 %, a middle-drag pans, and the view block at the right of the title bar shows the zoom and Link, so Neutrals can follow the Channel Viewer when it is zoomed in on a card. Zoom is not saved; Link is remembered as for the others.
+
 ### Fixed
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 
