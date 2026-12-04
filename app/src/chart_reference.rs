@@ -348,6 +348,63 @@ impl ChartTargets {
     }
 }
 
+/// The tolerance the target boxes stand for, in delta E 2000 (ADR 0065: about 2).
+pub const TOLERANCE_DE: f64 = 2.0;
+
+/// How far apart X-Rite's two editions put patch `number` (1 to 24), in delta E 2000: the doubt in the reference
+/// itself, which a target box is never drawn tighter than.
+pub fn edition_doubt(number: usize) -> f64 {
+    let (classic, legacy) = (
+        lab_table(Edition::Classic)[number - 1].1,
+        lab_table(Edition::Legacy)[number - 1].1,
+    );
+    delta_e_2000(classic, legacy)
+}
+
+impl ChartTargets {
+    /// The tolerance of patch `number` in delta E 2000: [`TOLERANCE_DE`], or the editions' doubt if that is more.
+    pub fn tolerance(&self, number: usize) -> f64 {
+        TOLERANCE_DE.max(edition_doubt(number))
+    }
+
+    /// Half the side of patch `number`'s target box, in Cb/Cr for `weights`: how far a colour can move from the target
+    /// at the same luma, along Cb or Cr either way, before it is [`ChartTargets::tolerance`] delta E 2000 away
+    /// (the mean of the four ways). The box is a square on a plot that has no lightness, so lightness is held.
+    pub fn box_half(&self, number: usize, weights: [f64; 3]) -> f64 {
+        let target = self.patches[number - 1].output;
+        let tolerance = self.tolerance(number);
+        let y = weights[0] * target[0] + weights[1] * target[1] + weights[2] * target[2];
+        let rgb_at = |cb: f64, cr: f64| {
+            let b = y + 2.0 * (1.0 - weights[2]) * cb;
+            let r = y + 2.0 * (1.0 - weights[0]) * cr;
+            [r, (y - weights[0] * r - weights[2] * b) / weights[1], b]
+        };
+        let [cb0, cr0] = chroma(weights, target);
+        let reference = self.lab(target);
+        let reach = |dcb: f64, dcr: f64| {
+            let (mut lo, mut hi) = (0.0, 0.5);
+            for _ in 0..30 {
+                let mid = (lo + hi) / 2.0;
+                let de = delta_e_2000(
+                    reference,
+                    self.lab(rgb_at(cb0 + dcb * mid, cr0 + dcr * mid)),
+                );
+                if de < tolerance {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            (lo + hi) / 2.0
+        };
+        [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+            .iter()
+            .map(|(a, b)| reach(*a, *b))
+            .sum::<f64>()
+            / 4.0
+    }
+}
+
 impl Render {
     /// Output code values of linear light (already at the fitted exposure) in the working primaries.
     fn output(&self, light: V3) -> V3 {

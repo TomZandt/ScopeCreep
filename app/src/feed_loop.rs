@@ -63,6 +63,8 @@ pub struct FeedLoop {
     seen_state_version: u64,
     /// The displays' generation when last looked at: a Panel made or removed configures and measures again.
     seen_generation: u64,
+    /// Chart mode (on, the chart's generation) when last looked at: a chart that moves measures the picture on show again.
+    seen_chart: (bool, u64),
     /// What the Feed's status said when last looked at, and the texts made from it.
     seen: Option<Status>,
     status_text: Vec<String>,
@@ -114,6 +116,7 @@ impl FeedLoop {
             seen_version: chosen.version(),
             seen_state_version: chosen.state_version(),
             seen_generation,
+            seen_chart: (false, 0),
             chosen,
             settings,
             seen: None,
@@ -222,9 +225,23 @@ impl FeedLoop {
             labels_stale = true;
         }
         let generation = self.displays.generation();
-        if version != self.seen_version || generation != self.seen_generation {
+        let chart = {
+            let mode = self.displays.chart_mode();
+            // The chart's generation matters only while the mode is on: a new clip clears a chart nobody is using.
+            let generation = if mode.on() {
+                mode.probe_if_made().map_or(0, |p| p.generation())
+            } else {
+                0
+            };
+            (mode.on(), generation)
+        };
+        if version != self.seen_version
+            || generation != self.seen_generation
+            || chart != self.seen_chart
+        {
             self.seen_version = version;
             self.seen_generation = generation;
+            self.seen_chart = chart;
             self.chosen = self.settings.lock().unwrap().clone();
             self.displays.configure(&self.context, &self.chosen);
             let displays = &self.displays;

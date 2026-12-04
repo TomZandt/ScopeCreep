@@ -20,6 +20,8 @@ pub struct ChartMode(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     on: bool,
+    /// The Vectorscopes that want Chart mode on (#329): the mode is on while any does.
+    wanted: Vec<PanelId>,
     /// The Channel Viewer the user chose; `None` until one is, which means the first one shown.
     chosen: Option<PanelId>,
     /// The Channel Viewers that are shown, in Panel order (kept by the display set).
@@ -44,7 +46,20 @@ impl ChartMode {
     /// Switch Chart mode. The chart's place is kept while it is off (it is cleared only by a new clip), so
     /// switching back on finds it where it was; the readings follow the next picture recorded.
     pub fn set_on(&self, on: bool) {
-        self.0.lock().unwrap().on = on;
+        let mut s = self.0.lock().unwrap();
+        s.wanted.clear();
+        s.on = on;
+    }
+
+    /// Vectorscope `who` wants Chart mode on or off (its chip). The mode is on while any Vectorscope wants it, so
+    /// two Vectorscopes never switch each other off.
+    pub fn want(&self, who: PanelId, on: bool) {
+        let mut s = self.0.lock().unwrap();
+        s.wanted.retain(|id| *id != who);
+        if on {
+            s.wanted.push(who);
+        }
+        s.on = !s.wanted.is_empty();
     }
 
     /// The Channel Viewer the user chose, if any.

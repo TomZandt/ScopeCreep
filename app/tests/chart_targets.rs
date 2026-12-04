@@ -370,3 +370,31 @@ fn an_unknown_colour_setup_assumes_rec709_gamma_24_like_the_waveform_does() {
         assert!(close(a.cb, b.cb, 1e-3) && close(a.cr, b.cr, 1e-3));
     }
 }
+
+#[test]
+fn a_target_box_reaches_about_two_delta_e_and_is_never_tighter_than_the_editions_differ() {
+    let setup = rec709_yrgb();
+    let weights = weights_of(&setup);
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights, 0.5).unwrap();
+    for n in 1..=24 {
+        let t = &targets.patches[n - 1];
+        // Independent of box_half: step the colour along Cb at the same luma and read the delta E.
+        let half = targets.box_half(n, weights);
+        let y = weights[0] * t.output[0] + weights[1] * t.output[1] + weights[2] * t.output[2];
+        let step = |d: f64| {
+            let b = t.output[2] + 2.0 * (1.0 - weights[2]) * d;
+            let g = t.output[1] - (weights[2] * (b - t.output[2])) / weights[1];
+            let moved = [t.output[0], g, b];
+            let y2 = weights[0] * moved[0] + weights[1] * moved[1] + weights[2] * moved[2];
+            assert!((y - y2).abs() < 1e-9);
+            targets.delta_e(n, moved)
+        };
+        let tolerance = targets.tolerance(n);
+        let de = (step(half) + step(-half)) / 2.0;
+        assert!(
+            half > 0.0 && de > tolerance * 0.5 && de < tolerance * 2.0,
+            "patch {n}: half {half}, delta E {de}"
+        );
+        assert!(tolerance >= 2.0);
+    }
+}

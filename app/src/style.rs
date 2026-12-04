@@ -274,6 +274,15 @@ pub const SPACE_CHART_HIT: f32 = 12.0;
 pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
 pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
 pub const CHART_HALO: f32 = 1.0;
+/// The Vectorscope's chart strip (#329): one cell per patch, its height, its widest and narrowest width, the gap
+/// above and below the strip, and the padding round a cell's swatch.
+pub const SPACE_CHART_CELL_HEIGHT: f32 = 18.0;
+pub const SPACE_CHART_CELL_WIDTH: f32 = 62.0;
+pub const SPACE_CHART_CELL_MIN: f32 = 42.0;
+pub const SPACE_CHART_GRID_GAP: f32 = 4.0;
+pub const SPACE_CHART_SWATCH_PAD: f32 = 2.0;
+/// The smallest half side a target box is drawn with, so a tight tolerance on a small plot is still a box.
+pub const SPACE_CHART_MIN_BOX: f32 = 2.5;
 /// The top bar and the bars' side padding (the title bar is SPACE_TITLE_BAR above).
 pub const SPACE_TOP_BAR: f32 = 32.0;
 pub const SPACE_BAR_PAD: f32 = 12.0;

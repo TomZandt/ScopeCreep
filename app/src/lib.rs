@@ -71,6 +71,7 @@ pub mod tab_strip;
 pub mod toolbar;
 pub mod updates;
 pub mod vectorscope;
+pub mod vectorscope_chart;
 pub mod view_block;
 pub mod viewer_gate;
 pub mod waveform;

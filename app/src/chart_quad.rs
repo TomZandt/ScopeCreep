@@ -75,6 +75,25 @@ impl Homography {
         apply(&self.m, uv).unwrap_or([f64::NAN; 2])
     }
 
+    /// The picture-to-chart map as a row-major 3x3, scaled so its largest entry is 1 (for a shader, which works in
+    /// 32-bit floats): applied to a picture point as a homogeneous point it is [`Homography::unmap`].
+    pub fn inverse_matrix(&self) -> [f64; 9] {
+        let m = &self.m;
+        let a = [
+            m[4] * m[8] - m[5] * m[7],
+            m[2] * m[7] - m[1] * m[8],
+            m[1] * m[5] - m[2] * m[4],
+            m[5] * m[6] - m[3] * m[8],
+            m[0] * m[8] - m[2] * m[6],
+            m[2] * m[3] - m[0] * m[5],
+            m[3] * m[7] - m[4] * m[6],
+            m[1] * m[6] - m[0] * m[7],
+            m[0] * m[4] - m[1] * m[3],
+        ];
+        let big = a.iter().fold(0.0f64, |b, v| b.max(v.abs())).max(1e-300);
+        a.map(|v| v / big)
+    }
+
     /// Where the picture point `p` is on the chart (unit square coordinates; outside 0..1 is off the chart).
     pub fn unmap(&self, p: Point) -> Option<Point> {
         let m = &self.m;
@@ -321,6 +340,12 @@ impl ChartProbe {
 
     pub fn quad(&self) -> Option<Quad> {
         self.shared.lock().unwrap().quad
+    }
+
+    /// Goes up whenever the chart or the window changes: a reader that measures the picture by the chart (the
+    /// Vectorscope) measures again when it moves.
+    pub fn generation(&self) -> u64 {
+        self.shared.lock().unwrap().generation
     }
 
     /// Place (or with `None` remove) the chart. The readings follow the next record.

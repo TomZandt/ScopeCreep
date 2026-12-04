@@ -10,12 +10,18 @@
 //! axis, and the right half at 200 %, where it is half that, so the same data sits at twice the radius. The frame is
 //! measured once, into one set of bins per zoom, and one label, one menu and one set of settings serve both.
 use crate::components::ChipMode;
-use crate::display::{Display, DisplayContext};
+use crate::display::{Display, DisplayContext, ScaleText};
 use crate::gpu_frame::GpuFrame;
 use crate::measurement::Measurement;
 use crate::settings::{Amount, Choice, SettingDef};
 use crate::skin_tone::SKIN_TONE_LINE_DEGREES;
+use crate::style;
 use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
+use crate::vectorscope_chart::{
+    Cache, ChartConfig, ChartLayout, ChartState, EDITION_CHOICES,
+    EDITION_SETTING as CHART_EDITION_SETTING, Inputs, MODE_SETTING as CHART_SETTING, Seat,
+    WINDOW_AMOUNT, WINDOW_SETTING as CHART_WINDOW_SETTING,
+};
 use std::sync::{Arc, Mutex};
 
 /// Bins across (and down) the plot.
@@ -191,7 +197,7 @@ pub const MONO_SETTING: &str = "mono";
 /// Which tonal range is plotted: all (the default), shadows, mids or highlights (#124).
 pub const TONAL_SETTING: &str = "tonal";
 
-pub const SETTINGS: [SettingDef; 9] = [
+pub const SETTINGS: [SettingDef; 12] = [
     SettingDef {
         key: BRIGHTNESS_SETTING,
         label: "Trace brightness",
@@ -302,6 +308,33 @@ pub const SETTINGS: [SettingDef; 9] = [
         ],
     },
     SettingDef {
+        key: CHART_SETTING,
+        label: "Chart mode",
+        amount: None,
+        choices: &[
+            Choice {
+                value: TOGGLE_OFF,
+                text: "Off",
+            },
+            Choice {
+                value: "on",
+                text: "On",
+            },
+        ],
+    },
+    SettingDef {
+        key: CHART_EDITION_SETTING,
+        label: "Chart",
+        amount: None,
+        choices: &EDITION_CHOICES,
+    },
+    SettingDef {
+        key: CHART_WINDOW_SETTING,
+        label: "Sample window",
+        amount: Some(WINDOW_AMOUNT),
+        choices: &[],
+    },
+    SettingDef {
         key: MONO_SETTING,
         label: "Trace colour",
         amount: None,
@@ -319,7 +352,7 @@ pub const SETTINGS: [SettingDef; 9] = [
 ];
 
 /// The chips on the title bar (#123): which plots show, one at a time, and the colour or mono trace.
-pub static TOOLBAR: [ToolbarDef; 3] = [
+pub static TOOLBAR: [ToolbarDef; 4] = [
     ToolbarDef {
         key: PLOTS_SETTING,
         mode: ChipMode::Single,
@@ -351,6 +384,16 @@ pub static TOOLBAR: [ToolbarDef; 3] = [
             value: "on",
             text: "Mono",
             tooltip: "Trace in neutral grey instead of colour (the same counts)",
+            channel: None,
+        }],
+    },
+    ToolbarDef {
+        key: CHART_SETTING,
+        mode: ChipMode::Toggle,
+        chips: &[ToolbarChip {
+            value: "on",
+            text: "Chart",
+            tooltip: "Plot only the colours inside the ColorChecker drawn on the Channel Viewer, with a target box for each of its 24 patches and each patch's delta E 2000",
             channel: None,
         }],
     },
@@ -550,6 +593,10 @@ struct Params {
     size: vec4<u32>,      // picture width, height
     scale: vec4<f32>,     // 1 / half extent at 100 %, Cb per (B - Y), Cr per (R - Y), 1 / half extent at 200 %
     tonal: vec4<f32>,     // the tonal range plotted (0 all, 1 shadows, 2 mids, 3 highlights), where shadows end, where highlights begin
+    chart: vec4<f32>,     // Chart mode: 1 plots only the chart's sample windows, the share of a patch each covers, 1 if the frame's first row is the bottom
+    unmap0: vec4<f32>,    // the chart's picture-to-chart map, row by row (a 3 x 3)
+    unmap1: vec4<f32>,
+    unmap2: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var frame: texture_2d<f32>;
@@ -562,6 +609,25 @@ const RING: f32 = 0.6;   // the outer ring, in Cb/Cr: past it, a colour is clipp
 fn measure(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= params.size.x || id.y >= params.size.y) {
         return;
+    }
+    // Chart mode plots only the pixels inside the 24 sample windows: where the pixel's centre is on the chart, and
+    // whether that is inside the middle `share` of its cell.
+    if (params.chart.x > 0.5) {
+        let row = select(f32(id.y), f32(params.size.y) - 1.0 - f32(id.y), params.chart.z > 0.5);
+        let at = vec3<f32>(f32(id.x) + 0.5, row + 0.5, 1.0);
+        let w = dot(params.unmap2.xyz, at);
+        if (abs(w) < 1.0e-20) {
+            return;
+        }
+        let chart = vec2<f32>(dot(params.unmap0.xyz, at), dot(params.unmap1.xyz, at)) / w;
+        if (chart.x < 0.0 || chart.x > 1.0 || chart.y < 0.0 || chart.y > 1.0) {
+            return;
+        }
+        let cell = fract(vec2<f32>(chart.x * 6.0, chart.y * 4.0));
+        let margin = (1.0 - params.chart.y) / 2.0;
+        if (cell.x < margin || cell.x > 1.0 - margin || cell.y < margin || cell.y > 1.0 - margin) {
+            return;
+        }
     }
     let rgb = textureLoad(frame, vec2<u32>(id.x, id.y), 0).rgb;
     let y = dot(rgb, params.weights.xyz);
@@ -593,8 +659,9 @@ fn measure(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Hue-angle bins for clipping, after the plot's bins.
 const CLIP_BINS: u32 = 720;
-const PARAMS_BYTES: u64 = 64;
-const DRAW_UNIFORM_BYTES: u64 = 224;
+const PARAMS_BYTES: u64 = 128;
+const CHART_UNIFORM_BYTES: u64 = 1184;
+const DRAW_UNIFORM_BYTES: u64 = 240;
 
 const DRAW_SHADER: &str = r#"
 struct Placement {
@@ -607,9 +674,23 @@ struct Placement {
     weights: vec4<f32>,   // luma weights for R, G, B, to turn a position back into a colour, the graticule gain
     join: vec4<f32>,      // the joined pair's divider: 1 on the right edge, -1 on the left, 0 none
     hue_vectors: vec4<f32>, // x: the hue-vector spokes on (1) or off (0)
+    chart: vec4<f32>,     // Chart mode: x on (the bar targets go), y this draw also draws the strip of numbers, z the smallest box half side in device pixels
+};
+// Chart mode's 24 patches: x, y the target's Cb/Cr, z half the box side (Cb/Cr), w 0 none, 1 drawn, 2 drawn and flagged;
+// the reference colour and the measured colour (code values) with 1 in w when there is one.
+struct Patch {
+    pos: vec4<f32>,
+    reference: vec4<f32>,
+    measured: vec4<f32>,
+};
+struct Chart {
+    grid: vec4<f32>,      // the strip's left, top and one cell's width and height in device pixels (width 0: no strip)
+    flag: vec4<f32>,      // the flag colour, the padding round a swatch in device pixels
+    patches: array<Patch, 24>,
 };
 @group(0) @binding(0) var<uniform> placement: Placement;
 @group(0) @binding(1) var<storage, read> bins: array<u32>;
+@group(0) @binding(2) var<uniform> chart_data: Chart;
 
 const BINS: u32 = 1024u;
 // The plot, grid and trace greys and the phosphor response are the scope shader library's; the skin-tone line is
@@ -685,9 +766,43 @@ fn soft_density(p: vec2<f32>) -> f32 {
     return sum;
 }
 
+// One cell of Chart mode's strip: the patch's reference over its measured colour as a split swatch (the delta E
+// beside it is text), and a bar under a flagged patch's cell. `rel` is from the strip's top left.
+fn strip_cell(rel: vec2<f32>, g: vec4<f32>) -> vec3<f32> {
+    let column = min(u32(rel.x / g.z), 5u);
+    let row = min(u32(rel.y / g.w), 3u);
+    let cell = chart_data.patches[row * 6u + column];
+    let local = rel - vec2<f32>(f32(column) * g.z, f32(row) * g.w);
+    let pad = chart_data.flag.w;
+    let side = g.w - 2.0 * pad;
+    var colour = PLOT;
+    if (local.x >= pad && local.x < pad + side && local.y >= pad && local.y < pad + side) {
+        if (local.y < pad + side * 0.5) {
+            if (cell.reference.w > 0.5) {
+                colour = clamp(cell.reference.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+            }
+        } else if (cell.measured.w > 0.5) {
+            colour = clamp(cell.measured.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        } else {
+            colour = graticule(GRID, placement.weights.w);
+        }
+    }
+    if (cell.pos.w > 1.5 && local.y >= g.w - pad) {
+        colour = chart_data.flag.rgb;
+    }
+    return colour;
+}
+
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = floor(position.xy);
+    if (placement.chart.y > 0.5) {
+        let g = chart_data.grid;
+        let rel = p - g.xy;
+        if (g.z > 0.0 && rel.x >= 0.0 && rel.y >= 0.0 && rel.x < 6.0 * g.z && rel.y < 4.0 * g.w) {
+            return vec4<f32>(strip_cell(rel, g), 1.0);
+        }
+    }
     let plot = placement.plot;
     if (p.x < plot.x || p.y < plot.y || p.x >= plot.x + plot.z || p.y >= plot.y + plot.w) {
         discard;
@@ -721,7 +836,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
     // Hue vectors: a quiet spoke from the middle to each colour target, along the angle of its boxes.
-    if (placement.hue_vectors.x > 0.5) {
+    if (placement.hue_vectors.x > 0.5 && placement.chart.x < 0.5) {
         let kk = radius / placement.info.x;
         for (var i = 0u; i < 6u; i++) {
             let far = select(placement.targets[i].xy, placement.targets[i].zw, length(placement.targets[i].zw) > length(placement.targets[i].xy));
@@ -749,11 +864,32 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let half_box = placement.opts.w * k;
     for (var i = 0u; i < 6u; i++) {
         for (var s = 0u; s < 2u; s++) {
+            if (placement.chart.x > 0.5) {
+                continue;
+            }
             let t = select(placement.targets[i].xy, placement.targets[i].zw, s == 1u);
             let c = vec2<f32>(t.x * k, -t.y * k);
             let d = max(abs(q.x - c.x), abs(q.y - c.y));
             if (d <= half_box + half_line && d > half_box - half_line) {
                 base = BARS[i] * min(0.7 * placement.weights.w, 0.9);
+            }
+        }
+    }
+    // Chart mode: a square target box for each of the 24 patches, in the tint of where it stands; a flagged patch's box
+    // is heavier and in the flag colour.
+    if (placement.chart.x > 0.5) {
+        for (var i = 0u; i < 24u; i++) {
+            let t = chart_data.patches[i];
+            if (t.pos.w < 0.5) {
+                continue;
+            }
+            let flagged = t.pos.w > 1.5;
+            let c = vec2<f32>(t.pos.x * k, -t.pos.y * k);
+            let half = max(t.pos.z * k, placement.chart.z);
+            let d = max(abs(q.x - c.x), abs(q.y - c.y));
+            let line = select(half_line, half_line * 2.0, flagged);
+            if (d <= half + line && d > half - line) {
+                base = select(tint(t.pos.x, t.pos.y) * min(0.7 * placement.weights.w, 0.9), chart_data.flag.rgb, flagged);
             }
         }
     }
@@ -798,6 +934,12 @@ pub struct Vectorscope {
     placement: [wgpu::Buffer; 2],
     config: Arc<Mutex<Config>>,
     state: Arc<Mutex<State>>,
+    /// Chart mode (#329): this Panel's choices, the shared switch and this Panel's id, the targets last made, and the
+    /// strip's and the patches' uniform.
+    chart: Arc<Mutex<ChartConfig>>,
+    seat: Arc<Mutex<Seat>>,
+    chart_cache: Arc<Mutex<Cache>>,
+    chart_buffer: wgpu::Buffer,
 }
 
 impl Vectorscope {
@@ -900,11 +1042,30 @@ impl Vectorscope {
                 draw_bound: None,
                 measured: false,
             })),
+            chart: Arc::new(Mutex::new(ChartConfig::default())),
+            seat: Arc::new(Mutex::new(None)),
+            chart_cache: Arc::new(Mutex::new(Cache::default())),
+            chart_buffer: uniform("vectorscope chart", CHART_UNIFORM_BYTES),
         }
     }
 
     fn config(&self) -> Config {
         *self.config.lock().unwrap()
+    }
+
+    /// What Chart mode shows now: off, a reason there is nothing to show, or the 24 targets with each patch's
+    /// delta E. Made from the chart probe's latest readings.
+    pub fn chart_readout(&self) -> ChartState {
+        let config = self.chart.lock().unwrap().clone();
+        let mode = self.seat.lock().unwrap().as_ref().map(|(m, _)| m.clone());
+        let probe = mode.as_ref().and_then(|m| m.probe_if_made());
+        let inputs = Inputs {
+            config: &config,
+            mode: mode.as_ref(),
+            probe: probe.as_ref(),
+            weights: self.config().measurement.weights(),
+        };
+        ChartState::read(&inputs, &mut self.chart_cache.lock().unwrap())
     }
 
     /// Read what was measured back from the GPU (waits for it): for tests and diagnostics, not per frame.
@@ -961,10 +1122,27 @@ impl Vectorscope {
                 percent(config.bars[1])
             )
         };
-        let mut label = format!(
-            "Vectorscope {shown}  ·  Cb/Cr  ·  {space}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B {}  ·  {targets} targets  ·  colours beyond the 100 % bars mark the ring",
-            m.weights_how()
-        );
+        let chart = self.chart.lock().unwrap().clone();
+        let mut label = if chart.on {
+            let exposure = match self.chart_readout() {
+                ChartState::Ready(ready) => {
+                    format!(" ({:+.1} stops)", ready.targets.exposure_stops)
+                }
+                _ => String::new(),
+            };
+            format!(
+                "Vectorscope {shown}  ·  Cb/Cr  ·  {space}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B {}  ·  Chart: {}, middle {} % of each patch  ·  targets in this Colour Setup at an exposure fitted on neutral 5{exposure}, boxes about ±{} delta E 2000",
+                m.weights_how(),
+                crate::vectorscope_chart::edition_name(chart.edition),
+                (chart.share * 100.0).round(),
+                crate::chart_reference::TOLERANCE_DE
+            )
+        } else {
+            format!(
+                "Vectorscope {shown}  ·  Cb/Cr  ·  {space}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B {}  ·  {targets} targets  ·  colours beyond the 100 % bars mark the ring",
+                m.weights_how()
+            )
+        };
         if let Some(tonal) = config.tonal.tag() {
             label += &format!(
                 "  ·  {tonal}: Luma below 30 % (shadows), 30 % to below 70 % (mids), 70 % and up (highlights); clipping counts only these pixels"
@@ -1006,6 +1184,41 @@ impl Display for Vectorscope {
             HIGHLIGHTS_FROM as f32,
             0.0,
         ]));
+        // Chart mode plots only the chart's sample windows; with no chart drawn there is nothing to plot.
+        let mut chart_plotted = true;
+        let chart = self.chart.lock().unwrap().clone();
+        if chart.on {
+            let quad = self
+                .seat
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|(mode, _)| mode.probe_if_made())
+                .and_then(|p| p.quad());
+            match quad.and_then(|q| q.homography()) {
+                Some(h) => {
+                    let m = h.inverse_matrix();
+                    let head = [
+                        1.0f32,
+                        chart.share as f32,
+                        if frame.bottom_up { 1.0 } else { 0.0 },
+                        0.0,
+                    ];
+                    params[64..80].copy_from_slice(bytemuck::cast_slice(&head));
+                    for row in 0..3 {
+                        let at = 80 + row * 16;
+                        let r = [
+                            m[row * 3] as f32,
+                            m[row * 3 + 1] as f32,
+                            m[row * 3 + 2] as f32,
+                            0.0,
+                        ];
+                        params[at..at + 16].copy_from_slice(bytemuck::cast_slice(&r));
+                    }
+                }
+                None => chart_plotted = false,
+            }
+        }
         self.queue.write_buffer(&self.params, 0, &params);
 
         let mut state = self.state.lock().unwrap();
@@ -1038,6 +1251,9 @@ impl Display for Vectorscope {
             state.bound = Some((frame.texture_id, bind_group));
         }
         encoder.clear_buffer(&state.bins, 0, None);
+        if !chart_plotted {
+            return;
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("vectorscope measure"),
             timestamp_writes: None,
@@ -1049,6 +1265,20 @@ impl Display for Vectorscope {
 
     fn configure(&self, context: &DisplayContext) {
         let get = |key: &str| context.settings.get(key).map(String::as_str);
+        let chart = ChartConfig::read(
+            |key| context.settings.get(key).cloned(),
+            context.colour_setup.as_ref().map(|k| k.setup.clone()),
+        );
+        if let Some((mode, id)) = &*self.seat.lock().unwrap() {
+            mode.want(*id, chart.on);
+            if chart.on {
+                let probe = mode.probe(&self.device);
+                if (probe.window_share() - chart.share).abs() > 1e-9 {
+                    probe.set_window_share(chart.share);
+                }
+            }
+        }
+        *self.chart.lock().unwrap() = chart;
         *self.config.lock().unwrap() = Config {
             measurement: crate::output_conversion::measurement(
                 context.colour_setup.clone(),
@@ -1080,6 +1310,73 @@ impl Display for Vectorscope {
         &TOOLBAR
     }
 
+    /// The popover offers the chart's own choices only while Chart mode is on, and not the bar targets, which
+    /// Chart mode drops.
+    fn offered_defs(&self) -> Vec<SettingDef> {
+        let on = self.chart.lock().unwrap().on;
+        SETTINGS
+            .iter()
+            .filter(|d| match d.key {
+                CHART_EDITION_SETTING | CHART_WINDOW_SETTING => on,
+                TARGETS_SETTING => !on,
+                _ => true,
+            })
+            .copied()
+            .collect()
+    }
+
+    fn chart_to(&self, mode: &crate::chart_mode::ChartMode, id: crate::display::PanelId) {
+        *self.seat.lock().unwrap() = Some((mode.clone(), id));
+        // Every Channel Viewer holds the one probe; made here too so the Vectorscope can read it.
+        mode.probe(&self.device);
+    }
+
+    fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<ScaleText> {
+        let state = self.chart_readout();
+        let layout = ChartLayout::new(area, scale);
+        let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+        let message = state.message();
+        if !message.is_empty() {
+            // Where the strip of numbers goes when there is room for it, else the middle of the plots.
+            let [left, top, width, height] = match layout.grid {
+                Some([_, grid_top, _, cell]) => [area[0], grid_top, area[2], cell * 4.0],
+                None => layout.plot_area,
+            };
+            let first = top + height / 2.0 - line * (message.len() as f32 - 1.0) / 2.0;
+            return message
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| ScaleText {
+                    text,
+                    left,
+                    top: first + i as f32 * line,
+                    width,
+                    right_aligned: false,
+                    centred: true,
+                })
+                .collect();
+        }
+        let ChartState::Ready(ready) = state else {
+            return Vec::new();
+        };
+        let mut texts = Vec::new();
+        let swatch = style::SPACE_CHART_CELL_HEIGHT * scale;
+        for (i, delta) in ready.delta_e.iter().enumerate() {
+            let (Some(delta), Some([left, top, w, h])) = (delta, layout.cell(i)) else {
+                continue;
+            };
+            texts.push(ScaleText {
+                text: format!("{delta:.1}"),
+                left: left + swatch,
+                top: top + h / 2.0,
+                width: w - swatch,
+                right_aligned: false,
+                centred: false,
+            });
+        }
+        texts
+    }
+
     fn label(&self) -> String {
         self.make_label()
     }
@@ -1104,6 +1401,10 @@ impl Display for Vectorscope {
                             binding: 1,
                             resource: state.bins.as_entire_binding(),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: self.chart_buffer.as_entire_binding(),
+                        },
                     ],
                 })
             };
@@ -1113,23 +1414,88 @@ impl Display for Vectorscope {
         let clip = |px: f32, size: f32| px / size * 2.0 - 1.0;
         pass.set_pipeline(&self.draw);
         let joined = config.plots == Plots::Both;
-        for (zoom, square) in config.plots.squares(area, scale) {
+        // Chart mode: the plots take the room above the strip of numbers, and the patches' uniform is made once.
+        let chart = self.chart.lock().unwrap().clone();
+        let readout = if chart.on {
+            self.chart_readout()
+        } else {
+            ChartState::Off
+        };
+        let layout = ChartLayout::new(area, scale);
+        let plot_area = if chart.on { layout.plot_area } else { area };
+        let mut pixels = state.pixels as f32;
+        if chart.on {
+            let mut data = [0f32; (CHART_UNIFORM_BYTES / 4) as usize];
+            if let Some([left, top, w, h]) = layout.grid {
+                data[..4].copy_from_slice(&[left, top, w, h]);
+            }
+            let flag = style::STATUS_WARNING;
+            data[4..8].copy_from_slice(&[
+                flag[0],
+                flag[1],
+                flag[2],
+                style::SPACE_CHART_SWATCH_PAD * scale,
+            ]);
+            if let ChartState::Ready(ready) = &readout {
+                pixels = ready.window_pixels.max(1) as f32;
+                for (i, t) in ready.targets.patches.iter().enumerate() {
+                    let at = 8 + i * 12;
+                    let drawn = if ready.flagged[i] { 2.0 } else { 1.0 };
+                    data[at..at + 4].copy_from_slice(&[
+                        t.cb as f32,
+                        t.cr as f32,
+                        ready.box_half[i] as f32,
+                        drawn,
+                    ]);
+                    data[at + 4..at + 8].copy_from_slice(&[
+                        t.output[0] as f32,
+                        t.output[1] as f32,
+                        t.output[2] as f32,
+                        1.0,
+                    ]);
+                    if let Some(m) = ready.measured[i] {
+                        data[at + 8..at + 12].copy_from_slice(&[
+                            m[0] as f32,
+                            m[1] as f32,
+                            m[2] as f32,
+                            1.0,
+                        ]);
+                    }
+                }
+            }
+            self.queue
+                .write_buffer(&self.chart_buffer, 0, bytemuck::cast_slice(&data));
+        }
+        for (zoom, square) in config.plots.squares(plot_area, scale) {
             let i = if zoom == Zoom::X1 { 0 } else { 1 };
             let [left, top, width, height] = square.plot;
             let mut placement = [0f32; (DRAW_UNIFORM_BYTES / 4) as usize];
+            // The first plot's draw also covers the strip, which lies outside every plot.
+            let strip = chart.on
+                && layout.grid.is_some()
+                && i == 0
+                && matches!(readout, ChartState::Ready(_));
+            let [clip_left, clip_top, clip_right, clip_bottom] = if strip {
+                [area[0], area[1], area[0] + area[2], area[1] + area[3]]
+            } else {
+                [left, top, left + width, top + height]
+            };
             placement[..4].copy_from_slice(&[
-                clip(left, surface[0]),
-                -clip(top, surface[1]),
-                clip(left + width, surface[0]),
-                -clip(top + height, surface[1]),
+                clip(clip_left, surface[0]),
+                -clip(clip_top, surface[1]),
+                clip(clip_right, surface[0]),
+                -clip(clip_bottom, surface[1]),
             ]);
             placement[4..8].copy_from_slice(&square.plot);
             placement[8..12].copy_from_slice(&[
                 zoom.half_extent() as f32,
                 config.gain,
-                state.pixels as f32,
+                pixels,
                 scale,
             ]);
+            placement[56] = if chart.on { 1.0 } else { 0.0 };
+            placement[57] = if strip { 1.0 } else { 0.0 };
+            placement[58] = style::SPACE_CHART_MIN_BOX * scale;
             let angle = SKIN_TONE_LINE_DEGREES.to_radians();
             placement[12..16].copy_from_slice(&[
                 if config.skin_line { 1.0 } else { 0.0 },

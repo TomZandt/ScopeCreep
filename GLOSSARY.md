@@ -472,6 +472,18 @@ _Avoid_: Test image, chart file, colour-nuke EXR
 Which of X-Rite's two published reference datasets a ColorChecker Classic chart is compared with: Classic (charts made after November 2014) or Legacy (made before). The edition is the user's choice; the production date is printed on the back of the chart.
 _Avoid_: Version, chart type
 
+**Chart mode**:
+The Vectorscope's mode (the Chart chip) for balancing to a ColorChecker. It plots only the colours inside the chart's sample windows, replaces the bar targets with 24 target boxes at the reference positions in the project's Colour Setup, and shows each patch's delta E 2000. Switched on from the Vectorscope; the chart is drawn on a Channel Viewer. Measurement and display only: nothing is written to Resolve.
+_Avoid_: Chart view, white balance readout
+
+**Target box**:
+The square drawn on the Vectorscope in Chart mode at where a perfect Patch lands, sized to a tolerance of about 2 delta E 2000 and never tighter than the two ColorChecker editions differ for that patch. A patch's cluster in its box is a patch in tolerance.
+_Avoid_: Target square, bar target (those are the 75 % and 100 % bars)
+
+**Sample window**:
+The middle part of a Patch (60 % of its width and height by default) that Chart mode averages and plots.
+_Avoid_: Sample box, ROI
+
 **Patch**:
 One of the 24 coloured squares of a ColorChecker frame, numbered 1 to 24 left to right and top to bottom. The six greys are 19 to 24; neutral 5 (22) is 19.06 % Y, not 18 %.
 _Avoid_: Swatch, chip, tile

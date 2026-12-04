@@ -973,8 +973,8 @@ mod vectorscope_chips {
         let t = toolbar(&PanelSettings::default());
         assert_eq!(
             t.groups,
-            [0, 0, 0, 1, 2, 2, 2, 2],
-            "plots, mono, tonal range"
+            [0, 0, 0, 1, 2, 3, 3, 3, 3],
+            "plots, mono, chart, tonal range"
         );
         for scale in [1.0, 2.0] {
             let r =
@@ -982,7 +982,7 @@ mod vectorscope_chips {
             let gap = |i: usize| r[i + 1][0] - (r[i][0] + r[i][2]);
             let within = gap(0);
             assert!(within > 0.0);
-            for i in 0..7 {
+            for i in 0..8 {
                 if t.groups[i] == t.groups[i + 1] {
                     assert!((gap(i) - within).abs() < 0.01, "within a group");
                 } else {
@@ -1003,32 +1003,36 @@ mod vectorscope_chips {
                 "200 %",
                 "Both",
                 "Mono",
+                "Chart",
                 "All",
                 "Shadows",
                 "Mids",
                 "Highlights"
             ]
         );
-        assert_eq!(t.on, [false, false, true, false, true, false, false, false]);
+        assert_eq!(
+            t.on,
+            [false, false, true, false, false, true, false, false, false]
+        );
         let (k, v) = t.click(0).unwrap();
         s.set(NAME, k, v);
         assert_eq!(
             toolbar(&s).on,
-            [true, false, false, false, true, false, false, false]
+            [true, false, false, false, false, true, false, false, false]
         );
         let t = toolbar(&s);
         let (k, v) = t.click(3).unwrap();
         s.set(NAME, k, v);
         assert_eq!(
             toolbar(&s).on,
-            [true, false, false, true, true, false, false, false]
+            [true, false, false, true, false, true, false, false, false]
         );
         let t = toolbar(&s);
         let (k, v) = t.click(3).unwrap();
         s.set(NAME, k, v);
         assert_eq!(
             toolbar(&s).on,
-            [true, false, false, false, true, false, false, false],
+            [true, false, false, false, false, true, false, false, false],
             "a second click turns mono off"
         );
     }
@@ -1041,7 +1045,7 @@ mod vectorscope_chips {
         let back = PanelSettings::from_text(&s.to_text());
         assert_eq!(
             toolbar(&back).on,
-            [false, true, false, true, true, false, false, false]
+            [false, true, false, true, false, true, false, false, false]
         );
         assert_eq!(
             popover_defs(&SETTINGS, &TOOLBAR)
@@ -1054,7 +1058,9 @@ mod vectorscope_chips {
                 "graticule",
                 "graticule-style",
                 "targets",
-                "skin-line"
+                "skin-line",
+                "chart-edition",
+                "chart-window"
             ]
         );
     }
@@ -1095,14 +1101,14 @@ mod vectorscope_chips {
      {
         let mut s = PanelSettings::default();
         assert_eq!(
-            &toolbar(&s).on[4..],
+            &toolbar(&s).on[5..],
             [true, false, false, false],
             "All is lit when nothing is stored"
         );
         for (chip, value, tag) in [
-            (5, "shadows", "shadows only"),
-            (6, "mids", "mids only"),
-            (7, "highlights", "highlights only"),
+            (6, "shadows", "shadows only"),
+            (7, "mids", "mids only"),
+            (8, "highlights", "highlights only"),
         ] {
             let t = toolbar(&s);
             let (k, v) = t.click(chip).unwrap();
@@ -1110,8 +1116,8 @@ mod vectorscope_chips {
             s.set(NAME, k, v);
             let on = toolbar(&PanelSettings::from_text(&s.to_text())).on;
             assert_eq!(
-                &on[4..],
-                (4..8).map(|i| i == chip).collect::<Vec<_>>(),
+                &on[5..],
+                (5..9).map(|i| i == chip).collect::<Vec<_>>(),
                 "{value} is the only one lit, and remembered"
             );
             let settings: Settings = [("tonal".to_string(), value.to_string())].into();

@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- The Vectorscope has a Chart mode (the Chart chip beside Mono): draw a ColorChecker on the Channel Viewer and the Vectorscope plots only the colours inside the chart's 24 sample windows, drops its 75 % and 100 % targets and draws a target box for each patch, in the project's Colour Setup, so you line each patch's cluster up with its box. A strip of 24 cells under the plots shows each patch's reference over measured colour and its delta E 2000; the worst three beyond about 2 are flagged. The settings popover chooses "Calibrite ColorChecker Classic" or "Calibrite ColorChecker Classic - Legacy" and the sample window (the middle 60 % of each patch by default). An exposure error does not move the clusters off their boxes; a colour cast does.
+
 ### Fixed
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 
