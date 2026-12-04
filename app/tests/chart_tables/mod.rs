@@ -1,3 +1,4 @@
+#![allow(dead_code)] // each test file uses the tables it needs
 // Generated from the tables of docs/research/colorchecker-reference-values.md, not from the code under test.
 pub struct Row {
     pub name: &'static str,
