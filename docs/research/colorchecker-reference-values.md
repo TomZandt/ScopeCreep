@@ -121,7 +121,7 @@ Primary sources are thin; X-Rite's own pages refused automated fetching, so most
 
 - If the colourist marks the **centres of the four corner patches** (1, 6, 19, 24), the centre of patch (row r, column c), r 0 to 3, c 0 to 5, is the bilinear blend with fractions c/5 and r/3. Exact, whatever the gap.
 - If they mark the **outer corners of the whole patch grid**, the centre of column c is at (c(p + g) + p/2) / (6p + 5g) of the width. For the two candidate solutions above column 0 is at 6.4 % and 6.98 % of the width and column 5 at 93.6 % and 93.0 %: they differ by at most 0.6 % of the width, against a patch half-width of about 7 %. Using equal fractions (c + 0.5)/6 is off by at most 1.9 % of the width (column 0: 8.3 % against 6.4 to 7.0 %). Either is fine for a sample taken from the middle of each patch. A bilinear blend of the four corners is exact for a chart seen square-on or as a parallelogram; a chart photographed at an angle (perspective) needs a homography of the four corners instead.
-- A sampling window of about the middle 40 % of each patch (inferred, not published) stays inside any of the candidate patch sizes, with the colour variation of a printed patch averaged out.
+- A sampling window of about the middle 40 to 60 % of each patch (inferred, not published) stays inside any of the candidate patch sizes, with the colour variation of a printed patch averaged out.
 
 ## Same values, both editions
 
