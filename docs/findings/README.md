@@ -126,6 +126,7 @@ What we learned by testing, kept in the repo so it isn't lost when an issue thre
 | [253](253-metal-handoff.md) | How does Resolve hand Metal buffers to an OFX plugin on Apple Silicon, and what does a UHD copy into the Feed cost? |
 | [255](255-metal-sender-on-the-mac.md) | Do the app, the Metal Sender and the Colour Setup helper work on the Mac, and does the Sender hold UHD 50? |
 | [303](303-two-gpus-and-the-sender.md) | Why did the Sender fail on a PC with two NVIDIA cards, and what fixed it? |
+| [313](313-white-balance-readout.md) | Should ScopeCreep have a white balance readout with a picker, and what should it show? |
 | [review-milestone-2](review-milestone-2.md) | Milestone 2 code review: what the review found in the integration branch, what was fixed and what was left, with the tests that pin it |
 
 ## Adding findings
