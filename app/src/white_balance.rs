@@ -12,11 +12,66 @@
 //! the box ([`Probe`]), which copies only the box out of the frame, never the picture.
 use crate::display::ScaleText;
 use crate::gpu_frame::GpuFrame;
+use crate::settings::{Choice, SettingDef, Settings};
 use crate::style;
 use std::sync::{Arc, Mutex};
 
-/// Half the box's side, in source pixels (the box is 2 x HALF pixels square, wholly inside the picture).
-pub const HALF: u32 = 16;
+/// The box size's setting key, a popover row as the Loupe's size is.
+pub const SIZE_KEY: &str = "white_balance_size";
+
+/// The box size row of a Picture View's settings menu: medium unless chosen.
+pub const SIZE_SETTING: SettingDef = SettingDef {
+    key: SIZE_KEY,
+    label: "White Balance box size",
+    amount: None,
+    choices: &[
+        Choice {
+            value: "medium",
+            text: "Medium",
+        },
+        Choice {
+            value: "small",
+            text: "Small",
+        },
+        Choice {
+            value: "large",
+            text: "Large",
+        },
+    ],
+};
+
+/// How many source pixels the box averages: small 16, medium 32 or large 64 pixels a side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoxSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl BoxSize {
+    /// The size a stored setting names; medium for none or anything else.
+    pub fn from_setting(value: Option<&str>) -> BoxSize {
+        match value {
+            Some("small") => BoxSize::Small,
+            Some("large") => BoxSize::Large,
+            _ => BoxSize::Medium,
+        }
+    }
+
+    pub fn of(settings: &Settings) -> BoxSize {
+        BoxSize::from_setting(settings.get(SIZE_KEY).map(String::as_str))
+    }
+
+    /// Half the box's side, in source pixels (the box is wholly inside the picture).
+    pub fn half(self) -> u32 {
+        match self {
+            BoxSize::Small => 8,
+            BoxSize::Medium => 16,
+            BoxSize::Large => 32,
+        }
+    }
+}
 
 /// The number of codes a bar's full length stands for.
 pub const BAR_FULL_CODES: f64 = 40.0;
@@ -94,8 +149,8 @@ pub const CENTRE: [f32; 2] = [0.5, 0.5];
 /// The box on a `size` (width, height) picture with its middle at `centre` (a share of the picture, top left
 /// first), as left, top, width, height in source pixels, top row first: wholly inside the picture, so a centre near
 /// an edge gives the box that touches it.
-pub fn region(size: [u32; 2], centre: [f32; 2]) -> [u32; 4] {
-    let side = |n: u32| (2 * HALF).min(n);
+pub fn region(size: [u32; 2], box_size: BoxSize, centre: [f32; 2]) -> [u32; 4] {
+    let side = |n: u32| (2 * box_size.half()).min(n);
     let (w, h) = (side(size[0]), side(size[1]));
     let left = |at: f32, extent: u32, side: u32| {
         ((at * extent as f32 - side as f32 / 2.0).round().max(0.0) as u32).min(extent - side)
@@ -110,8 +165,8 @@ pub fn region(size: [u32; 2], centre: [f32; 2]) -> [u32; 4] {
 
 /// `centre` moved to where the box actually sits on a `size` picture (see [`region`]), so a drag past an edge has no
 /// dead zone to come back across.
-pub fn clamp_centre(size: [u32; 2], centre: [f32; 2]) -> [f32; 2] {
-    let [x, y, w, h] = region(size, centre);
+pub fn clamp_centre(size: [u32; 2], box_size: BoxSize, centre: [f32; 2]) -> [f32; 2] {
+    let [x, y, w, h] = region(size, box_size, centre);
     [
         (x as f32 + w as f32 / 2.0) / size[0] as f32,
         (y as f32 + h as f32 / 2.0) / size[1] as f32,
@@ -294,13 +349,20 @@ impl Probe {
 
     /// Record into `encoder`, after the frame is on the GPU, a copy of the box out of `frame`; the reading follows
     /// when the GPU has finished it (no waiting here). `span` is the code scale of the Levels.
-    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame, span: f64) {
+    pub fn record(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &GpuFrame,
+        span: f64,
+        box_size: BoxSize,
+    ) {
         self.record_texture(
             encoder,
             &frame.texture,
             [frame.width, frame.height],
             frame.bottom_up,
             span,
+            box_size,
         );
     }
 
@@ -312,8 +374,9 @@ impl Probe {
         size: [u32; 2],
         bottom_up: bool,
         span: f64,
+        box_size: BoxSize,
     ) {
-        let [x, y, w, h] = region(size, self.centre());
+        let [x, y, w, h] = region(size, box_size, self.centre());
         if w == 0 || h == 0 {
             return;
         }
@@ -390,9 +453,18 @@ mod tests {
 
     #[test]
     fn the_box_is_at_the_centre_and_never_bigger_than_the_picture() {
-        assert_eq!(region([64, 64], CENTRE), [16, 16, 32, 32]);
-        assert_eq!(region([1920, 1080], CENTRE), [944, 524, 32, 32]);
-        assert_eq!(region([10, 6], CENTRE), [0, 0, 10, 6]);
+        let m = BoxSize::Medium;
+        assert_eq!(region([64, 64], m, CENTRE), [16, 16, 32, 32]);
+        assert_eq!(region([1920, 1080], m, CENTRE), [944, 524, 32, 32]);
+        assert_eq!(region([10, 6], m, CENTRE), [0, 0, 10, 6]);
+        assert_eq!(
+            region([1920, 1080], BoxSize::Small, CENTRE),
+            [952, 532, 16, 16]
+        );
+        assert_eq!(
+            region([1920, 1080], BoxSize::Large, CENTRE),
+            [928, 508, 64, 64]
+        );
     }
 
     #[test]
