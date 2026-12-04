@@ -181,6 +181,9 @@ pub trait Display: Send + Sync {
             z.panel_zoom().link_to(link);
         }
     }
+    /// Join the Window's Chart mode (#328): the display set hands every display the one [`crate::chart_mode::ChartMode`]
+    /// and the display's own id on registering. Only the Channel Viewer carries the chart overlay; nothing by default.
+    fn chart_to(&self, _mode: &crate::chart_mode::ChartMode, _id: PanelId) {}
     /// The view of a picture Panel now (what Link takes when it is turned on from this Panel); `None` for a display
     /// that does not zoom.
     fn zoom_model(&self) -> Option<crate::zoom::ZoomModel> {
@@ -196,6 +199,9 @@ pub trait Display: Send + Sync {
         Vec::new()
     }
 }
+
+/// The display that carries the chart overlay: the Channel Viewer (#328).
+const CHART_CARRIER: &str = "Channel Viewer";
 
 /// One switch per display that can leave the Window: whether [`DisplaySet::standard`] registers it. A display
 /// that is off keeps its module, its tests and its saved settings, so turning it back on is one word here.
@@ -287,6 +293,8 @@ pub struct DisplaySet {
     shared: Arc<RwLock<Shared>>,
     /// The Window's one Link: picture Panels zoom and pan together while it is on (#168).
     link: crate::zoom::Link,
+    /// The Window's one Chart mode (#328): on or off, and which Channel Viewer carries the chart overlay.
+    chart: crate::chart_mode::ChartMode,
 }
 
 #[derive(Default)]
@@ -328,7 +336,42 @@ impl DisplaySet {
         if shared.off != off {
             shared.off = off;
             shared.generation += 1;
+            self.refresh_chart(&shared);
         }
+    }
+
+    /// The Window's Chart mode (#328): the switch, the chosen Channel Viewer and the chart's probe, shared by every
+    /// Channel Viewer and driven by the Vectorscope's chip (#329).
+    pub fn chart_mode(&self) -> &crate::chart_mode::ChartMode {
+        &self.chart
+    }
+
+    /// Choose Panel `index`'s Channel Viewer to carry the chart overlay. Nothing for a Panel that is not one.
+    pub fn choose_chart_viewer(&self, index: usize) {
+        let shared = self.read();
+        if shared
+            .displays
+            .get(index)
+            .is_some_and(|d| d.name() == CHART_CARRIER)
+        {
+            self.chart.choose(Some(shared.instances[index].id));
+        }
+    }
+
+    /// Tell Chart mode which Channel Viewers are shown, in Panel order: the chosen one that is closed or hidden gives
+    /// the chart to the first one shown.
+    fn refresh_chart(&self, shared: &Shared) {
+        let shown = shared
+            .displays
+            .iter()
+            .zip(&shared.instances)
+            .enumerate()
+            .filter(|(i, (d, _))| {
+                d.name() == CHART_CARRIER && !shared.off.get(*i).copied().unwrap_or(false)
+            })
+            .map(|(_, (_, instance))| instance.id)
+            .collect();
+        self.chart.set_shown(shown);
     }
 
     /// Whether Panel `index` is shown (measures and draws).
@@ -509,10 +552,12 @@ impl DisplaySet {
         let mut shared = self.shared.write().unwrap();
         let id = PanelId(shared.next_id);
         shared.next_id += 1;
+        display.chart_to(&self.chart, id);
         let key = instance_key(display.name(), &shared.instances);
         shared.instances.push(Instance { id, key, make });
         shared.displays.push(display);
         shared.generation += 1;
+        self.refresh_chart(&shared);
         id
     }
 
@@ -543,6 +588,7 @@ impl DisplaySet {
             shared.off.remove(index);
         }
         shared.generation += 1;
+        self.refresh_chart(&shared);
     }
 
     /// Whether Panel `index` is a further instance ("Name 2"), which is removed when closed; the first instance of
@@ -652,6 +698,8 @@ impl DisplaySet {
 
     /// Hand `frame` to every display.
     pub fn on_frame(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame) {
+        // Chart mode reads its windows off the converted picture (nothing with the mode off or no chart placed).
+        self.chart.record(encoder, frame);
         let shared = self.read();
         for (i, display) in shared.displays.iter().enumerate() {
             if !shared.off.get(i).copied().unwrap_or(false) {

@@ -266,6 +266,15 @@ pub const SPACE_POPOVER_LABEL: f32 = 128.0;
 /// A tooltip's padding and its gap from what it names.
 pub const SPACE_TOOLTIP_PAD: f32 = 6.0;
 pub const SPACE_TOOLTIP_GAP: f32 = 6.0;
+/// The chart overlay on the Channel Viewer (#328): the corner handle's square, the smaller edge-midpoint handle's,
+/// how near a press must be to take a handle (a radius), the shortest drag that draws a chart, the weight of the
+/// chart's outline, and the dark halo either side of every line so it reads on a bright patch and a dark one.
+pub const SPACE_CHART_HANDLE: f32 = 10.0;
+pub const SPACE_CHART_HANDLE_MID: f32 = 8.0;
+pub const SPACE_CHART_HIT: f32 = 12.0;
+pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
+pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
+pub const CHART_HALO: f32 = 1.0;
 /// The top bar and the bars' side padding (the title bar is SPACE_TITLE_BAR above).
 pub const SPACE_TOP_BAR: f32 = 32.0;
 pub const SPACE_BAR_PAD: f32 = 12.0;

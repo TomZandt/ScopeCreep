@@ -201,6 +201,11 @@ impl FeedLoop {
             self.notice = status.notice();
             self.has_picture = status.picture.is_some();
             self.frame = status.picture.as_ref().map(|p| [p.width, p.height]);
+            // A chart placed on another clip or timeline means nothing here: cleared (a copy of the old one still in
+            // flight is dropped by the probe).
+            if let Some(source) = crate::chart_quad::SourceKey::of(status) {
+                self.displays.chart_mode().follow(&source);
+            }
             let now_context = status.display_context();
             if now_context != self.context {
                 self.context = now_context;

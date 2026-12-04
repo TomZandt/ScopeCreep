@@ -109,17 +109,20 @@ impl FlatRects {
 
     /// Set what to draw: `(left, top, width, height)` with its rgba, in order, later ones over earlier ones.
     pub fn set(&mut self, target: [f32; 2], rects: &[([f32; 4], [f32; 4])]) {
+        let shapes: Vec<([[f32; 2]; 4], [f32; 4])> = rects
+            .iter()
+            .map(|([l, t, w, h], c)| ([[*l, *t], [l + w, *t], [l + w, t + h], [*l, t + h]], *c))
+            .collect();
+        self.set_shapes(target, &shapes);
+    }
+
+    /// Set what to draw as four-cornered shapes (corners in order round the shape, any angle) with their rgba, in
+    /// order, later ones over earlier ones: for lines that are not square to the window.
+    pub fn set_shapes(&mut self, target: [f32; 2], shapes: &[([[f32; 2]; 4], [f32; 4])]) {
         let mut data: Vec<f32> = Vec::new();
-        for ([l, t, w, h], c) in rects.iter().take(MAX_RECTS) {
-            for (x, y) in [
-                (*l, *t),
-                (l + w, *t),
-                (*l, t + h),
-                (*l, t + h),
-                (l + w, *t),
-                (l + w, t + h),
-            ] {
-                data.extend_from_slice(&[x, y, c[0], c[1], c[2], c[3]]);
+        for ([a, b, c, d], colour) in shapes.iter().take(MAX_RECTS) {
+            for p in [a, b, d, d, b, c] {
+                data.extend_from_slice(&[p[0], p[1], colour[0], colour[1], colour[2], colour[3]]);
             }
         }
         self.count = (data.len() / 6) as u32;

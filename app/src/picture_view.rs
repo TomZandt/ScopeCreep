@@ -4,7 +4,10 @@
 //! `output_conversion` makes from it, drawn scaled to fit. Nothing else is done to it: the Output Colour Space
 //! values go to the screen as they are (clamped to 0..1 by the display surface, which is not sRGB-encoded for
 //! that reason).
-use crate::display::{Display, DisplayContext, LoupeDrawn, Pointer, PointerResult};
+use crate::chart_mode::ChartMode;
+use crate::chart_overlay::{self, ChartDrawn, ChartEditor, Mapping};
+use crate::display::{Display, DisplayContext, LoupeDrawn, PanelId, Pointer, PointerResult};
+use crate::flat_rects::FlatRects;
 use crate::gpu_frame::GpuFrame;
 use crate::loupe::{self, Loupe};
 use crate::output_conversion::Plan;
@@ -53,6 +56,14 @@ struct Look {
 pub struct PictureView {
     stage: PictureStage,
     loupe: Loupe,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// The chart overlay's lines and handles (#328).
+    flat: Arc<Mutex<FlatRects>>,
+    /// The Window's Chart mode and this Panel's id, once the display set has registered it.
+    seat: Arc<Mutex<Option<(ChartMode, PanelId)>>>,
+    /// The pointer's hold on the chart while a drag is going.
+    editor: Arc<Mutex<ChartEditor>>,
     /// The Colour Setup and conversion part of the label, from the last [`DisplayContext`].
     label_tail: Arc<Mutex<String>>,
     look: Arc<Mutex<Look>>,
@@ -83,6 +94,11 @@ impl PictureView {
         let view = PictureView {
             stage,
             loupe,
+            device: device.clone(),
+            queue: queue.clone(),
+            flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
+            seat: Arc::new(Mutex::new(None)),
+            editor: Arc::new(Mutex::new(ChartEditor::default())),
             label_tail: Arc::new(Mutex::new(String::new())),
             zoom: PanelZoom::default(),
             look: Arc::new(Mutex::new(Look {
@@ -130,6 +146,106 @@ impl PictureView {
         }
     }
 
+    /// The Chart mode and probe this Panel carries the chart overlay for right now (it is on and this Channel Viewer
+    /// is the chosen one).
+    fn chart(&self) -> Option<(ChartMode, crate::chart_quad::ChartProbe)> {
+        let (mode, id) = self.seat.lock().unwrap().clone()?;
+        mode.carries(id)
+            .then(|| (mode.clone(), mode.probe(&self.device)))
+    }
+
+    /// Where the picture sits on screen in a Panel of content `area`, for the chart; `None` before a frame.
+    fn chart_mapping(&self, area: [f32; 4], scale: f32) -> Option<Mapping> {
+        let size = self.stage.size()?;
+        let view = self.zoom.model().view(self.geometry(area, scale)?)?;
+        Some(Mapping::new(&view, size))
+    }
+
+    /// For tests and the window: what the chart overlay draws in a Panel of content `area`, `None` while Chart mode
+    /// is off, this is not the chosen Channel Viewer, no chart is placed or there is no picture.
+    pub fn chart_drawn(&self, area: [f32; 4], scale: f32) -> Option<ChartDrawn> {
+        let (_, probe) = self.chart()?;
+        let quad = probe.quad()?;
+        let mapping = self.chart_mapping(area, scale)?;
+        Some(chart_overlay::drawn(&quad, probe.window_share(), &mapping))
+    }
+
+    /// The chart's lines and handles over the picture, clipped to the part of the picture the Panel shows.
+    fn draw_chart(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        area: [f32; 4],
+        surface: [f32; 2],
+        scale: f32,
+    ) {
+        if area[2] < 1.0 || area[3] < 1.0 {
+            return;
+        }
+        let Some(chart) = self.chart_drawn(area, scale) else {
+            return;
+        };
+        let Some(mapping) = self.chart_mapping(area, scale) else {
+            return;
+        };
+        let mut flat = self.flat.lock().unwrap();
+        flat.set_shapes(surface, &chart_overlay::shapes(&chart, scale));
+        let [l, t, w, h] = mapping.visible();
+        let (x, y) = (l.max(0.0) as u32, t.max(0.0) as u32);
+        let (w, h) = (
+            (w as u32).min((surface[0] as u32).saturating_sub(x)),
+            (h as u32).min((surface[1] as u32).saturating_sub(y)),
+        );
+        if w == 0 || h == 0 {
+            return;
+        }
+        pass.set_scissor_rect(x, y, w, h);
+        flat.draw(pass);
+        pass.set_scissor_rect(0, 0, surface[0] as u32, surface[1] as u32);
+    }
+
+    /// Read the chart's windows now, from the picture on show: a chart that moves with no new frame does not wait
+    /// for one.
+    fn read_chart_now(&self, probe: &crate::chart_quad::ChartProbe) {
+        let Some(shown) = self.stage.shown() else {
+            return;
+        };
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("chart windows"),
+            });
+        probe.record_texture(&mut encoder, &shown.texture, shown.size, shown.bottom_up);
+        self.queue.submit([encoder.finish()]);
+    }
+
+    /// The chart's share of the pointer: a press on a handle takes it, a press elsewhere on the picture starts a new
+    /// chart, a drag moves it, a release lets go. Nothing is saved or remembered. `None` for what it does not use.
+    fn chart_pointer(&self, area: [f32; 4], scale: f32, event: Pointer) -> Option<PointerResult> {
+        let Some((_, probe)) = self.chart() else {
+            // Chart mode went off (or the viewer was unchosen) mid-drag: let go.
+            self.editor.lock().unwrap().release();
+            return None;
+        };
+        let mapping = self.chart_mapping(area, scale)?;
+        let mut editor = self.editor.lock().unwrap();
+        let taken = match event {
+            Pointer::Down(at) => editor.press(&probe, &mapping, scale, at),
+            Pointer::Move(at) => {
+                let taken = editor.drag(&probe, &mapping, scale, at);
+                if taken {
+                    self.read_chart_now(&probe);
+                }
+                taken
+            }
+            Pointer::Up => editor.release(),
+            _ => false,
+        };
+        taken.then(|| PointerResult {
+            used: true,
+            remember: Vec::new(),
+        })
+    }
+
     /// The size of the frame on screen (width, height), once one has arrived: the window lays the panels out in
     /// its shape, so they follow a change of timeline resolution.
     pub fn frame_size(&self) -> Option<[u32; 2]> {
@@ -154,6 +270,12 @@ impl Display for PictureView {
 
     fn on_frame(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame) {
         self.show(encoder, frame);
+    }
+
+    fn chart_to(&self, mode: &ChartMode, id: PanelId) {
+        *self.seat.lock().unwrap() = Some((mode.clone(), id));
+        // Every Channel Viewer holds the one probe, made here for the device the pictures are on.
+        mode.probe(&self.device);
     }
 
     fn configure(&self, context: &DisplayContext) {
@@ -203,10 +325,15 @@ impl Display for PictureView {
         if let Some(result) = self.zoom.pointer(self.geometry(area, scale), event) {
             return result;
         }
-        if !loupe {
-            return PointerResult::default();
+        // The Loupe keeps its own drag: it takes a press on itself (and the moves and release that follow); the chart
+        // takes any other press on the picture, only while Chart mode is on and this is the chosen Channel Viewer.
+        if loupe {
+            let result = self.loupe.pointer(area, scale, event);
+            if result.used {
+                return result;
+            }
         }
-        self.loupe.pointer(area, scale, event)
+        self.chart_pointer(area, scale, event).unwrap_or_default()
     }
 
     fn picture_zoom(&self) -> Option<&dyn crate::zoom::PictureZoom> {
@@ -228,6 +355,7 @@ impl Display for PictureView {
         ];
         self.stage
             .draw_zoomed(pass, area, surface, &values, None, &self.zoom.model());
+        self.draw_chart(pass, area, surface, scale);
         if look.loupe
             && area[2] >= 1.0
             && area[3] >= 1.0
