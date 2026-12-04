@@ -518,6 +518,60 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
 }
 
 #[test]
+fn narrowing_the_channel_viewer_drops_wb_then_loupe_then_the_channel_row_and_the_bar_never_breaks()
+{
+    // Sweep the Panel from its widest toolbar down to the minimum width (#319, with the sixth chip, WB): at every
+    // width the bar holds (fit_inside checks the chips and the button lie inside it) and the chips leave a whole
+    // setting at a time, last in the bar first, so the "+N" chip always counts exactly what left.
+    let own = clean_picture(&[("channel", "blue")]);
+    let expected: [(&[&str], &[&str]); 4] = [
+        (&["Y", "R", "G", "B", "Loupe", "WB"], &[]),
+        (&["Y", "R", "G", "B", "Loupe", "+1"], &["white_balance"]),
+        (&["Y", "R", "G", "B", "+2"], &["loupe", "white_balance"]),
+        (&["+6"], &["channel", "loupe", "white_balance"]),
+    ];
+    for scale in [1.0, 2.0] {
+        let mut seen = [false; 4];
+        let mut width = 282.0 + components::TitleBar::view_reserve(1.0);
+        while width >= scopecreep::style::SPACE_MIN_PANEL_WIDTH {
+            let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
+            fit_inside(
+                &mut toolbar,
+                &picture_view::SETTINGS,
+                &picture_view::TOOLBAR,
+                bar(width, scale),
+                scale,
+                "Channel Viewer",
+            );
+            let shown: Vec<&str> = toolbar.chips.iter().map(|c| c.text.as_str()).collect();
+            if shown.is_empty() {
+                assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
+            } else {
+                let state = expected
+                    .iter()
+                    .position(|(chips, collapsed)| {
+                        shown == *chips && toolbar.collapsed == *collapsed
+                    })
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "{shown:?} / {:?} at {width} is not a whole-setting step",
+                            toolbar.collapsed
+                        )
+                    });
+                seen[state] = true;
+            }
+            width -= 2.0;
+        }
+        // The "+1" step may be skipped: the "+N" chip is wider than the WB chip it replaces, so WB and the Loupe leave
+        // together there.
+        assert!(
+            seen[0] && seen[2] && seen[3],
+            "the full row, the channel row with +2 and +6 are reached at scale {scale}: {seen:?}"
+        );
+    }
+}
+
+#[test]
 fn with_room_the_clean_picture_shows_every_chip_as_before() {
     let own = clean_picture(&[("channel", "blue")]);
     for scale in [1.0, 2.0] {
