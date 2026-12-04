@@ -39,11 +39,12 @@ fn colour(uv: vec2<f32>) -> vec3<f32> {
 
 /// The channel is Y R G B chips on the title bar, none lit (colour) by default; the Loupe is a chip after them, off
 /// by default, with its size in the popover (#161); the White Balance chip follows the Loupe (#316).
-pub static SETTINGS: [SettingDef; 4] = [
+pub static SETTINGS: [SettingDef; 5] = [
     CHANNEL_DEF,
     LOUPE_DEF,
     loupe::SIZE_SETTING,
     WHITE_BALANCE_DEF,
+    white_balance::SIZE_SETTING,
 ];
 pub static TOOLBAR: [ToolbarDef; 3] = [
     CHANNEL_TOOLBAR[0],
@@ -61,6 +62,8 @@ struct Look {
     loupe: bool,
     /// The White Balance box and readout are on.
     white_balance: bool,
+    /// How much the box averages.
+    box_size: white_balance::BoxSize,
     /// The code scale of the project's Levels, for the readout.
     span: f64,
 }
@@ -113,6 +116,7 @@ impl PictureView {
                 channel: 0.0,
                 loupe: false,
                 white_balance: false,
+                box_size: white_balance::BoxSize::default(),
                 span: white_balance::span(crate::colour_setup::Levels::Video),
             })),
         };
@@ -127,7 +131,7 @@ impl PictureView {
         self.stage.show(encoder, frame);
         let look = *self.look.lock().unwrap();
         if look.white_balance {
-            self.probe.record(encoder, frame, look.span);
+            self.probe.record(encoder, frame, look.span, look.box_size);
         }
     }
 
@@ -175,14 +179,15 @@ impl PictureView {
         surface: [f32; 2],
         scale: f32,
     ) {
-        if !self.look.lock().unwrap().white_balance || area[2] < 1.0 || area[3] < 1.0 {
+        let look = *self.look.lock().unwrap();
+        if !look.white_balance || area[2] < 1.0 || area[3] < 1.0 {
             return;
         }
         let Some(size) = self.stage.size() else {
             return;
         };
         let mut rects: Vec<([f32; 4], [f32; 4])> = Vec::new();
-        let region = white_balance::region(size);
+        let region = white_balance::region(size, look.box_size);
         let view = self
             .zoom
             .model()
@@ -282,6 +287,7 @@ impl Display for PictureView {
             channel,
             loupe: loupe::is_on(&context.settings),
             white_balance,
+            box_size: white_balance::BoxSize::of(&context.settings),
             span: white_balance::span(measurement.levels),
         };
         self.loupe.configure(&context.settings);

@@ -12,11 +12,66 @@
 //! the box ([`Probe`]), which copies only the box out of the frame, never the picture.
 use crate::display::ScaleText;
 use crate::gpu_frame::GpuFrame;
+use crate::settings::{Choice, SettingDef, Settings};
 use crate::style;
 use std::sync::{Arc, Mutex};
 
-/// Half the box's side, in source pixels (the box is 2 x HALF pixels square, wholly inside the picture).
-pub const HALF: u32 = 16;
+/// The box size's setting key, a popover row as the Loupe's size is.
+pub const SIZE_KEY: &str = "white_balance_size";
+
+/// The box size row of a Picture View's settings menu: medium unless chosen.
+pub const SIZE_SETTING: SettingDef = SettingDef {
+    key: SIZE_KEY,
+    label: "White Balance box size",
+    amount: None,
+    choices: &[
+        Choice {
+            value: "medium",
+            text: "Medium",
+        },
+        Choice {
+            value: "small",
+            text: "Small",
+        },
+        Choice {
+            value: "large",
+            text: "Large",
+        },
+    ],
+};
+
+/// How many source pixels the box averages: small 16, medium 32 or large 64 pixels a side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoxSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl BoxSize {
+    /// The size a stored setting names; medium for none or anything else.
+    pub fn from_setting(value: Option<&str>) -> BoxSize {
+        match value {
+            Some("small") => BoxSize::Small,
+            Some("large") => BoxSize::Large,
+            _ => BoxSize::Medium,
+        }
+    }
+
+    pub fn of(settings: &Settings) -> BoxSize {
+        BoxSize::from_setting(settings.get(SIZE_KEY).map(String::as_str))
+    }
+
+    /// Half the box's side, in source pixels (the box is wholly inside the picture).
+    pub fn half(self) -> u32 {
+        match self {
+            BoxSize::Small => 8,
+            BoxSize::Medium => 16,
+            BoxSize::Large => 32,
+        }
+    }
+}
 
 /// The number of codes a bar's full length stands for.
 pub const BAR_FULL_CODES: f64 = 40.0;
@@ -88,10 +143,10 @@ pub fn read(
     })
 }
 
-/// The box on a `size` (width, height) picture, as left, top, width, height in source pixels, top row first: at the
-/// picture's centre, wholly inside it.
-pub fn region(size: [u32; 2]) -> [u32; 4] {
-    let side = |n: u32| (2 * HALF).min(n);
+/// The box of `box_size` on a `size` (width, height) picture, as left, top, width, height in source pixels, top row
+/// first: at the picture's centre, wholly inside it.
+pub fn region(size: [u32; 2], box_size: BoxSize) -> [u32; 4] {
+    let side = |n: u32| (2 * box_size.half()).min(n);
     let (w, h) = (side(size[0]), side(size[1]));
     [(size[0] - w) / 2, (size[1] - h) / 2, w, h]
 }
@@ -252,8 +307,14 @@ impl Probe {
 
     /// Record into `encoder`, after the frame is on the GPU, a copy of the box out of `frame`; the reading follows
     /// when the GPU has finished it (no waiting here). `span` is the code scale of the Levels.
-    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame, span: f64) {
-        let [x, y, w, h] = region([frame.width, frame.height]);
+    pub fn record(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &GpuFrame,
+        span: f64,
+        box_size: BoxSize,
+    ) {
+        let [x, y, w, h] = region([frame.width, frame.height], box_size);
         if w == 0 || h == 0 {
             return;
         }
@@ -334,9 +395,12 @@ mod tests {
 
     #[test]
     fn the_box_is_at_the_centre_and_never_bigger_than_the_picture() {
-        assert_eq!(region([64, 64]), [16, 16, 32, 32]);
-        assert_eq!(region([1920, 1080]), [944, 524, 32, 32]);
-        assert_eq!(region([10, 6]), [0, 0, 10, 6]);
+        let m = BoxSize::Medium;
+        assert_eq!(region([64, 64], m), [16, 16, 32, 32]);
+        assert_eq!(region([1920, 1080], m), [944, 524, 32, 32]);
+        assert_eq!(region([10, 6], m), [0, 0, 10, 6]);
+        assert_eq!(region([1920, 1080], BoxSize::Small), [952, 532, 16, 16]);
+        assert_eq!(region([1920, 1080], BoxSize::Large), [928, 508, 64, 64]);
     }
 
     #[test]

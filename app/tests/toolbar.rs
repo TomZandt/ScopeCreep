@@ -408,8 +408,14 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
         assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
         assert_eq!(
             popover,
-            ["channel", "loupe", "white_balance", "size"],
-            "every collapsed choice is in the popover, before the Loupe size"
+            [
+                "channel",
+                "loupe",
+                "white_balance",
+                "size",
+                "white_balance_size"
+            ],
+            "every collapsed choice is in the popover, before the sizes"
         );
         // The settings button is fixed at the right edge of the bar.
         let button = l.settings.unwrap();
@@ -444,7 +450,8 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
                 ("channel", "blue"),
                 ("loupe", "on"),
                 ("white_balance", "off"),
-                ("size", "medium")
+                ("size", "medium"),
+                ("white_balance_size", "medium")
             ]
         );
     }
@@ -534,7 +541,11 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
             ["Y", "R", "G", "B", "Loupe", "WB"]
         );
         assert!(toolbar.collapsed.is_empty());
-        assert_eq!(popover, ["size"], "the popover is as before");
+        assert_eq!(
+            popover,
+            ["size", "white_balance_size"],
+            "the popover holds the two sizes"
+        );
     }
 }
 
@@ -680,8 +691,8 @@ fn the_channel_is_a_chip_not_a_popover_row() {
     let left = popover_defs(&picture_view::SETTINGS, &picture_view::TOOLBAR);
     assert_eq!(
         left.iter().map(|d| d.key).collect::<Vec<_>>(),
-        ["size"],
-        "the clean picture's popover holds the Loupe size only"
+        ["size", "white_balance_size"],
+        "the clean picture's popover holds the Loupe size and the White Balance box size"
     );
     assert_eq!(
         popover_defs(&stops_false_colour::SETTINGS, &stops_false_colour::TOOLBAR)
@@ -1259,4 +1270,60 @@ fn the_white_balance_chip_is_off_by_default_follows_the_loupe_toggles_and_is_rem
     let (k, v) = again.click(5).unwrap();
     s.set(name, k, v);
     assert!(!toolbar(&s).on[5], "a second click turns it off");
+}
+
+#[test]
+fn the_white_balance_box_size_is_a_popover_row_medium_by_default_remembered_and_rubbish_falls_back()
+{
+    let name = "Channel Viewer";
+    let row = |s: &PanelSettings| {
+        s.resolve(name, &picture_view::SETTINGS)
+            .get("white_balance_size")
+            .cloned()
+    };
+    let mut s = PanelSettings::default();
+    assert_eq!(row(&s).as_deref(), Some("medium"), "medium by default");
+    let def = picture_view::SETTINGS
+        .iter()
+        .find(|d| d.key == "white_balance_size")
+        .expect("a row for the box size");
+    assert_eq!(
+        def.choices.iter().map(|c| c.value).collect::<Vec<_>>(),
+        ["medium", "small", "large"]
+    );
+    assert!(
+        popover_defs(&picture_view::SETTINGS, &picture_view::TOOLBAR)
+            .iter()
+            .any(|d| d.key == "white_balance_size"),
+        "a row in the popover, not a chip"
+    );
+    // Per Panel, and it survives a restart together with the chip.
+    s.set(name, "white_balance_size", "large");
+    s.set(name, "white_balance", "on");
+    s.set("Channel Viewer 2", "white_balance_size", "small");
+    let back = PanelSettings::from_text(&s.to_text());
+    assert_eq!(row(&back).as_deref(), Some("large"));
+    let on = Toolbar::new(
+        &picture_view::TOOLBAR,
+        &back.resolve(name, &picture_view::SETTINGS),
+    )
+    .on[5];
+    assert!(on, "the chip state is remembered beside the size");
+    assert_eq!(
+        back.resolve("Channel Viewer 2", &picture_view::SETTINGS)
+            .get("white_balance_size")
+            .map(String::as_str),
+        Some("small"),
+        "per Panel"
+    );
+    // Rubbish falls back to off and medium.
+    let rubbish = PanelSettings::from_text(
+        "Channel Viewer\twhite_balance_size\thuge\nChannel Viewer\twhite_balance\tmaybe\n",
+    );
+    assert_eq!(row(&rubbish).as_deref(), Some("medium"));
+    let t = Toolbar::new(
+        &picture_view::TOOLBAR,
+        &rubbish.resolve(name, &picture_view::SETTINGS),
+    );
+    assert!(!t.on[5], "off");
 }

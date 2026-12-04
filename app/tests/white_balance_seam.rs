@@ -309,3 +309,59 @@ fn the_box_follows_the_panels_zoom() {
     // 32 source pixels at 400 % are 128 device pixels, the outline a few more.
     assert!((126..=136).contains(&width), "{width}");
 }
+
+/// A warm card with a neutral square, `inner` pixels a side, at the centre.
+fn card_with_neutral_centre(width: u32, height: u32, inner: u32) -> Vec<f32> {
+    let (l, t) = ((width - inner) / 2, (height - inner) / 2);
+    (0..height)
+        .flat_map(|y| {
+            (0..width).flat_map(move |x| {
+                let inside = x >= l && x < l + inner && y >= t && y < t + inner;
+                if inside {
+                    [0.5, 0.5, 0.5, 1.0]
+                } else {
+                    [0.56, 0.5, 0.44, 1.0]
+                }
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn small_medium_and_large_change_the_area_averaged_and_the_readout_follows() {
+    // A neutral 24 px square in a warm card: the small box (16 px) sits wholly on it, the medium (32) and the large
+    // (64) take in more of the warm card, so the red reading grows with the box.
+    let mut b = Bench::new("wb-size", None);
+    b.chip_on();
+    let reads = |b: &mut Bench, size: Option<&str>| {
+        if let Some(size) = size {
+            b.settings
+                .lock()
+                .unwrap()
+                .set(NAME, "white_balance_size", size);
+        }
+        b.rig.step(&mut b.feed);
+        b.play(W, H, &card_with_neutral_centre(W, H, 24));
+        b.reading().unwrap()
+    };
+    let medium = reads(&mut b, None);
+    let small = reads(&mut b, Some("small"));
+    let large = reads(&mut b, Some("large"));
+    assert!(
+        small[0].abs() < 0.5,
+        "small is wholly on the neutral square: {small:?}"
+    );
+    assert!(medium[0] > small[0] + 1.0, "medium: {medium:?}");
+    assert!(large[0] > medium[0] + 1.0, "large: {large:?}");
+    // 0.06 x 876 / 1.5 ... the whole warm card reads +/-35 codes at most; a 64 px box is mostly warm.
+    assert!(large[0] < 36.0);
+    let again = reads(&mut b, Some("medium"));
+    assert_eq!(again, medium, "back to medium reads as before");
+    let words = b.words();
+    assert_eq!(words[0], "R");
+    assert_eq!(
+        words[1],
+        format!("+{}", medium[0].round() as i32),
+        "the readout follows"
+    );
+}
