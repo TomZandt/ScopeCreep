@@ -73,6 +73,10 @@ pub struct PictureView {
     loupe: Loupe,
     /// The White Balance box's reading, and the rectangles its readout is drawn with.
     probe: Probe,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// While the box is dragged: where the pointer took hold, relative to the box's middle (device pixels).
+    grab: Arc<Mutex<Option<[f32; 2]>>>,
     flat: Arc<Mutex<FlatRects>>,
     /// The Colour Setup and conversion part of the label, from the last [`DisplayContext`].
     label_tail: Arc<Mutex<String>>,
@@ -105,6 +109,9 @@ impl PictureView {
             stage,
             loupe,
             probe: Probe::new(device),
+            device: device.clone(),
+            queue: queue.clone(),
+            grab: Arc::new(Mutex::new(None)),
             flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
             label_tail: Arc::new(Mutex::new(String::new())),
             zoom: PanelZoom::default(),
@@ -182,7 +189,7 @@ impl PictureView {
             return;
         };
         let mut rects: Vec<([f32; 4], [f32; 4])> = Vec::new();
-        let region = white_balance::region(size);
+        let region = white_balance::region(size, self.probe.centre());
         let view = self
             .zoom
             .model()
@@ -219,6 +226,80 @@ impl PictureView {
         let mut flat = self.flat.lock().unwrap();
         flat.set(surface, &rects);
         flat.draw(pass);
+    }
+
+    /// Where the box's middle is on screen, `None` when it is not drawn.
+    fn box_middle(&self, view: &crate::zoom::View, size: [u32; 2]) -> Option<[f32; 2]> {
+        let region = white_balance::region(size, self.probe.centre());
+        let b = white_balance::screen_box(view, size, region)?;
+        Some([b[0] + b[2] / 2.0, b[1] + b[3] / 2.0])
+    }
+
+    /// Put the box's middle under `point` (device pixels) and read the patch there now, from the picture on show:
+    /// the box moves with no new frame, so the readout does not wait for one.
+    fn move_box(&self, view: &crate::zoom::View, size: [u32; 2], point: [f32; 2]) {
+        let p = view.placement;
+        let centre = [(point[0] - p.x) / p.w, (point[1] - p.y) / p.h];
+        self.probe
+            .set_centre(white_balance::clamp_centre(size, centre));
+        let Some(shown) = self.stage.shown() else {
+            return;
+        };
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("white balance box"),
+            });
+        let span = self.look.lock().unwrap().span;
+        self.probe.record_texture(
+            &mut encoder,
+            &shown.texture,
+            shown.size,
+            shown.bottom_up,
+            span,
+        );
+        self.queue.submit([encoder.finish()]);
+    }
+
+    /// The White Balance box's share of the pointer: a press on the picture puts the box there (carrying it if it
+    /// is already under the pointer) and a drag moves it; nothing is saved. `None` for anything it does not use.
+    fn box_pointer(&self, area: [f32; 4], scale: f32, event: Pointer) -> Option<PointerResult> {
+        let used = || {
+            Some(PointerResult {
+                used: true,
+                remember: Vec::new(),
+            })
+        };
+        let size = self.stage.size()?;
+        let view = self.zoom.model().view(self.geometry(area, scale)?)?;
+        match event {
+            Pointer::Down(at) => {
+                let [l, t, w, h] = view.visible;
+                if at[0] < l || at[1] < t || at[0] >= l + w || at[1] >= t + h {
+                    return None;
+                }
+                let region = white_balance::region(size, self.probe.centre());
+                let on_box = white_balance::screen_box(&view, size, region).filter(|b| {
+                    at[0] >= b[0] && at[0] < b[0] + b[2] && at[1] >= b[1] && at[1] < b[1] + b[3]
+                });
+                let grab = match (on_box, self.box_middle(&view, size)) {
+                    (Some(_), Some(m)) => [at[0] - m[0], at[1] - m[1]],
+                    _ => {
+                        self.move_box(&view, size, at);
+                        [0.0, 0.0]
+                    }
+                };
+                *self.grab.lock().unwrap() = Some(grab);
+                used()
+            }
+            Pointer::Move(at) => {
+                let grab = (*self.grab.lock().unwrap())?;
+                self.move_box(&view, size, [at[0] - grab[0], at[1] - grab[1]]);
+                used()
+            }
+            Pointer::Up => self.grab.lock().unwrap().take().and_then(|_| used()),
+            _ => None,
+        }
     }
 
     /// For tests: what the box reads now, in codes (R, G, B), `None` while it is off or has no reading.
@@ -302,7 +383,10 @@ impl Display for PictureView {
     /// The scroll wheel zooms the picture toward the pointer (while the Loupe is on, over the Loupe it is the Loupe's
     /// zoom); every other event is the Loupe's, and with it off the Panel takes none.
     fn pointer(&self, area: [f32; 4], scale: f32, event: Pointer) -> PointerResult {
-        let loupe = self.look.lock().unwrap().loupe;
+        let (loupe, box_on) = {
+            let look = self.look.lock().unwrap();
+            (look.loupe, look.white_balance)
+        };
         if let Pointer::Wheel { .. } = event {
             if loupe {
                 let result = self.loupe.pointer(area, scale, event);
@@ -319,10 +403,18 @@ impl Display for PictureView {
         if let Some(result) = self.zoom.pointer(self.geometry(area, scale), event) {
             return result;
         }
-        if !loupe {
-            return PointerResult::default();
+        // The Loupe keeps its own drag: it takes a press on itself (and the moves and release that follow), the box
+        // takes any other press on the picture.
+        if loupe {
+            let result = self.loupe.pointer(area, scale, event);
+            if result.used {
+                return result;
+            }
         }
-        self.loupe.pointer(area, scale, event)
+        if box_on {
+            return self.box_pointer(area, scale, event).unwrap_or_default();
+        }
+        PointerResult::default()
     }
 
     fn picture_zoom(&self) -> Option<&dyn crate::zoom::PictureZoom> {

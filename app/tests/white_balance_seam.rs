@@ -309,3 +309,174 @@ fn the_box_follows_the_panels_zoom() {
     // 32 source pixels at 400 % are 128 device pixels, the outline a few more.
     assert!((126..=136).contains(&width), "{width}");
 }
+
+// Moving the box (#317): clicks and drags on the picture, at the Feed seam.
+
+const PW: u32 = 192;
+const PH: u32 = 108;
+const WARM: [f32; 4] = [0.55, 0.5, 0.45, 1.0];
+const COOL: [f32; 4] = [0.45, 0.5, 0.55, 1.0];
+
+/// A 192 x 108 card painted by `colour(x, y)` (x and y from the picture's top left).
+fn card(colour: impl Fn(u32, u32) -> [f32; 4]) -> Vec<f32> {
+    // Rows are written bottom first.
+    (0..PH)
+        .rev()
+        .flat_map(|y| (0..PW).map(move |x| (x, y)))
+        .flat_map(|(x, y)| colour(x, y))
+        .collect()
+}
+
+/// Warm on the left half, cool on the right.
+fn halves() -> Vec<f32> {
+    card(|x, _| if x < 96 { WARM } else { COOL })
+}
+
+impl Bench {
+    fn pointer(&self, event: Pointer) -> PointerResult {
+        let result = self.set.pointer(0, AREA, 1.0, event);
+        self.rig
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        result
+    }
+
+    /// The device pixel at source pixel (`x`, `y`) of the card, at Fit in AREA.
+    fn at(&self, x: f32, y: f32) -> [f32; 2] {
+        let p = scopecreep::picture_stage::place(AREA, [PW, PH], 0.0).unwrap();
+        let fit = p.w / PW as f32;
+        [p.x + x * fit, p.y + y * fit]
+    }
+
+    fn red(&self) -> f64 {
+        self.reading().expect("a reading")[0]
+    }
+}
+
+#[test]
+fn a_click_moves_the_box_and_the_readout_follows_the_new_patch_without_a_new_frame() {
+    let mut b = Bench::new("wb-click", None);
+    b.chip_on();
+    b.play(PW, PH, &halves());
+    assert!(b.red().abs() < 3.0, "the centre box straddles both halves");
+    let to = b.at(40.0, 54.0);
+    assert!(b.pointer(Pointer::Down(to)).used);
+    assert!(b.red() > 40.0, "warm patch: {:?}", b.reading());
+    assert_eq!(b.words()[1], "+44");
+    b.pointer(Pointer::Up);
+    let to = b.at(150.0, 54.0);
+    b.pointer(Pointer::Down(to));
+    b.pointer(Pointer::Up);
+    assert!(b.red() < -40.0, "cool patch: {:?}", b.reading());
+}
+
+#[test]
+fn a_drag_carries_the_box_and_past_an_edge_it_stays_inside_the_picture() {
+    let mut b = Bench::new("wb-drag", None);
+    b.chip_on();
+    // Cool in the leftmost 32 columns and warm in the rightmost 32; the middle is neutral grey.
+    b.play(
+        PW,
+        PH,
+        &card(|x, _| match x {
+            0..32 => COOL,
+            160.. => WARM,
+            _ => [0.5, 0.5, 0.5, 1.0],
+        }),
+    );
+    assert!(b.red().abs() < 1.0);
+    // A drag that starts on the box (at the centre) carries it without a jump.
+    let c = b.at(96.0, 54.0);
+    assert!(b.pointer(Pointer::Down(c)).used);
+    let r = b.pointer(Pointer::Move([c[0] - 10.0, c[1]]));
+    assert!(
+        r.used && r.remember.is_empty(),
+        "display state is not saved"
+    );
+    assert!(b.red().abs() < 1.0, "still on the grey");
+    b.pointer(Pointer::Move([-500.0, -500.0]));
+    assert!(
+        b.red() < -43.0,
+        "held inside at the left edge: {:?}",
+        b.reading()
+    );
+    b.pointer(Pointer::Move([5000.0, 5000.0]));
+    assert!(
+        b.red() > 43.0,
+        "held inside at the right edge: {:?}",
+        b.reading()
+    );
+    b.pointer(Pointer::Up);
+}
+
+#[test]
+fn the_box_sits_on_the_pixels_under_the_pointer_at_any_zoom() {
+    let mut b = Bench::new("wb-zoom-click", None);
+    b.chip_on();
+    // A cool stripe 32 columns wide in a warm card.
+    b.play(
+        PW,
+        PH,
+        &card(|x, _| if (100..132).contains(&x) { COOL } else { WARM }),
+    );
+    b.set.set_zoom(0, AREA, 1.0, 400.0);
+    // At 400 % the Panel's middle is source column 96, so column 116 (the stripe's middle) is 80 pixels right of it.
+    let middle = [AREA[0] + AREA[2] / 2.0, AREA[1] + AREA[3] / 2.0];
+    b.pointer(Pointer::Down([middle[0] + 80.0, middle[1]]));
+    assert!(b.red() < -40.0, "on the stripe: {:?}", b.reading());
+    b.pointer(Pointer::Up);
+    b.pointer(Pointer::Down([middle[0] - 80.0, middle[1]]));
+    assert!(b.red() > 40.0, "off it: {:?}", b.reading());
+    b.pointer(Pointer::Up);
+}
+
+#[test]
+fn the_box_stays_put_as_frames_and_the_grade_change() {
+    let mut b = Bench::new("wb-stays", None);
+    b.chip_on();
+    b.play(PW, PH, &halves());
+    let to = b.at(40.0, 54.0);
+    b.pointer(Pointer::Down(to));
+    b.pointer(Pointer::Up);
+    assert!(b.red() > 40.0);
+    // The grade flips: the left is now cool. The box is still on the left.
+    b.play(PW, PH, &card(|x, _| if x < 96 { COOL } else { WARM }));
+    assert!(b.red() < -40.0, "{:?}", b.reading());
+}
+
+#[test]
+fn the_loupe_and_the_box_do_not_fight_over_a_drag() {
+    let mut b = Bench::new("wb-loupe", None);
+    b.chip_on();
+    b.play(PW, PH, &halves());
+    b.settings.lock().unwrap().set(NAME, "loupe", "on");
+    b.rig.step(&mut b.feed);
+    b.render();
+    let loupe = b.view.drawn().expect("the Loupe is on").loupe;
+    let inside = |r: [f32; 4], p: [f32; 2]| {
+        p[0] >= r[0] && p[0] < r[0] + r[2] && p[1] >= r[1] && p[1] < r[1] + r[3]
+    };
+    let middle = [loupe[0] + loupe[2] / 2.0, loupe[1] + loupe[3] / 2.0];
+    let before = b.reading();
+    // Dragging the Loupe leaves the box where it was.
+    assert!(b.pointer(Pointer::Down(middle)).used);
+    b.pointer(Pointer::Move([middle[0] - 40.0, middle[1] - 20.0]));
+    b.pointer(Pointer::Up);
+    assert_eq!(b.reading(), before, "the box did not move with the Loupe");
+    b.render();
+    let moved = b.view.drawn().unwrap().loupe;
+    assert_ne!(moved, loupe, "the Loupe moved");
+    // A click off the Loupe moves the box and leaves the Loupe.
+    let to = [40.0, 70.0]
+        .into_iter()
+        .map(|y| b.at(40.0, y))
+        .find(|p| !inside(moved, *p))
+        .expect("a spot off the Loupe");
+    assert!(b.pointer(Pointer::Down(to)).used);
+    b.pointer(Pointer::Move([to[0] + 5.0, to[1]]));
+    b.pointer(Pointer::Up);
+    assert!(b.red() > 40.0, "{:?}", b.reading());
+    b.render();
+    assert_eq!(b.view.drawn().unwrap().loupe, moved, "the Loupe stayed");
+}

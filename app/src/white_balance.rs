@@ -88,12 +88,34 @@ pub fn read(
     })
 }
 
-/// The box on a `size` (width, height) picture, as left, top, width, height in source pixels, top row first: at the
-/// picture's centre, wholly inside it.
-pub fn region(size: [u32; 2]) -> [u32; 4] {
+/// The picture's centre as a share of its width and height: where the box starts on each launch.
+pub const CENTRE: [f32; 2] = [0.5, 0.5];
+
+/// The box on a `size` (width, height) picture with its middle at `centre` (a share of the picture, top left
+/// first), as left, top, width, height in source pixels, top row first: wholly inside the picture, so a centre near
+/// an edge gives the box that touches it.
+pub fn region(size: [u32; 2], centre: [f32; 2]) -> [u32; 4] {
     let side = |n: u32| (2 * HALF).min(n);
     let (w, h) = (side(size[0]), side(size[1]));
-    [(size[0] - w) / 2, (size[1] - h) / 2, w, h]
+    let left = |at: f32, extent: u32, side: u32| {
+        ((at * extent as f32 - side as f32 / 2.0).round().max(0.0) as u32).min(extent - side)
+    };
+    [
+        left(centre[0], size[0], w),
+        left(centre[1], size[1], h),
+        w,
+        h,
+    ]
+}
+
+/// `centre` moved to where the box actually sits on a `size` picture (see [`region`]), so a drag past an edge has no
+/// dead zone to come back across.
+pub fn clamp_centre(size: [u32; 2], centre: [f32; 2]) -> [f32; 2] {
+    let [x, y, w, h] = region(size, centre);
+    [
+        (x as f32 + w as f32 / 2.0) / size[0] as f32,
+        (y as f32 + h as f32 / 2.0) / size[1] as f32,
+    ]
 }
 
 /// Where the box is on screen: `region` (see [`region`]) of a `size` picture shown as `view` places it. `None`
@@ -220,9 +242,19 @@ pub fn layout(area: [f32; 4], scale: f32, reading: &Reading) -> Option<Layout> {
     })
 }
 
-#[derive(Default)]
 struct Shared {
     reading: Option<Reading>,
+    /// Where the box is, as a share of the picture: display state, never saved, the centre on each launch.
+    centre: [f32; 2],
+}
+
+impl Default for Shared {
+    fn default() -> Shared {
+        Shared {
+            reading: None,
+            centre: CENTRE,
+        }
+    }
 }
 
 /// The small GPU read of the box. Cheap to clone: the Feed thread records, the window thread looks.
@@ -245,6 +277,16 @@ impl Probe {
         self.shared.lock().unwrap().reading
     }
 
+    /// Where the box is, as a share of the picture (top left first).
+    pub fn centre(&self) -> [f32; 2] {
+        self.shared.lock().unwrap().centre
+    }
+
+    /// Put the box's middle at `centre` (as far as the picture allows). The reading follows the next record.
+    pub fn set_centre(&self, centre: [f32; 2]) {
+        self.shared.lock().unwrap().centre = centre;
+    }
+
     /// Forget the reading (the readout was switched off).
     pub fn clear(&self) {
         self.shared.lock().unwrap().reading = None;
@@ -253,16 +295,30 @@ impl Probe {
     /// Record into `encoder`, after the frame is on the GPU, a copy of the box out of `frame`; the reading follows
     /// when the GPU has finished it (no waiting here). `span` is the code scale of the Levels.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame, span: f64) {
-        let [x, y, w, h] = region([frame.width, frame.height]);
+        self.record_texture(
+            encoder,
+            &frame.texture,
+            [frame.width, frame.height],
+            frame.bottom_up,
+            span,
+        );
+    }
+
+    /// As [`record`](Self::record) for a picture already on the GPU, as when the box moves with no new frame.
+    pub fn record_texture(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        size: [u32; 2],
+        bottom_up: bool,
+        span: f64,
+    ) {
+        let [x, y, w, h] = region(size, self.centre());
         if w == 0 || h == 0 {
             return;
         }
         // The texture's first row is the picture's bottom when the Sender wrote it so.
-        let row = if frame.bottom_up {
-            frame.height - y - h
-        } else {
-            y
-        };
+        let row = if bottom_up { size[1] - y - h } else { y };
         let row_bytes = (w * 16).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("white balance box"),
@@ -272,7 +328,7 @@ impl Probe {
         });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &frame.texture,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x, y: row, z: 0 },
                 aspect: wgpu::TextureAspect::All,
@@ -334,9 +390,9 @@ mod tests {
 
     #[test]
     fn the_box_is_at_the_centre_and_never_bigger_than_the_picture() {
-        assert_eq!(region([64, 64]), [16, 16, 32, 32]);
-        assert_eq!(region([1920, 1080]), [944, 524, 32, 32]);
-        assert_eq!(region([10, 6]), [0, 0, 10, 6]);
+        assert_eq!(region([64, 64], CENTRE), [16, 16, 32, 32]);
+        assert_eq!(region([1920, 1080], CENTRE), [944, 524, 32, 32]);
+        assert_eq!(region([10, 6], CENTRE), [0, 0, 10, 6]);
     }
 
     #[test]
