@@ -20,7 +20,10 @@
 //! average) the run is playback again and shown.
 //!
 //! - **Repeat render** (same Sender instance, same frame number as the previous render): the picture is updated,
-//!   because a grade may have changed, but it is not a new Viewer Frame.
+//!   because a grade may have changed, but it is not a new Viewer Frame. A repeat never postpones the release of
+//!   a held frame (the hold counts from the newest render that was not a repeat), and a repeat arriving after
+//!   that hold is shown at once: dragging a grade on a paused frame renders it every 20 ms, and the picture and
+//!   scopes follow the drag (#104 follow-up).
 //! - **A new run is verified first**: its newest frame is held back (nothing is shown) until the run has lasted
 //!   [`verify_ns`] without being a cache fill, its recent frames arriving one at a time (then it is playback, and from then on every frame is shown at once),
 //!   or it ends (then it was the user, a step or a scrub, and its newest frame is shown), or it turns out to be a
@@ -111,7 +114,11 @@ struct Run {
     /// (frame number, render time) of the newest frames, oldest first, at most [`WINDOW`].
     recent: std::collections::VecDeque<(f64, u64)>,
     last_time: f64,
+    /// Render time of the newest render of the run, repeats included: the run's liveness.
     last_ns: u64,
+    /// Render time of the newest render that was not a repeat: what the hold is counted from, so repeats of a
+    /// paused frame (a grade being dragged) cannot keep postponing its release.
+    fresh_ns: u64,
     /// +1 or -1 once known.
     direction: f64,
     state: State,
@@ -182,6 +189,7 @@ impl Run {
     fn push(&mut self, frame_time: f64, render_ns: u64) {
         self.last_time = frame_time;
         self.last_ns = render_ns;
+        self.fresh_ns = render_ns;
         if self.recent.len() == WINDOW
             && let Some((t, n)) = self.recent.pop_front()
         {
@@ -233,6 +241,14 @@ impl<T> ViewerGate<T> {
             self.counts.repeat_renders += 1;
             run.last_ns = run.last_ns.max(timing.render_ns);
             match run.state {
+                State::Verifying
+                    if !run.fragment && timing.render_ns >= run.fresh_ns + hold_ns(run.period) =>
+                {
+                    // The frame was already shown after its hold (a paused playhead): this render carries a
+                    // changed grade, so it is shown at once, however often they come.
+                    self.held = None;
+                    show.push(frame);
+                }
                 State::Verifying => self.held = Some(frame),
                 State::Showing => show.push(frame),
                 State::Fill => self.counts.cache_renders_ignored += 1,
@@ -298,6 +314,7 @@ impl<T> ViewerGate<T> {
             clock: timing.render_ns as f64,
             last_time: timing.frame_time,
             last_ns: timing.render_ns,
+            fresh_ns: timing.render_ns,
             direction: 0.0,
             state: State::Verifying,
             fragment,
@@ -309,7 +326,7 @@ impl<T> ViewerGate<T> {
     pub fn tick(&mut self, now_ns: u64, show: &mut Vec<T>) {
         if self.held.is_some()
             && self.run.as_ref().is_some_and(|r| {
-                r.state == State::Verifying && now_ns >= r.last_ns + hold_ns(r.period)
+                r.state == State::Verifying && now_ns >= r.fresh_ns + hold_ns(r.period)
             })
         {
             // The run paused without being a cache fill: the user stepped or scrubbed. Show where it got to. The
@@ -798,5 +815,39 @@ mod tests {
         let shown = replay(&step);
         assert_eq!(shown.len(), 1);
         assert!((shown[0].1 - step[0].read_ns) / 1_000_000 <= 50);
+    }
+
+    #[test]
+    fn grading_a_paused_frame_updates_the_picture_while_the_drag_goes_on() {
+        // The playhead rests on one frame; dragging a grade slider makes Resolve render that frame again every
+        // 20 ms for a second. Each repeat carries the new grade, so the picture must follow within about a hold,
+        // not only once the drag stops.
+        let mut evs = run(3000.0, 1, 1.0, 40, 25.0);
+        for k in 1..=50u64 {
+            let ns = evs[0].render_ns + k * 20_000_000;
+            evs.push(Ev {
+                seq: 3000 + k,
+                instance: 1,
+                time: 3000.0,
+                rate: 25.0,
+                render_ns: ns,
+                read_ns: ns + 1_000_000,
+            });
+        }
+        let shown = replay(&evs);
+        let first_second: Vec<_> = shown
+            .iter()
+            .filter(|(_, at)| *at < evs[0].read_ns + 1_000_000_000)
+            .collect();
+        assert!(
+            first_second.len() >= 40,
+            "{} of 51 renders shown during the drag",
+            first_second.len()
+        );
+        // The newest render of the drag is on screen within a hold of arriving.
+        for i in 1..evs.len() {
+            let wait = latency_ms(&evs, &shown, i);
+            assert!(wait <= 60, "repeat {i} shown {wait} ms after it arrived");
+        }
     }
 }

@@ -24,3 +24,10 @@ What ticket #104 showed on 2026-11-18 by replaying the scrub recorded for #103 t
 
 - The recording holds no deliberate cache fill: the fill rule is checked by the synthetic fill and by the three fill-like stretches. A fill at UHD that renders slower than 12.5 ms a frame is shown (the known limit, widened). A person at Resolve should record one (#139).
 - How a followed scrub looks in the Window at real sizes.
+
+## Follow-up: grading a paused frame (repeat renders)
+
+- **Symptom:** with the playhead paused on one frame, dragging a grading control (Temp, Offset) left the picture and scopes frozen until the drag stopped. Picker moves were instant.
+- **Cause:** a grade change makes Resolve render the same frame again every ~20 ms. A lone frame never leaves the verifying state, and each repeat pushed the run's last render time forward, so the hold (a period, at least 40 ms) never elapsed while repeats kept coming. A gate test (a lone frame, then repeats every 20 ms for a second) showed 0 of 51 renders on screen.
+- **Fix:** the hold counts from the newest render that was not a repeat, and a repeat arriving after that hold is shown at once. The run's liveness (does the next frame follow on) still counts repeats. Repeats during a cache fill are still ignored, and a fragment of a fill still shows nothing.
+- **Not verified:** in Resolve, that the Scopes follow a Temp or Offset drag on a paused frame.
