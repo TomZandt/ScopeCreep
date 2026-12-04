@@ -8,6 +8,7 @@ pub mod auto_resize;
 pub mod black_and_white;
 pub mod build_info;
 pub mod channel_view;
+pub mod chart_quad;
 pub mod cie;
 pub mod colour_setup;
 pub mod commands;
