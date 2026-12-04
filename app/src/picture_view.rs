@@ -4,15 +4,20 @@
 //! `output_conversion` makes from it, drawn scaled to fit. Nothing else is done to it: the Output Colour Space
 //! values go to the screen as they are (clamped to 0..1 by the display surface, which is not sRGB-encoded for
 //! that reason).
+use crate::display::ScaleText;
 use crate::display::{Display, DisplayContext, LoupeDrawn, Pointer, PointerResult};
+use crate::flat_rects::FlatRects;
 use crate::gpu_frame::GpuFrame;
 use crate::loupe::{self, Loupe};
 use crate::output_conversion::Plan;
 use crate::picture_stage::{PictureStage, Rule};
 use crate::settings::SettingDef;
+use crate::style;
 use crate::toolbar::{
-    CHANNEL_DEF, CHANNEL_SETTING, CHANNEL_TOOLBAR, LOUPE_DEF, LOUPE_TOOLBAR, ToolbarDef, channel_of,
+    CHANNEL_DEF, CHANNEL_SETTING, CHANNEL_TOOLBAR, LOUPE_DEF, LOUPE_TOOLBAR, ToolbarDef,
+    WHITE_BALANCE_DEF, WHITE_BALANCE_SETTING, WHITE_BALANCE_TOOLBAR, channel_of,
 };
+use crate::white_balance::{self, Probe};
 use crate::zoom::{PanelZoom, PictureZoom};
 use std::sync::{Arc, Mutex};
 
@@ -33,9 +38,18 @@ fn colour(uv: vec2<f32>) -> vec3<f32> {
 "#;
 
 /// The channel is Y R G B chips on the title bar, none lit (colour) by default; the Loupe is a chip after them, off
-/// by default, with its size in the popover (#161).
-pub static SETTINGS: [SettingDef; 3] = [CHANNEL_DEF, LOUPE_DEF, loupe::SIZE_SETTING];
-pub static TOOLBAR: [ToolbarDef; 2] = [CHANNEL_TOOLBAR[0], LOUPE_TOOLBAR[0]];
+/// by default, with its size in the popover (#161); the White Balance chip follows the Loupe (#316).
+pub static SETTINGS: [SettingDef; 4] = [
+    CHANNEL_DEF,
+    LOUPE_DEF,
+    loupe::SIZE_SETTING,
+    WHITE_BALANCE_DEF,
+];
+pub static TOOLBAR: [ToolbarDef; 3] = [
+    CHANNEL_TOOLBAR[0],
+    LOUPE_TOOLBAR[0],
+    WHITE_BALANCE_TOOLBAR[0],
+];
 
 /// What the last [`DisplayContext`] set for drawing.
 #[derive(Clone, Copy)]
@@ -45,6 +59,10 @@ struct Look {
     channel: f32,
     /// The Loupe is on: it is drawn and takes the pointer.
     loupe: bool,
+    /// The White Balance box and readout are on.
+    white_balance: bool,
+    /// The code scale of the project's Levels, for the readout.
+    span: f64,
 }
 
 /// The Picture View's GPU state. Cheap to clone: the Feed thread uploads frames through one clone while the
@@ -53,6 +71,9 @@ struct Look {
 pub struct PictureView {
     stage: PictureStage,
     loupe: Loupe,
+    /// The White Balance box's reading, and the rectangles its readout is drawn with.
+    probe: Probe,
+    flat: Arc<Mutex<FlatRects>>,
     /// The Colour Setup and conversion part of the label, from the last [`DisplayContext`].
     label_tail: Arc<Mutex<String>>,
     look: Arc<Mutex<Look>>,
@@ -83,12 +104,16 @@ impl PictureView {
         let view = PictureView {
             stage,
             loupe,
+            probe: Probe::new(device),
+            flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
             label_tail: Arc::new(Mutex::new(String::new())),
             zoom: PanelZoom::default(),
             look: Arc::new(Mutex::new(Look {
                 weights: crate::measurement::REC709_LUMA.map(|v| v as f32),
                 channel: 0.0,
                 loupe: false,
+                white_balance: false,
+                span: white_balance::span(crate::colour_setup::Levels::Video),
             })),
         };
         // Only the label's tail: the Loupe takes its remembered state from the first real `configure`.
@@ -100,6 +125,10 @@ impl PictureView {
     /// the Feed thread.
     pub fn show(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame) {
         self.stage.show(encoder, frame);
+        let look = *self.look.lock().unwrap();
+        if look.white_balance {
+            self.probe.record(encoder, frame, look.span);
+        }
     }
 
     /// What was done to the picture, and how far it can be trusted (ticket #17): never more than is proven.
@@ -130,6 +159,84 @@ impl PictureView {
         }
     }
 
+    /// The readout under `area` at `scale`, while White Balance is on, a frame has arrived and the box has a reading.
+    fn readout(&self, area: [f32; 4], scale: f32) -> Option<white_balance::Layout> {
+        if !self.look.lock().unwrap().white_balance || !self.stage.has_picture() {
+            return None;
+        }
+        white_balance::layout(area, scale, &self.probe.reading()?)
+    }
+
+    /// The box and the readout over the picture (nothing while White Balance is off or before a frame).
+    fn draw_white_balance(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        area: [f32; 4],
+        surface: [f32; 2],
+        scale: f32,
+    ) {
+        if !self.look.lock().unwrap().white_balance || area[2] < 1.0 || area[3] < 1.0 {
+            return;
+        }
+        let Some(size) = self.stage.size() else {
+            return;
+        };
+        let mut rects: Vec<([f32; 4], [f32; 4])> = Vec::new();
+        let region = white_balance::region(size);
+        let view = self
+            .zoom
+            .model()
+            .view(crate::zoom::Geometry::new(area, size, 0.0));
+        if let Some(b) = view.and_then(|v| white_balance::screen_box(&v, size, region)) {
+            // A light outline with a dark one inside it, so the box shows on any picture.
+            let weight = (style::LINE_WEIGHT * scale).round().max(1.0);
+            for (ring, colour) in [(0.0, style::STATE_ON), (weight, style::SURFACE_WINDOW)] {
+                let (l, t, w, h) = (
+                    b[0] - weight + ring,
+                    b[1] - weight + ring,
+                    b[2] + 2.0 * (weight - ring),
+                    b[3] + 2.0 * (weight - ring),
+                );
+                for edge in [
+                    [l, t, w, weight],
+                    [l, t + h - weight, w, weight],
+                    [l, t + weight, weight, h - 2.0 * weight],
+                    [l + w - weight, t + weight, weight, h - 2.0 * weight],
+                ] {
+                    rects.push((edge, style::rgba(colour)));
+                }
+            }
+        }
+        if let Some(layout) = self.readout(area, scale) {
+            let mut backdrop = style::rgba(style::SURFACE_MENU);
+            backdrop[3] = style::WB_BACKDROP_ALPHA;
+            rects.push((layout.backdrop, backdrop));
+            rects.push((layout.zero, style::rgba(style::LINE_RULE)));
+            for (bar, colour) in &layout.bars {
+                rects.push((*bar, style::rgba(*colour)));
+            }
+        }
+        let mut flat = self.flat.lock().unwrap();
+        flat.set(surface, &rects);
+        flat.draw(pass);
+    }
+
+    /// For tests: what the box reads now, in codes (R, G, B), `None` while it is off or has no reading.
+    pub fn white_balance_reading(&self) -> Option<[f64; 3]> {
+        if self.look.lock().unwrap().white_balance {
+            self.probe.reading().map(|r| r.offset)
+        } else {
+            None
+        }
+    }
+
+    /// For tests: the numbers and words of the readout as the Panel says them, none while it is not drawn.
+    pub fn readout_words(&self, area: [f32; 4], scale: f32) -> Vec<String> {
+        self.readout(area, scale)
+            .map(|l| l.texts.into_iter().map(|t| t.text).collect())
+            .unwrap_or_default()
+    }
+
     /// The size of the frame on screen (width, height), once one has arrived: the window lays the panels out in
     /// its shape, so they follow a change of timeline resolution.
     pub fn frame_size(&self) -> Option<[u32; 2]> {
@@ -158,15 +265,24 @@ impl Display for PictureView {
 
     fn configure(&self, context: &DisplayContext) {
         *self.label_tail.lock().unwrap() = Self::label_tail(context);
-        let [r, g, b] =
-            crate::output_conversion::measurement(context.colour_setup.clone(), context.luma)
-                .weights();
+        let measurement =
+            crate::output_conversion::measurement(context.colour_setup.clone(), context.luma);
+        let [r, g, b] = measurement.weights();
         let channel = channel_of(context.settings.get(CHANNEL_SETTING).map(String::as_str))
             .map_or(0.0, |c| c.shader);
+        let white_balance = context
+            .settings
+            .get(WHITE_BALANCE_SETTING)
+            .is_some_and(|v| v == "on");
+        if !white_balance {
+            self.probe.clear();
+        }
         *self.look.lock().unwrap() = Look {
             weights: [r as f32, g as f32, b as f32],
             channel,
             loupe: loupe::is_on(&context.settings),
+            white_balance,
+            span: white_balance::span(measurement.levels),
         };
         self.loupe.configure(&context.settings);
     }
@@ -213,6 +329,10 @@ impl Display for PictureView {
         Some(self)
     }
 
+    fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<ScaleText> {
+        self.readout(area, scale).map_or(Vec::new(), |l| l.texts)
+    }
+
     fn label(&self) -> String {
         Self::label_with(self.frame_size(), &self.label_tail.lock().unwrap())
     }
@@ -228,6 +348,7 @@ impl Display for PictureView {
         ];
         self.stage
             .draw_zoomed(pass, area, surface, &values, None, &self.zoom.model());
+        self.draw_white_balance(pass, area, surface, scale);
         if look.loupe
             && area[2] >= 1.0
             && area[3] >= 1.0

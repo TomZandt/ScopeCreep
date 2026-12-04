@@ -266,6 +266,17 @@ pub const SPACE_POPOVER_LABEL: f32 = 128.0;
 /// A tooltip's padding and its gap from what it names.
 pub const SPACE_TOOLTIP_PAD: f32 = 6.0;
 pub const SPACE_TOOLTIP_GAP: f32 = 6.0;
+/// The White Balance readout drawn on the picture (#316): its padding and the gap between its parts, the width of
+/// a channel letter, half the bar track (a bar from the centre zero to either side), a bar's thickness, the width
+/// of a number ("Neutral" is the longest), the gap between rows, and how solid the backdrop is.
+pub const SPACE_WB_PAD: f32 = 6.0;
+pub const SPACE_WB_GAP: f32 = 6.0;
+pub const SPACE_WB_LETTER: f32 = 12.0;
+pub const SPACE_WB_TRACK_HALF: f32 = 56.0;
+pub const SPACE_WB_BAR: f32 = 8.0;
+pub const SPACE_WB_NUMBER: f32 = 60.0;
+pub const SPACE_WB_ROW_GAP: f32 = 4.0;
+pub const WB_BACKDROP_ALPHA: f32 = 0.82;
 /// The top bar and the bars' side padding (the title bar is SPACE_TITLE_BAR above).
 pub const SPACE_TOP_BAR: f32 = 32.0;
 pub const SPACE_BAR_PAD: f32 = 12.0;

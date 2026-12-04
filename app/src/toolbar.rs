@@ -190,6 +190,35 @@ pub static LOUPE_TOOLBAR: [ToolbarDef; 1] = [ToolbarDef {
     }],
 }];
 
+/// The Channel Viewer's White Balance toggle (#316): off by default; a box at the picture's centre and a readout of
+/// how far each channel is from the patch's average.
+pub const WHITE_BALANCE_SETTING: &str = "white_balance";
+pub const WHITE_BALANCE_DEF: SettingDef = SettingDef {
+    key: WHITE_BALANCE_SETTING,
+    label: "White Balance",
+    amount: None,
+    choices: &[
+        Choice {
+            value: TOGGLE_OFF,
+            text: "Off",
+        },
+        Choice {
+            value: "on",
+            text: "On",
+        },
+    ],
+};
+pub static WHITE_BALANCE_TOOLBAR: [ToolbarDef; 1] = [ToolbarDef {
+    key: WHITE_BALANCE_SETTING,
+    mode: ChipMode::Toggle,
+    chips: &[ToolbarChip {
+        value: "on",
+        text: "WB",
+        tooltip: "White Balance: how far each channel is from the patch's average",
+        channel: None,
+    }],
+}];
+
 /// One chip: the setting's choice it selects, the letter on it, what hovering it says, and the colour it takes
 /// when on (neutral accent when `None`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

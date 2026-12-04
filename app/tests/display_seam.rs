@@ -342,7 +342,7 @@ fn the_waveform_offers_luma_weights_and_the_first_is_from_primaries() {
             .iter()
             .map(|d| d.key)
             .collect::<Vec<_>>(),
-        ["channel", "loupe", "size"]
+        ["channel", "loupe", "size", "white_balance"]
     );
     assert_eq!(
         b.set
