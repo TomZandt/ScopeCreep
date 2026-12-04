@@ -184,7 +184,7 @@ pub static LOUPE_TOOLBAR: [ToolbarDef; 1] = [ToolbarDef {
     mode: ChipMode::Toggle,
     chips: &[ToolbarChip {
         value: "on",
-        text: "L",
+        text: "Loupe",
         tooltip: "Loupe: drag it, scroll over it to zoom",
         channel: None,
     }],

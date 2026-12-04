@@ -251,7 +251,7 @@ fn the_clean_picture_and_skin_tone_start_in_colour_and_arri_and_stops_start_grey
     assert_eq!(
         (chips, on),
         (
-            ["Y", "R", "G", "B", "L"].map(String::from).to_vec(),
+            ["Y", "R", "G", "B", "Loupe"].map(String::from).to_vec(),
             vec![false; 5]
         )
     );
@@ -455,7 +455,7 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            bar(212.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
@@ -512,9 +512,9 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            // Five chips in two groups, the settings button and the pads take 204 px, and the view block and its
+            // Five chips in two groups, the settings button and the pads take 232 px, and the view block and its
             // rule the rest; the Panel's border takes 2 more.
-            bar(212.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
@@ -524,7 +524,7 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
                 .iter()
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>(),
-            ["Y", "R", "G", "B", "L"]
+            ["Y", "R", "G", "B", "Loupe"]
         );
         assert!(toolbar.collapsed.is_empty());
         assert_eq!(popover, ["size"], "the popover is as before");

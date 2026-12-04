@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+- The Channel Viewer's Loupe chip now says "Loupe" instead of "L". It is wider, so the chips need a Panel about 28 px wider before one drops into the settings popover.
+
 ## [0.5.2] - 2026-11-30
 
 ### Added
