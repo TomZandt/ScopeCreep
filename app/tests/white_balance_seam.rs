@@ -524,8 +524,8 @@ fn small_medium_and_large_change_the_area_averaged_and_the_readout_follows() {
     );
     assert!(medium[0] > small[0] + 1.0, "medium: {medium:?}");
     assert!(large[0] > medium[0] + 1.0, "large: {large:?}");
-    // 0.06 x 876 / 1.5 ... the whole warm card reads +/-35 codes at most; a 64 px box is mostly warm.
-    assert!(large[0] < 36.0);
+    // The whole warm card reads about +52 codes (0.06 of 0.876 per code); a 64 px box is mostly warm.
+    assert!(large[0] < 53.0, "large: {large:?}");
     let again = reads(&mut b, Some("medium"));
     assert_eq!(again, medium, "back to medium reads as before");
     let words = b.words();
