@@ -342,13 +342,7 @@ fn the_waveform_offers_luma_weights_and_the_first_is_from_primaries() {
             .iter()
             .map(|d| d.key)
             .collect::<Vec<_>>(),
-        [
-            "channel",
-            "loupe",
-            "size",
-            "white_balance",
-            "white_balance_size"
-        ]
+        ["channel", "loupe", "size"]
     );
     assert_eq!(
         b.set
@@ -356,8 +350,8 @@ fn the_waveform_offers_luma_weights_and_the_first_is_from_primaries() {
             .iter()
             .map(|d| d.key)
             .collect::<Vec<_>>(),
-        ["size", "white_balance_size"],
-        "the clean picture's menu holds the Loupe size and the White Balance box size"
+        ["size"],
+        "the clean picture's menu holds the Loupe size only"
     );
 }
 

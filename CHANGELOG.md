@@ -6,10 +6,6 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
-### Added
-- The Channel Viewer has a White Balance chip (WB) beside Loupe, off by default. On, a box sits at the centre of the picture and three bars from a centre zero show how far R, G and B are from the patch's own average, each with its number in codes of the Scopes' scale (so a neutral patch reads 0, 0, 0 at any brightness, and "Neutral" shows within one code). Clipped pixels are left out, it follows grading in Resolve live, and it only measures: nothing is written to Resolve. The box size (small, medium or large, medium by default: 16, 32 or 64 source pixels a side) is a row in the Channel Viewer's settings popover; the chip and the size are remembered per Panel, and a saved value that makes no sense reads as off and medium.
-- The White Balance box moves: click anywhere on the picture, or drag the box, to put it on a grey card or a wall. It stays inside the picture, sits on the pixels under the pointer at any zoom and pan, stays put as the clip plays and the grade changes, and starts at the centre on each launch. With the Loupe on, a drag that starts on the Loupe moves the Loupe.
-
 ### Fixed
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 

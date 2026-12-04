@@ -251,10 +251,8 @@ fn the_clean_picture_and_skin_tone_start_in_colour_and_arri_and_stops_start_grey
     assert_eq!(
         (chips, on),
         (
-            ["Y", "R", "G", "B", "Loupe", "WB"]
-                .map(String::from)
-                .to_vec(),
-            vec![false; 6]
+            ["Y", "R", "G", "B", "Loupe"].map(String::from).to_vec(),
+            vec![false; 5]
         )
     );
     assert_eq!(
@@ -311,7 +309,7 @@ fn the_clean_picture_channel_chips_switch_turn_off_on_a_second_click_and_are_rem
     };
     click(&mut s, 3);
     let back = PanelSettings::from_text(&s.to_text());
-    assert_eq!(on(&back), [false, false, false, true, false, false]);
+    assert_eq!(on(&back), [false, false, false, true, false]);
     assert_eq!(
         Toolbar::new(
             &skin_tone_view::TOOLBAR,
@@ -324,11 +322,11 @@ fn the_clean_picture_channel_chips_switch_turn_off_on_a_second_click_and_are_rem
     click(&mut s, 1);
     assert_eq!(
         on(&s),
-        [false, true, false, false, false, false],
+        [false, true, false, false, false],
         "straight to another channel"
     );
     click(&mut s, 1);
-    assert_eq!(on(&s), [false; 6], "a second click is colour again");
+    assert_eq!(on(&s), [false; 5], "a second click is colour again");
 }
 
 // ---- small Panels (#171): chips that do not fit go to the popover, never past the title bar
@@ -405,17 +403,11 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
             "Channel Viewer",
         );
         assert!(toolbar.chips.is_empty(), "every chip gave way");
-        assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
+        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
         assert_eq!(
             popover,
-            [
-                "channel",
-                "loupe",
-                "white_balance",
-                "size",
-                "white_balance_size"
-            ],
-            "every collapsed choice is in the popover, before the sizes"
+            ["channel", "loupe", "size"],
+            "every collapsed choice is in the popover, before the Loupe size"
         );
         // The settings button is fixed at the right edge of the bar.
         let button = l.settings.unwrap();
@@ -446,13 +438,7 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
             .collect();
         assert_eq!(
             lit,
-            [
-                ("channel", "blue"),
-                ("loupe", "on"),
-                ("white_balance", "off"),
-                ("size", "medium"),
-                ("white_balance_size", "medium")
-            ]
+            [("channel", "blue"), ("loupe", "on"), ("size", "medium")]
         );
     }
 }
@@ -469,11 +455,11 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            bar(282.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
-        assert_eq!(toolbar.chips.len(), 6);
+        assert_eq!(toolbar.chips.len(), 5);
         assert_eq!(toolbar.hidden, 0);
         // Short of room for the five, with room for the "+N" chip: only it, never a part of the channel row.
         let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
@@ -491,16 +477,16 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
                 .iter()
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>(),
-            ["+6"]
+            ["+5"]
         );
-        assert_eq!(toolbar.hidden, 6);
+        assert_eq!(toolbar.hidden, 5);
         assert_eq!(toolbar.on, [false]);
         assert_eq!(
             toolbar.action(0),
             Some(&scopecreep::toolbar::ChipAction::More)
         );
         assert_eq!(toolbar.click(0), None, "it sets nothing");
-        assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
+        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
         // At the least Panel width there is no room even for "+N": the chips are in the settings and the bar
         // shows none.
         let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
@@ -513,61 +499,7 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
             "Channel Viewer",
         );
         assert!(toolbar.chips.is_empty());
-        assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
-    }
-}
-
-#[test]
-fn narrowing_the_channel_viewer_drops_wb_then_loupe_then_the_channel_row_and_the_bar_never_breaks()
-{
-    // Sweep the Panel from its widest toolbar down to the minimum width (#319, with the sixth chip, WB): at every
-    // width the bar holds (fit_inside checks the chips and the button lie inside it) and the chips leave a whole
-    // setting at a time, last in the bar first, so the "+N" chip always counts exactly what left.
-    let own = clean_picture(&[("channel", "blue")]);
-    let expected: [(&[&str], &[&str]); 4] = [
-        (&["Y", "R", "G", "B", "Loupe", "WB"], &[]),
-        (&["Y", "R", "G", "B", "Loupe", "+1"], &["white_balance"]),
-        (&["Y", "R", "G", "B", "+2"], &["loupe", "white_balance"]),
-        (&["+6"], &["channel", "loupe", "white_balance"]),
-    ];
-    for scale in [1.0, 2.0] {
-        let mut seen = [false; 4];
-        let mut width = 282.0 + components::TitleBar::view_reserve(1.0);
-        while width >= scopecreep::style::SPACE_MIN_PANEL_WIDTH {
-            let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
-            fit_inside(
-                &mut toolbar,
-                &picture_view::SETTINGS,
-                &picture_view::TOOLBAR,
-                bar(width, scale),
-                scale,
-                "Channel Viewer",
-            );
-            let shown: Vec<&str> = toolbar.chips.iter().map(|c| c.text.as_str()).collect();
-            if shown.is_empty() {
-                assert_eq!(toolbar.collapsed, ["channel", "loupe", "white_balance"]);
-            } else {
-                let state = expected
-                    .iter()
-                    .position(|(chips, collapsed)| {
-                        shown == *chips && toolbar.collapsed == *collapsed
-                    })
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "{shown:?} / {:?} at {width} is not a whole-setting step",
-                            toolbar.collapsed
-                        )
-                    });
-                seen[state] = true;
-            }
-            width -= 2.0;
-        }
-        // The "+1" step may be skipped: the "+N" chip is wider than the WB chip it replaces, so WB and the Loupe leave
-        // together there.
-        assert!(
-            seen[0] && seen[2] && seen[3],
-            "the full row, the channel row with +2 and +6 are reached at scale {scale}: {seen:?}"
-        );
+        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
     }
 }
 
@@ -580,9 +512,9 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            // Six chips in three groups, the settings button and the pads take 232 px, and the view block and its
+            // Five chips in two groups, the settings button and the pads take 232 px, and the view block and its
             // rule the rest; the Panel's border takes 2 more.
-            bar(282.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
@@ -592,14 +524,10 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
                 .iter()
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>(),
-            ["Y", "R", "G", "B", "Loupe", "WB"]
+            ["Y", "R", "G", "B", "Loupe"]
         );
         assert!(toolbar.collapsed.is_empty());
-        assert_eq!(
-            popover,
-            ["size", "white_balance_size"],
-            "the popover holds the two sizes"
-        );
+        assert_eq!(popover, ["size"], "the popover is as before");
     }
 }
 
@@ -654,11 +582,7 @@ fn at_the_minimum_panel_width_the_other_picture_panels_chips_overflow_into_the_p
 fn a_toolbars_chips_are_grouped_by_setting_with_a_gap_twice_that_within_a_group() {
     let own = clean_picture(&[]);
     let toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
-    assert_eq!(
-        toolbar.groups,
-        [0, 0, 0, 0, 1, 2],
-        "channels, the Loupe, then White Balance"
-    );
+    assert_eq!(toolbar.groups, [0, 0, 0, 0, 1], "channels, then the Loupe");
     for scale in [1.0, 2.0] {
         let rects =
             components::chip_row_grouped(&toolbar.chips, &toolbar.groups, [0.0, 0.0], scale);
@@ -672,7 +596,7 @@ fn a_toolbars_chips_are_grouped_by_setting_with_a_gap_twice_that_within_a_group(
         );
         assert!(
             (components::chip_row_width_grouped(&toolbar.chips, &toolbar.groups, scale)
-                - (rects[5][0] + rects[5][2]))
+                - (rects[4][0] + rects[4][2]))
                 .abs()
                 < 0.01
         );
@@ -745,8 +669,8 @@ fn the_channel_is_a_chip_not_a_popover_row() {
     let left = popover_defs(&picture_view::SETTINGS, &picture_view::TOOLBAR);
     assert_eq!(
         left.iter().map(|d| d.key).collect::<Vec<_>>(),
-        ["size", "white_balance_size"],
-        "the clean picture's popover holds the Loupe size and the White Balance box size"
+        ["size"],
+        "the clean picture's popover holds the Loupe size only"
     );
     assert_eq!(
         popover_defs(&stops_false_colour::SETTINGS, &stops_false_colour::TOOLBAR)
@@ -1294,90 +1218,4 @@ fn the_clean_picture_loupe_chip_is_off_by_default_toggles_is_remembered_and_tags
     s.set(name, k, v);
     assert!(!toolbar(&s).on[4], "a second click turns it off");
     assert!(!tags(&s).iter().any(|t| t.starts_with("Loupe")));
-}
-
-#[test]
-fn the_white_balance_chip_is_off_by_default_follows_the_loupe_toggles_and_is_remembered() {
-    let name = "Channel Viewer";
-    let mut s = PanelSettings::default();
-    let toolbar = |s: &PanelSettings| {
-        Toolbar::new(
-            &picture_view::TOOLBAR,
-            &s.resolve(name, &picture_view::SETTINGS),
-        )
-    };
-    let t = toolbar(&s);
-    assert_eq!(t.chips[4].text, "Loupe");
-    assert_eq!(t.chips[5].text, "WB", "beside the Loupe");
-    assert!(!t.on[5], "off by default");
-    assert!(
-        t.tooltips[5].starts_with("White Balance"),
-        "{}",
-        t.tooltips[5]
-    );
-    let (k, v) = t.click(5).unwrap();
-    s.set(name, k, v);
-    let back = PanelSettings::from_text(&s.to_text());
-    assert!(toolbar(&back).on[5], "on, and remembered");
-    assert!(!toolbar(&back).on[4], "the Loupe is its own chip");
-    let again = toolbar(&back);
-    let (k, v) = again.click(5).unwrap();
-    s.set(name, k, v);
-    assert!(!toolbar(&s).on[5], "a second click turns it off");
-}
-
-#[test]
-fn the_white_balance_box_size_is_a_popover_row_medium_by_default_remembered_and_rubbish_falls_back()
-{
-    let name = "Channel Viewer";
-    let row = |s: &PanelSettings| {
-        s.resolve(name, &picture_view::SETTINGS)
-            .get("white_balance_size")
-            .cloned()
-    };
-    let mut s = PanelSettings::default();
-    assert_eq!(row(&s).as_deref(), Some("medium"), "medium by default");
-    let def = picture_view::SETTINGS
-        .iter()
-        .find(|d| d.key == "white_balance_size")
-        .expect("a row for the box size");
-    assert_eq!(
-        def.choices.iter().map(|c| c.value).collect::<Vec<_>>(),
-        ["medium", "small", "large"]
-    );
-    assert!(
-        popover_defs(&picture_view::SETTINGS, &picture_view::TOOLBAR)
-            .iter()
-            .any(|d| d.key == "white_balance_size"),
-        "a row in the popover, not a chip"
-    );
-    // Per Panel, and it survives a restart together with the chip.
-    s.set(name, "white_balance_size", "large");
-    s.set(name, "white_balance", "on");
-    s.set("Channel Viewer 2", "white_balance_size", "small");
-    let back = PanelSettings::from_text(&s.to_text());
-    assert_eq!(row(&back).as_deref(), Some("large"));
-    let on = Toolbar::new(
-        &picture_view::TOOLBAR,
-        &back.resolve(name, &picture_view::SETTINGS),
-    )
-    .on[5];
-    assert!(on, "the chip state is remembered beside the size");
-    assert_eq!(
-        back.resolve("Channel Viewer 2", &picture_view::SETTINGS)
-            .get("white_balance_size")
-            .map(String::as_str),
-        Some("small"),
-        "per Panel"
-    );
-    // Rubbish falls back to off and medium.
-    let rubbish = PanelSettings::from_text(
-        "Channel Viewer\twhite_balance_size\thuge\nChannel Viewer\twhite_balance\tmaybe\n",
-    );
-    assert_eq!(row(&rubbish).as_deref(), Some("medium"));
-    let t = Toolbar::new(
-        &picture_view::TOOLBAR,
-        &rubbish.resolve(name, &picture_view::SETTINGS),
-    );
-    assert!(!t.on[5], "off");
 }

@@ -411,11 +411,6 @@ _Avoid_: Scope (for false colour), filter, LUT view
 **Highlight Neutrals** (shown as Neutrals):
 A Picture View that shows the Output picture in Luma grey and pixels whose red, green and blue are nearly equal (within a tolerance, a share of the full signal range, 3 % by default) in green, for checking that whites and greys are balanced.
 _Avoid_: White balance check, neutral finder
-
-**White Balance** (chip "WB"):
-A Channel Viewer toolbar chip (off by default) that puts a box on the picture and shows, as three bars from a centre zero with a number beside each, how far the box's red, green and blue are from the patch's own average, in codes of the Scopes' scale (so a neutral patch reads 0, 0, 0 at any brightness, and says "Neutral" within one code). The box is moved by a click on the picture or a drag and is 16, 32 or 64 source pixels a side (small, medium, large from the popover). Clipped pixels are left out. It is a measurement only: nothing is written to Resolve and it names no Temp or Tint, since a cast can be fixed with gain, offset or a curve as well.
-_Avoid_: White balance picker, Neutral finder (that is Highlight Neutrals), Kelvin, Temp and Tint readout
-
 **Black and white**:
 The Picture View that shows the Output picture as greys equal to Luma, with the same weights as the waveform (including its luma weights setting), so a grey on screen lines up with its trace. Not in the Window: the Channel Viewer's Y chip does its job (code and tests kept).
 _Avoid_: Greyscale, desaturated view, monochrome
