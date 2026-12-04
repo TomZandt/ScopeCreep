@@ -208,6 +208,7 @@ impl Warning {
 pub struct GamutWarning {
     stage: PictureStage,
     warning: Arc<Mutex<Warning>>,
+    zoom: crate::zoom::PanelZoom,
 }
 
 impl GamutWarning {
@@ -230,7 +231,18 @@ impl GamutWarning {
         GamutWarning {
             stage,
             warning: Arc::new(Mutex::new(Warning::default())),
+            zoom: Default::default(),
         }
+    }
+}
+
+impl crate::zoom::PictureZoom for GamutWarning {
+    fn panel_zoom(&self) -> &crate::zoom::PanelZoom {
+        &self.zoom
+    }
+
+    fn picture_size(&self) -> Option<[u32; 2]> {
+        self.stage.size()
     }
 }
 
@@ -251,11 +263,15 @@ impl Display for GamutWarning {
         &SETTINGS
     }
 
+    fn picture_zoom(&self) -> Option<&dyn crate::zoom::PictureZoom> {
+        Some(self)
+    }
+
     fn label(&self) -> String {
         self.warning.lock().unwrap().label()
     }
 
-    /// Draw the picture's warning, scaled to fit inside `area` with the frame's shape kept.
+    /// Draw the picture's warning as the Panel's zoom places it (Fit keeps the frame's shape inside `area`).
     fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -265,7 +281,7 @@ impl Display for GamutWarning {
     ) {
         let warning = *self.warning.lock().unwrap();
         let [r, g, b] = warning.measurement.weights();
-        self.stage.draw(
+        self.stage.draw_zoomed(
             pass,
             area,
             surface,
@@ -280,6 +296,7 @@ impl Display for GamutWarning {
                 0.0,
             ],
             None,
+            &self.zoom.model(),
         );
     }
 }
