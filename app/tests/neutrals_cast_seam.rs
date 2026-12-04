@@ -247,7 +247,7 @@ fn the_amplification_slider_strengthens_the_tint_and_rubbish_falls_back_to_the_d
         strength(&mut b, &[("cast", "on"), ("cast_gain", "-5")]),
         one
     );
-    let top = strength(&mut b, &[("cast", "on"), ("cast_gain", "40")]);
+    let top = strength(&mut b, &[("cast", "on"), ("cast_gain", "100")]);
     assert_eq!(
         strength(&mut b, &[("cast", "on"), ("cast_gain", "1000")]),
         top
@@ -257,7 +257,7 @@ fn the_amplification_slider_strengthens_the_tint_and_rubbish_falls_back_to_the_d
 #[test]
 fn a_strong_amplification_is_held_to_a_sensible_maximum() {
     let mut b = Bench::new("cast-cap", None);
-    b.configure(&[("cast", "on"), ("cast_gain", "40"), ("tolerance", "10")]);
+    b.configure(&[("cast", "on"), ("cast_gain", "100"), ("tolerance", "10")]);
     let [cb, cr] = chroma(REC709, to_f64(b.show([0.55, 0.5, 0.46])));
     assert!(cb.hypot(cr) <= 0.27, "{}", cb.hypot(cr));
 }

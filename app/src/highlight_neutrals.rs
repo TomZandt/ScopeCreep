@@ -28,13 +28,13 @@ pub const CAST_GAIN_SETTING: &str = "cast_gain";
 /// rather than a saturated colour (the Vectorscope's 100 % ring is 0.6).
 pub const CAST_CAP: f32 = 0.25;
 
-/// The Cast amplification (#325): 1 to 40 times, in steps of 1. The default is chosen from real footage
+/// The Cast amplification (#325): 1 to 100 times, in steps of 1. The default is chosen from real footage
 /// (docs/findings/325-neutrals-cast.md).
 pub const CAST_GAIN_AMOUNT: Amount = Amount {
     min: 1.0,
-    max: 40.0,
+    max: 100.0,
     step: 1.0,
-    default: 8.0,
+    default: 30.0,
     unit: "×",
     decimals: 0,
     legacy: &[],

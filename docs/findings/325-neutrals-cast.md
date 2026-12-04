@@ -10,7 +10,7 @@ What tickets #325 and #324 (spec #323) showed on 2026-12-04, at the Feed seam (`
 - With Cast off (or a rubbish saved value) the Panel is the green rule, pixel for pixel; every earlier Neutrals test passes unchanged, bar the count of settings.
 - Correct in a DaVinci Wide Gamut to Rec.709 project and in one to Rec.2100 PQ: grey stays grey, yellow, blue and magenta casts tint their way (the tint is the converted Output picture's cast, in its Measured Space).
 - The offset is scaled down, never turned, where it would leave 0 to 1, so the hue stays the Vectorscope's angle; so a pixel near black or near white has little room and shows a weaker tint. A pure black pixel stays black. The tint is also held to 0.25 in Cb/Cr (the Vectorscope's 100 % ring is 0.6), so a strong amplification still reads as a tint on a grey picture.
-- Saved settings: `cast` is `off` or `on`, `cast_gain` a number from 1 to 40; anything else falls back to off and 8. The amplification slider is a popover setting; the chip is the toolbar's.
+- Saved settings: `cast` is `off` or `on`, `cast_gain` a number from 1 to 100; anything else falls back to off and 30. The amplification slider is a popover setting; the chip is the toolbar's.
 
 ### The default amplification: 8 times
 
@@ -30,3 +30,7 @@ The ramp's cool end only starts a little above black (the tint of a pixel under 
 - Neutrals' title bar is its Cast chip, then the view block (the zoom readout, Fit and Link, ADR 0042); the zoom is not among what the Panel saves.
 
 Not verified (a person at the app, queue #219): the wheel and middle-drag with a real mouse on Neutrals; the look of Cast on the user's own footage; Cast in a real Resolve project with a Colour Setup (the app run used the Rec.709-assumed Feed).
+
+### The default raised to 30 times, the range to 100 (after trying it on real grades)
+
+The first default (8 times) was chosen from a test frame with a 1.4 % cast. On a real clip with ARRI chart greys leaning about 0.5 to 1 % blue (readings of 4 to 10 codes), 8 times was too faint to read and the user needed the slider at 40 times, its old maximum, before the chart greys, the grey card and the shirt tinted clearly. The default is now 30 times and the slider runs to 100 times. At 40 times the film grain on dark areas also tints, so a quieter picture reads better at the lower end of the range.
