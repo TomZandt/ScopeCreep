@@ -118,9 +118,10 @@ pub struct Patch {
     pub out_of_gamut_rec709: Vec<usize>,
 }
 
-/// X-Rite ColorChecker24, after November 2014: L*, a*, b* (D50, 2 degrees) in chart order. Source:
+/// X-Rite ColorChecker24, after November 2014 (today's ColorChecker Classic): L*, a*, b* (D50, 2 degrees) in
+/// chart order. Source:
 /// <https://zenodo.org/records/3245895>.
-const LAB_D50: [(&str, [f64; 3]); 24] = [
+const LAB_D50_CLASSIC: [(&str, [f64; 3]); 24] = [
     ("dark skin", [37.54, 14.37, 14.92]),
     ("light skin", [64.66, 19.27, 17.5]),
     ("blue sky", [49.32, -3.82, -22.54]),
@@ -147,10 +148,58 @@ const LAB_D50: [(&str, [f64; 3]); 24] = [
     ("black 2 (1.5 D)", [20.64, 0.07, -0.46]),
 ];
 
-/// The D50 white of the ICC profile connection space (the convention for D50 L*a*b*).
-const D50_XYZ: V3 = [0.9642, 1.0, 0.8249];
+/// X-Rite ColorChecker24, before November 2014 (charts made before the colorants changed; GretagMacbeth's 2005
+/// data): L*, a*, b* (D50, 2 degrees) in chart order. Source: <https://zenodo.org/records/3245895>.
+const LAB_D50_LEGACY: [(&str, [f64; 3]); 24] = [
+    ("dark skin", [37.986, 13.555, 14.059]),
+    ("light skin", [65.711, 18.130, 17.810]),
+    ("blue sky", [49.927, -4.880, -21.905]),
+    ("foliage", [43.139, -13.095, 21.905]),
+    ("blue flower", [55.112, 8.844, -25.399]),
+    ("bluish green", [70.719, -33.397, -0.199]),
+    ("orange", [62.661, 36.067, 57.096]),
+    ("purplish blue", [40.020, 10.410, -45.964]),
+    ("moderate red", [51.124, 48.239, 16.248]),
+    ("purple", [30.325, 22.976, -21.587]),
+    ("yellow green", [72.532, -23.709, 57.255]),
+    ("orange yellow", [71.941, 19.363, 67.857]),
+    ("blue", [28.778, 14.179, -50.297]),
+    ("green", [55.261, -38.342, 31.370]),
+    ("red", [42.101, 53.378, 28.190]),
+    ("yellow", [81.733, 4.039, 79.819]),
+    ("magenta", [51.935, 49.986, -14.574]),
+    ("cyan", [51.038, -28.631, -28.638]),
+    ("white 9.5 (.05 D)", [96.539, -0.425, 1.186]),
+    ("neutral 8 (.23 D)", [81.257, -0.638, -0.335]),
+    ("neutral 6.5 (.44 D)", [66.766, -0.734, -0.504]),
+    ("neutral 5 (.70 D)", [50.867, -0.153, -0.270]),
+    ("neutral 3.5 (1.05 D)", [35.656, -0.421, -1.231]),
+    ("black 2 (1.5 D)", [20.461, -0.079, -0.973]),
+];
 
-fn lab_to_xyz(lab: [f64; 3], white: V3) -> V3 {
+/// Which of X-Rite's two published datasets a ColorChecker Classic chart is compared with (ADR 0065).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Edition {
+    /// "After November 2014": charts made after the change of colorants, the default.
+    #[default]
+    Classic,
+    /// "Before November 2014": older charts.
+    Legacy,
+}
+
+/// The 24 patches of an edition as (name, D50 L*a*b*), numbered 1 to 24 left to right and top to bottom: X-Rite's
+/// own column-major names (A1 to F4) are reordered once, here, in the data.
+pub fn lab_table(edition: Edition) -> &'static [(&'static str, [f64; 3]); 24] {
+    match edition {
+        Edition::Classic => &LAB_D50_CLASSIC,
+        Edition::Legacy => &LAB_D50_LEGACY,
+    }
+}
+
+/// The D50 white of the ICC profile connection space (the convention for D50 L*a*b*).
+pub const D50_XYZ: V3 = [0.9642, 1.0, 0.8249];
+
+pub fn lab_to_xyz(lab: [f64; 3], white: V3) -> V3 {
     let fy = (lab[0] + 16.0) / 116.0;
     let (fx, fz) = (fy + lab[1] / 500.0, fy - lab[2] / 200.0);
     let inv = |f: f64| {
@@ -199,7 +248,8 @@ pub fn luma_weights_adapted_to_d65(c: &Chromaticities) -> V3 {
     [column(0), column(1), column(2)]
 }
 
-fn linear_rgb(xyz_d50: V3, c: &Chromaticities) -> V3 {
+/// Linear RGB in `c`'s primaries of a D50 colour: Bradford to `c`'s white, no clipping.
+pub fn linear_rgb(xyz_d50: V3, c: &Chromaticities) -> V3 {
     let adapted = bradford(xyz_d50, D50_XYZ, white_xyz(c));
     vmul(adapted, &colour::xyz_to_rgb(c))
 }
@@ -245,7 +295,7 @@ pub struct ColorChecker {
 
 impl ColorChecker {
     pub fn new(space: TimelineSpace) -> ColorChecker {
-        let patches = LAB_D50
+        let patches = LAB_D50_CLASSIC
             .iter()
             .enumerate()
             .map(|(i, (name, lab))| {

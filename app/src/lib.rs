@@ -11,6 +11,7 @@ pub mod channel_view;
 pub mod chart_mode;
 pub mod chart_overlay;
 pub mod chart_quad;
+pub mod chart_reference;
 pub mod cie;
 pub mod colour_setup;
 pub mod commands;
