@@ -71,5 +71,6 @@ pub mod view_block;
 pub mod viewer_gate;
 pub mod waveform;
 pub mod waveform_scale;
+pub mod white_balance;
 pub mod window_text;
 pub mod zoom;

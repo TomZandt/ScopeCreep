@@ -184,8 +184,8 @@ fn the_clean_picture_reads_fit_by_default_in_its_block_and_has_no_zoom_chip() {
     let toolbar = b.set.toolbar(0, &b.settings);
     assert_eq!(
         toolbar.chips.len(),
-        5,
-        "the channel and Loupe chips only: zoom and Link are in the view block"
+        6,
+        "the channel, Loupe and White Balance chips only: zoom and Link are in the view block"
     );
     assert!(
         toolbar
