@@ -15,7 +15,7 @@ use crate::settings::SettingDef;
 use crate::style;
 use crate::toolbar::{
     CHANNEL_DEF, CHANNEL_SETTING, CHANNEL_TOOLBAR, LOUPE_DEF, LOUPE_TOOLBAR, ToolbarDef,
-    WHITE_BALANCE_DEF, WHITE_BALANCE_SETTING, WHITE_BALANCE_TOOLBAR, channel_of,
+    WHITE_BALANCE_DEF, WHITE_BALANCE_TOOLBAR, channel_of,
 };
 use crate::white_balance::{self, Probe};
 use crate::zoom::{PanelZoom, PictureZoom};
@@ -194,12 +194,11 @@ impl PictureView {
             return;
         };
         let mut rects: Vec<([f32; 4], [f32; 4])> = Vec::new();
-        let region = white_balance::region(size, look.box_size, self.probe.centre());
         let view = self
             .zoom
             .model()
             .view(crate::zoom::Geometry::new(area, size, 0.0));
-        if let Some(b) = view.and_then(|v| white_balance::screen_box(&v, size, region)) {
+        if let Some(b) = view.and_then(|v| self.screen_box(&v, size)) {
             // A light outline with a dark one inside it, so the box shows on any picture.
             let weight = (style::LINE_WEIGHT * scale).round().max(1.0);
             for (ring, colour) in [(0.0, style::STATE_ON), (weight, style::SURFACE_WINDOW)] {
@@ -238,11 +237,10 @@ impl PictureView {
         self.look.lock().unwrap().box_size
     }
 
-    /// Where the box's middle is on screen, `None` when it is not drawn.
-    fn box_middle(&self, view: &crate::zoom::View, size: [u32; 2]) -> Option<[f32; 2]> {
+    /// The box on screen (`[x, y, w, h]`, device pixels), `None` when it is not drawn.
+    fn screen_box(&self, view: &crate::zoom::View, size: [u32; 2]) -> Option<[f32; 4]> {
         let region = white_balance::region(size, self.box_size(), self.probe.centre());
-        let b = white_balance::screen_box(view, size, region)?;
-        Some([b[0] + b[2] / 2.0, b[1] + b[3] / 2.0])
+        white_balance::screen_box(view, size, region)
     }
 
     /// Put the box's middle under `point` (device pixels) and read the patch there now, from the picture on show:
@@ -292,13 +290,12 @@ impl PictureView {
                 if at[0] < l || at[1] < t || at[0] >= l + w || at[1] >= t + h {
                     return None;
                 }
-                let region = white_balance::region(size, self.box_size(), self.probe.centre());
-                let on_box = white_balance::screen_box(&view, size, region).filter(|b| {
+                let on_box = self.screen_box(&view, size).filter(|b| {
                     at[0] >= b[0] && at[0] < b[0] + b[2] && at[1] >= b[1] && at[1] < b[1] + b[3]
                 });
-                let grab = match (on_box, self.box_middle(&view, size)) {
-                    (Some(_), Some(m)) => [at[0] - m[0], at[1] - m[1]],
-                    _ => {
+                let grab = match on_box {
+                    Some(b) => [at[0] - (b[0] + b[2] / 2.0), at[1] - (b[1] + b[3] / 2.0)],
+                    None => {
                         self.move_box(&view, size, at);
                         [0.0, 0.0]
                     }
@@ -365,10 +362,7 @@ impl Display for PictureView {
         let [r, g, b] = measurement.weights();
         let channel = channel_of(context.settings.get(CHANNEL_SETTING).map(String::as_str))
             .map_or(0.0, |c| c.shader);
-        let white_balance = context
-            .settings
-            .get(WHITE_BALANCE_SETTING)
-            .is_some_and(|v| v == "on");
+        let white_balance = white_balance::is_on(&context.settings);
         if !white_balance {
             self.probe.clear();
         }

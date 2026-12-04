@@ -113,6 +113,11 @@ fn with_the_chip_off_nothing_is_drawn_and_no_pointer_event_is_used() {
     ] {
         assert_eq!(b.set.pointer(0, AREA, 1.0, event), PointerResult::default());
     }
+    // The wheel is the picture's zoom, not the box's: it is used (as it is with the chip on or off) and puts no
+    // box or reading up.
+    let wheel = Pointer::Wheel { at: c, lines: 1.0 };
+    assert!(b.set.pointer(0, AREA, 1.0, wheel).used);
+    assert!(b.reading().is_none() && b.words().is_empty());
     b.chip_on();
     b.play(64, 36, &solid(64, 36, [0.4, 0.6, 0.8]));
     assert_ne!(
@@ -524,8 +529,9 @@ fn small_medium_and_large_change_the_area_averaged_and_the_readout_follows() {
     );
     assert!(medium[0] > small[0] + 1.0, "medium: {medium:?}");
     assert!(large[0] > medium[0] + 1.0, "large: {large:?}");
-    // The whole warm card reads about +52 codes (0.06 of 0.876 per code); a 64 px box is mostly warm.
-    assert!(large[0] < 53.0, "large: {large:?}");
+    // The whole warm card reads about +52.6 codes (0.06 of 0.876 per code); the 64 px box holds the 24 px neutral
+    // square (576 of 4096 px), so it reads (1 - 576/4096) of that, about 45.
+    assert!((large[0] - 45.2).abs() < 1.5, "large: {large:?}");
     let again = reads(&mut b, Some("medium"));
     assert_eq!(again, medium, "back to medium reads as before");
     let words = b.words();

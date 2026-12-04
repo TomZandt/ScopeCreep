@@ -16,6 +16,13 @@ use crate::settings::{Choice, SettingDef, Settings};
 use crate::style;
 use std::sync::{Arc, Mutex};
 
+/// Whether the White Balance chip is on in `settings`.
+pub fn is_on(settings: &Settings) -> bool {
+    settings
+        .get(crate::toolbar::WHITE_BALANCE_SETTING)
+        .is_some_and(|v| v == "on")
+}
+
 /// The box size's setting key, a popover row as the Loupe's size is.
 pub const SIZE_KEY: &str = "white_balance_size";
 
