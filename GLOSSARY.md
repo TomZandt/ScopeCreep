@@ -473,6 +473,10 @@ _Avoid_: PiP, magnifier, zoom window
 A test picture of a ColorChecker Classic chart (six patches across, four down), built in code in a named Timeline Colour Space and fed through the synthetic Feed writer. Every Patch carries the values it should read, so every display can be checked against it. Never stored as an image file.
 _Avoid_: Test image, chart file, colour-nuke EXR
 
+**ColorChecker edition**:
+Which of X-Rite's two published reference datasets a ColorChecker Classic chart is compared with: Classic (charts made after November 2014) or Legacy (made before). The edition is the user's choice; the production date is printed on the back of the chart.
+_Avoid_: Version, chart type
+
 **Patch**:
 One of the 24 coloured squares of a ColorChecker frame, numbered 1 to 24 left to right and top to bottom. The six greys are 19 to 24; neutral 5 (22) is 19.06 % Y, not 18 %.
 _Avoid_: Swatch, chip, tile
