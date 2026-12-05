@@ -56,10 +56,17 @@ fn the_default_layout_is_the_exact_arrangement_of_the_seven_with_the_three_close
 }
 
 #[test]
-fn the_page_templates_never_hold_the_three() {
+fn only_the_all_panels_template_holds_the_three() {
     for template in PageTemplate::ALL {
-        for name in template.displays() {
-            assert!(!NEW.contains(name), "{} holds {name}", template.name());
+        let held = template.displays(&TEN);
+        for name in NEW {
+            let holds = held.contains(&name);
+            assert_eq!(
+                holds,
+                template == PageTemplate::AllPanels,
+                "{} and {name}",
+                template.name()
+            );
         }
     }
 }

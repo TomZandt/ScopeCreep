@@ -507,10 +507,6 @@ impl AppWindow {
                     PanelSettings::from_text(&text)
                 }),
         ));
-        displays.set_link(
-            scopecreep::zoom::link_remembered(&settings.lock().unwrap()),
-            0,
-        );
         let read = |path: Option<PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
         let (pages_text, layouts_text, grid_text) =
             (read(pages_file()), read(layouts_file()), read(grid_file()));
@@ -543,6 +539,7 @@ impl AppWindow {
             displays.make_named(name).unwrap_or(0)
         });
         pages.sweep(&displays, &mut settings.lock().unwrap());
+        pages.bind_scopes(&displays, &mut settings.lock().unwrap());
         pages.show_on(&displays);
         write_pages(&pages, &displays.keys());
         let mut font_system = scopecreep::fonts::font_system();
@@ -860,11 +857,13 @@ impl AppWindow {
         self.window.request_redraw();
     }
 
-    /// Switch the Window's Link from Panel `panel`'s block (turning it on takes that Panel's view) and remember
-    /// it; zoom and pan are not remembered.
+    /// Switch the shown page's Link from Panel `panel`'s block (turning it on takes that Panel's view) and remember
+    /// it with the page's picture Panels; zoom and pan are not remembered.
     fn set_link(&mut self, on: bool, panel: usize) {
         self.displays.set_link(on, panel);
-        let changed = scopecreep::zoom::remember_link(&mut self.settings.lock().unwrap(), on);
+        let keys = self.displays.link_keys();
+        let changed =
+            scopecreep::zoom::remember_page_link(&mut self.settings.lock().unwrap(), &keys, on);
         if changed {
             self.save_settings();
         }
@@ -1290,7 +1289,7 @@ impl AppWindow {
                 let keys = self.displays.keys();
                 let names = self.displays.names();
                 let panels: Vec<usize> = t
-                    .displays()
+                    .displays(&names)
                     .iter()
                     .filter_map(|d| {
                         let first = (0..keys.len()).find(|&i| keys[i] == *d && names[i] == *d)?;
@@ -2046,6 +2045,7 @@ impl AppWindow {
     fn sweep_panels(&mut self) {
         let mut settings = self.settings.lock().unwrap();
         self.pages.sweep(&self.displays, &mut settings);
+        self.pages.bind_scopes(&self.displays, &mut settings);
         self.pages.show_on(&self.displays);
     }
 

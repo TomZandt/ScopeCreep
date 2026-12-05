@@ -202,6 +202,18 @@ impl PanelSettings {
         changed
     }
 
+    /// Forget one remembered value of `panel`. Whether there was one.
+    pub fn forget_state(&mut self, panel: &str, key: &str) -> bool {
+        let gone = self
+            .state
+            .get_mut(panel)
+            .is_some_and(|own| own.remove(key).is_some());
+        if gone {
+            self.state_version += 1;
+        }
+        gone
+    }
+
     /// Goes up whenever remembered state changes.
     pub fn state_version(&self) -> u64 {
         self.state_version

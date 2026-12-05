@@ -6,9 +6,11 @@
 //! draws the chart and takes the pointer for it. The Vectorscope chip (#329) drives the switch, and reads the
 //! probe the same way.
 //!
-//! It is state of the running app, in the way [`crate::zoom::Link`] is: never written to the saved settings. The
-//! window's [`crate::display::DisplaySet`] holds the one handle and keeps the list of Channel Viewers that are
-//! shown up to date, so the chosen one that is closed or on another page hands the chart to the first one shown.
+//! It is state of the running app, in the way [`crate::zoom::Link`] is: never written to the saved settings (the
+//! switch itself is kept as the Chart chip of the page's Panels). Each page has its own (#334): the window's
+//! [`crate::display::DisplaySet`] holds one handle per page, hands it to the Panels the page holds and keeps the list of
+//! that page's Channel Viewers that are shown up to date, so the chosen one that is closed or hidden hands the chart to
+//! the first one shown. A page keeps its handle, and its chart, while another page is shown.
 use crate::chart_quad::{ChartProbe, SourceKey};
 use crate::chart_reference::{Edition, Stops};
 use crate::display::PanelId;

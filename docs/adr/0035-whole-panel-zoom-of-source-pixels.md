@@ -51,4 +51,4 @@ The zoom chip and the link chip on every picture Panel's title bar become a view
 
 ## Note, 2026-11-22 (#224, ADR 0042)
 
-The view strip of the note above is gone: Fit, the zoom readout and Link are a block on every Panel's title bar (scopes too, disabled where nothing zooms; since [ADR 0044](0044-the-brand-accent-and-the-hairline-look.md) on picture Panels only). Link is still one Window-wide switch and now opens on by default in the code as well (`Link::default()` is on).
+The view strip of the note above is gone: Fit, the zoom readout and Link are a block on every Panel's title bar (scopes too, disabled where nothing zooms; since [ADR 0044](0044-the-brand-accent-and-the-hairline-look.md) on picture Panels only). Link is still one Window-wide switch (per page since #334, [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md), "Chart mode and Link are per page") and now opens on by default in the code as well (`Link::default()` is on).
