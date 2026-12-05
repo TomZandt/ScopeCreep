@@ -206,6 +206,9 @@ fn the_window_size_changes_the_area_averaged() {
     b.probe.set_quad(Some(quad));
     assert_eq!(b.probe.window_share(), DEFAULT_WINDOW);
     b.play(W, H, &px);
+    // The middle 60 % (x 80..140, y 60..120) is chosen here; the default is the middle 50 %.
+    b.probe.set_window_share(0.6);
+    b.play(W, H, &px);
     let sixty = b.probe.readings().unwrap()[0].unwrap();
     assert_eq!(sixty.covered, 3600);
     assert!((sixty.rgb[0] - 0.2).abs() < 1e-4);
@@ -222,9 +225,9 @@ fn a_mostly_clipped_patch_reads_nothing_and_the_others_still_read() {
     let mut b = Bench::new("chart-clipped", REC709);
     let quad = Quad { corners: STRAIGHT };
     let mut px = picture(TimelineSpace::DavinciIntermediate, &quad);
-    // Patch 2 (cell x 160..260, y 40..140) blown white across its whole cell; patch 3 with a quarter of its window
-    // blown (window x 280..340, y 60..120: 15 columns).
-    for cell in [[160usize, 40, 260, 140], [280, 60, 295, 120]] {
+    // Patch 2 (cell x 160..260, y 40..140) blown white across its whole cell; patch 3 with about a quarter of its
+    // window blown (the default window is x 285..335, y 65..115; the first 12 columns).
+    for cell in [[160usize, 40, 260, 140], [280, 60, 297, 120]] {
         for y in cell[1]..cell[3] {
             for x in cell[0]..cell[2] {
                 let at = (y * W as usize + x) * 4;
@@ -237,7 +240,7 @@ fn a_mostly_clipped_patch_reads_nothing_and_the_others_still_read() {
     let read = b.probe.readings().unwrap();
     assert!(read[1].is_none(), "a blown patch reads nothing");
     let p3 = read[2].expect("a quarter blown still reads");
-    assert_eq!((p3.used, p3.covered), (45 * 60, 3600));
+    assert_eq!((p3.used, p3.covered), (38 * 50, 2500));
     assert!(read[0].is_some() && read[3].is_some());
 }
 

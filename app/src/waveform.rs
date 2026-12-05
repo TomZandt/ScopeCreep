@@ -15,6 +15,7 @@ use crate::measurement::{LUMA_SETTING, MeasuredSpace, Measurement, luma_weights_
 use crate::reference_levels::{DEFS as REFERENCE_DEFS, ReferenceLevels, line_unit};
 use crate::scope_shader::{GRATICULE_AMOUNT, GRATICULE_SETTING, graticule_gain};
 use crate::settings::{Amount, Choice, SettingDef};
+use crate::waveform_chart::{self, Seat, View as ChartView};
 use crate::waveform_scale::{UNIT_SETTING, Unit};
 use std::sync::{Arc, Mutex};
 
@@ -178,13 +179,17 @@ impl Channels {
     }
 }
 
-const PARAMS_BYTES: u64 = 48;
+const PARAMS_BYTES: u64 = 112;
 
 const MEASURE_SHADER: &str = r#"
 struct Params {
     weights: vec4<f32>,   // luma weights for R, G, B
     size: vec4<u32>,      // picture width, height
     levels: vec4<f32>,    // the Levels: code = luma * levels.x + levels.y
+    chart: vec4<f32>,     // Chart mode: 0 off, 1 plots only the six grey patches' sample windows, 2 plots nothing (no chart drawn); the share of a patch each covers; 1 if the frame's first row is the bottom
+    unmap0: vec4<f32>,    // the chart's picture-to-chart map, row by row (a 3 x 3)
+    unmap1: vec4<f32>,
+    unmap2: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var frame: texture_2d<f32>;
@@ -210,6 +215,30 @@ fn row_of(rgb: vec3<f32>) -> u32 {
 }
 var<workgroup> local_counts: array<atomic<u32>, 2052>;   // COLUMNS * ROWS
 
+// Whether the pixel at (x, y) is plotted. Always, unless Chart mode is on: then only the pixels whose centre is on
+// the chart's bottom row (patches 19 to 24, the greys) and inside the middle `share` of their patch's cell.
+fn plotted(x: u32, y: u32) -> bool {
+    if (params.chart.x < 0.5) {
+        return true;
+    }
+    if (params.chart.x > 1.5) {
+        return false;
+    }
+    let row = select(f32(y), f32(params.size.y) - 1.0 - f32(y), params.chart.z > 0.5);
+    let at = vec3<f32>(f32(x) + 0.5, row + 0.5, 1.0);
+    let w = dot(params.unmap2.xyz, at);
+    if (abs(w) < 1.0e-20) {
+        return false;
+    }
+    let chart = vec2<f32>(dot(params.unmap0.xyz, at), dot(params.unmap1.xyz, at)) / w;
+    if (chart.x < 0.0 || chart.x > 1.0 || chart.y < 0.75 || chart.y > 1.0) {
+        return false;
+    }
+    let cell = fract(vec2<f32>(chart.x * 6.0, chart.y * 4.0));
+    let margin = (1.0 - params.chart.y) / 2.0;
+    return !(cell.x < margin || cell.x > 1.0 - margin || cell.y < margin || cell.y > 1.0 - margin);
+}
+
 // Each workgroup owns two whole picture columns: it counts them in workgroup memory, then writes every count of
 // its columns (zeros too), so the counts buffer needs no clearing between frames.
 @compute @workgroup_size(2, 128)
@@ -221,8 +250,10 @@ fn measure(@builtin(local_invocation_id) local: vec3<u32>, @builtin(local_invoca
     let x = group.x * COLUMNS + local.x;
     if (x < params.size.x) {
         for (var y = local.y; y < params.size.y; y += LANES) {
-            let rgb = textureLoad(frame, vec2<u32>(x, y), 0).rgb;
-            atomicAdd(&local_counts[local.x * ROWS + row_of(rgb)], 1u);
+            if (plotted(x, y)) {
+                let rgb = textureLoad(frame, vec2<u32>(x, y), 0).rgb;
+                atomicAdd(&local_counts[local.x * ROWS + row_of(rgb)], 1u);
+            }
         }
     }
     workgroupBarrier();
@@ -249,8 +280,10 @@ fn measure_rgb(@builtin(local_invocation_id) local: vec3<u32>, @builtin(local_in
     let x = group.x * COLUMNS + local.x;
     if (x < params.size.x) {
         for (var y = local.y; y < params.size.y; y += LANES) {
-            let rgb = textureLoad(frame, vec2<u32>(x, y), 0).rgb;
-            atomicAdd(&local_counts[local.x * ROWS + row_of_code(rgb[channel] * params.levels.x + params.levels.y)], 1u);
+            if (plotted(x, y)) {
+                let rgb = textureLoad(frame, vec2<u32>(x, y), 0).rgb;
+                atomicAdd(&local_counts[local.x * ROWS + row_of_code(rgb[channel] * params.levels.x + params.levels.y)], 1u);
+            }
         }
     }
     workgroupBarrier();
@@ -266,7 +299,7 @@ fn measure_rgb(@builtin(local_invocation_id) local: vec3<u32>, @builtin(local_in
 // each pixel's colour, clamped to 0 to 1 and in 1/1023ths, to its row's sums. The sums buffer is cleared first.
 @compute @workgroup_size(8, 8)
 fn accumulate(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (id.x >= params.size.x || id.y >= params.size.y) {
+    if (id.x >= params.size.x || id.y >= params.size.y || !plotted(id.x, id.y)) {
         return;
     }
     let rgb = textureLoad(frame, id.xy, 0).rgb;
@@ -412,7 +445,7 @@ pub fn marks_that_fit(marks: &[(f32, u32)], line: f32) -> Vec<bool> {
 
 const TRACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-const DRAW_UNIFORM_BYTES: u64 = 208;
+const DRAW_UNIFORM_BYTES: u64 = 336;
 
 /// The bit of `look.w` that says the traces are coloured (Colorise on, or the Colour Waveform). The shader's
 /// `COLORISE_BIT` is the same bit: change them together.
@@ -436,6 +469,9 @@ struct Placement {
     grid_a: vec4<f32>,    // the codes of the scale's reference lines (the unit in use names them); -1000 for none
     grid_b: vec4<f32>,
     reference: vec4<f32>, // the codes of the Low and High reference-level lines (#128); -1000 for none
+    chart: vec4<f32>,     // Chart mode: 1 draws the grey targets, a target's weight and the dark halo either side of it, in device pixels
+    chart_colour: vec4<f32>,
+    targets: array<vec4<f32>, 6>,   // the grey patches' targets: left and right of the window as shares of the plot's width, the code, 1 if drawn
 };
 @group(0) @binding(0) var<uniform> placement: Placement;
 @group(0) @binding(1) var<storage, read> counts: array<u32>;
@@ -645,7 +681,25 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let first = u32(clamp(floor((bottom - p.y - 1.0) / placement.plot.w * 1024.0), 0.0, 1023.0));
         let end = u32(clamp(max(ceil((bottom - p.y) / placement.plot.w * 1024.0), f32(first) + 1.0), 1.0, 1024.0));
         let trace_here = soft(p - floor(placement.plot.xy));
-        return vec4<f32>(base * (1.0 - trace_here.a) + trace_here.rgb, 1.0);
+        var colour = base * (1.0 - trace_here.a) + trace_here.rgb;
+        // Chart mode's targets: a short bar at each grey's fixed reference code, over the picture columns of its
+        // patch, with a dark halo either side so it reads on a bright trace and a dark one.
+        if (placement.chart.x > 0.5) {
+            let share = (p.x + 0.5 - placement.plot.x) / placement.plot.z;
+            for (var i = 0u; i < 6u; i++) {
+                let t = placement.targets[i];
+                if (t.w < 0.5 || share < t.x || share >= t.y) {
+                    continue;
+                }
+                let away = abs(p.y + 0.5 - y_of_code(t.z));
+                if (away <= placement.chart.y * 0.5) {
+                    colour = placement.chart_colour.rgb;
+                } else if (away <= placement.chart.y * 0.5 + placement.chart.z) {
+                    colour = vec3<f32>(0.0);
+                }
+            }
+        }
+        return vec4<f32>(colour, 1.0);
     }
     if (inside(p, placement.above)) {
         let drawn = overlay(p.x, ROWS - 1u, ROWS, placement.info.y / placement.plot.w, 0.8);
@@ -733,6 +787,9 @@ pub struct Waveform {
     unit: Arc<Mutex<Unit>>,
     /// The Low and High reference-level lines (#128). Drawing only.
     reference: Arc<Mutex<ReferenceLevels>>,
+    /// Chart mode (#331): the shared switch's seat, the Colour Setup and the targets last made. The Colour
+    /// Waveform shares the luma waveform's, because it counts the same pixels.
+    chart: Arc<Mutex<Seat>>,
     state: Arc<Mutex<State>>,
 }
 
@@ -757,6 +814,7 @@ impl Waveform {
     ) -> Waveform {
         let mut colour = Waveform::build(device, queue, target, true);
         colour.source = Some(luma.state.clone());
+        colour.chart = luma.chart.clone();
         colour
     }
 
@@ -876,6 +934,7 @@ impl Waveform {
             colorise: Arc::new(Mutex::new(false)),
             unit: Arc::new(Mutex::new(Unit::Codes)),
             reference: Arc::new(Mutex::new(ReferenceLevels::default())),
+            chart: Arc::new(Mutex::new(Seat::default())),
             state: Arc::new(Mutex::new(State {
                 counts: None,
                 sums: None,
@@ -969,6 +1028,73 @@ impl Waveform {
         self.measurement().label()
     }
 
+    /// What Chart mode has to show now (#331): off, the short words for there being nothing to plot against, or
+    /// the chart with its fixed targets.
+    pub fn chart_view(&self) -> ChartView {
+        let weights = self.measurement().weights();
+        self.chart.lock().unwrap().view(weights)
+    }
+
+    /// The six grey patches' target lines as the Waveform draws them: where across the picture each patch sits
+    /// and the code of its fixed reference luma on this scale. Empty unless Chart mode is on and a chart is drawn.
+    pub fn chart_targets(&self, columns: u32) -> Vec<waveform_chart::TargetLine> {
+        let measurement = self.measurement();
+        match self.chart_view() {
+            ChartView::Chart(drawn) => {
+                drawn.lines(measurement.weights(), measurement.levels, columns)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Neutral 5's exposure against its fixed reference in stops (negative under), while Chart mode is on with a
+    /// chart drawn and read.
+    pub fn chart_stops(&self) -> Option<f64> {
+        let ChartView::Chart(drawn) = self.chart_view() else {
+            return None;
+        };
+        let probe = self.chart.lock().unwrap().probe()?;
+        drawn.stops(&probe)
+    }
+
+    /// The exposure warning in plain words: nothing within the tolerance.
+    pub fn exposure_note(&self) -> Option<String> {
+        self.chart_stops().and_then(waveform_chart::exposure_note)
+    }
+
+    /// Chart mode's part of the measuring uniform: off, the chart's map into the picture, or nothing to plot while
+    /// no chart is drawn. `params` is [`PARAMS_BYTES`] long.
+    fn write_chart_params(&self, params: &mut [u8], bottom_up: bool) {
+        let (on, probe) = {
+            let seat = self.chart.lock().unwrap();
+            (seat.on, seat.probe())
+        };
+        if !on {
+            return;
+        }
+        let homography = probe
+            .as_ref()
+            .and_then(|p| p.quad().map(|q| (q, p.window_share())))
+            .and_then(|(q, share)| q.homography().map(|h| (h, share)));
+        let Some((h, share)) = homography else {
+            params[48..64].copy_from_slice(bytemuck::cast_slice(&[2.0f32, 0.0, 0.0, 0.0]));
+            return;
+        };
+        let head = [1.0f32, share as f32, if bottom_up { 1.0 } else { 0.0 }, 0.0];
+        params[48..64].copy_from_slice(bytemuck::cast_slice(&head));
+        let m = h.inverse_matrix();
+        for row in 0..3 {
+            let at = 64 + row * 16;
+            let r = [
+                m[row * 3] as f32,
+                m[row * 3 + 1] as f32,
+                m[row * 3 + 2] as f32,
+                0.0,
+            ];
+            params[at..at + 16].copy_from_slice(bytemuck::cast_slice(&r));
+        }
+    }
+
     /// One of the waveform's frame-sized buffers, or None when the GPU has no memory for it ([`gpu_memory`]).
     fn buffer(&self, label: &str, size: u64, usage: wgpu::BufferUsages) -> Option<wgpu::Buffer> {
         gpu_memory::allocate(&self.device, Part::Scopes, size, || {
@@ -995,6 +1121,7 @@ impl Waveform {
             channels.mask() >> 1,
         ]));
         params[32..40].copy_from_slice(bytemuck::cast_slice(&[scale as f32, offset as f32]));
+        self.write_chart_params(&mut params, frame.bottom_up);
         self.queue.write_buffer(&self.params, 0, &params);
 
         // A Colour Waveform takes the luma waveform's counts of this frame (taken before its own lock: the luma
@@ -1373,6 +1500,24 @@ impl Waveform {
             .reference_codes()
             .map(|c| c.map_or(-1000.0, |c| c as f32));
         placement[48..52].copy_from_slice(&[low, high, 0.0, 0.0]);
+        // Chart mode's targets, fixed at the greys' reference codes whatever the picture does.
+        let lines = self.chart_targets(columns);
+        if !lines.is_empty() {
+            let accent = crate::style::STATE_ON;
+            placement[52..56].copy_from_slice(&[
+                1.0,
+                (crate::style::CHART_OUTLINE_WEIGHT * scale)
+                    .round()
+                    .max(1.0),
+                (crate::style::CHART_HALO * scale).round().max(1.0),
+                0.0,
+            ]);
+            placement[56..60].copy_from_slice(&[accent[0], accent[1], accent[2], 0.0]);
+            for line in &lines {
+                let at = 60 + (line.patch - waveform_chart::GREYS.start()) * 4;
+                placement[at..at + 4].copy_from_slice(&[line.left, line.right, line.code, 1.0]);
+            }
+        }
         self.queue
             .write_buffer(&self.placement, 0, bytemuck::cast_slice(&placement));
 
@@ -1475,7 +1620,7 @@ impl Waveform {
 pub const NAME: &str = "Waveform";
 
 /// The luma waveform's right-click menu: how Luma is weighted (ADR 0004). The label names the weights in use.
-pub const SETTINGS: [SettingDef; 9] = [
+pub const SETTINGS: [SettingDef; 10] = [
     SettingDef {
         key: LUMA_SETTING,
         label: "Luma weights",
@@ -1596,6 +1741,8 @@ pub const SETTINGS: [SettingDef; 9] = [
     SCALE_DEF,
     REFERENCE_DEFS[0],
     REFERENCE_DEFS[1],
+    // Shown as the Chart chip on the title bar, the same switch as on the Vectorscope and the Channel Viewer (#331).
+    crate::vectorscope_chart::MODE_DEF,
 ];
 
 /// The scale's units (#125): 10-bit codes by default, percent of the Levels' range, or nits (only offered for PQ and HLG).
@@ -1634,7 +1781,7 @@ pub const COLORISE_SETTING: &str = "colorise";
 pub const CHANNELS_SETTING: &str = "channels";
 
 /// The chips on the luma waveform's title bar: Y R G B, any combination, at least one on (#117).
-pub static TOOLBAR: [crate::toolbar::ToolbarDef; 2] = [
+pub static TOOLBAR: [crate::toolbar::ToolbarDef; 3] = [
     crate::toolbar::ToolbarDef {
         key: CHANNELS_SETTING,
         mode: crate::components::ChipMode::Multiple,
@@ -1675,6 +1822,7 @@ pub static TOOLBAR: [crate::toolbar::ToolbarDef; 2] = [
             channel: None,
         }],
     },
+    crate::vectorscope_chart::MODE_TOOLBAR,
 ];
 
 /// What the Colour Waveform is called: its Panel's settings are kept under this name.
@@ -1759,6 +1907,26 @@ impl crate::display::Display for Waveform {
             context.colour_setup.clone(),
             luma,
         ));
+        // The Chart chip: this Panel wants Chart mode on or off (the mode is on while any Panel wants it). The
+        // Colour Waveform has no chip and follows the luma waveform's.
+        if !self.colour {
+            let on = waveform_chart::is_on(&context.settings);
+            let mut seat = self.chart.lock().unwrap();
+            seat.on = on;
+            seat.setup = context.colour_setup.as_ref().map(|k| k.setup.clone());
+            if let Some((mode, id)) = &seat.seat {
+                mode.want(*id, on);
+            }
+        }
+    }
+
+    fn chart_to(&self, mode: &crate::chart_mode::ChartMode, id: crate::display::PanelId) {
+        if self.colour {
+            return;
+        }
+        self.chart.lock().unwrap().seat = Some((mode.clone(), id));
+        // Every Channel Viewer holds the one probe; made here too so the Waveform can read it.
+        mode.probe(&self.device);
     }
 
     fn setting_defs(&self) -> &'static [SettingDef] {
@@ -1839,11 +2007,45 @@ impl crate::display::Display for Waveform {
     /// The codes the Levels name, and the edge rows, left out where they would overlap: black and white stay
     /// longest, then the edge rows, then the middle.
     fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<crate::display::ScaleText> {
+        // Chart mode's words: the short instruction while there is no chart, in the middle of the plot (the scale
+        // numbers stay), and the exposure note at the plot's top when neutral 5 is off its reference.
+        let mut texts = Vec::new();
+        let line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE;
+        let pad = crate::style::SPACE_CHART_PROMPT_PAD * scale;
+        let [left, top, width, height] = area;
+        let gutter = ((crate::layout::GUTTER) * scale).min(width);
+        if let ChartView::Message(message) = self.chart_view() {
+            let first = top + height / 2.0 - line * (message.len() as f32 - 1.0) / 2.0;
+            texts.extend(message.into_iter().enumerate().map(|(i, text)| {
+                crate::display::ScaleText {
+                    text,
+                    left: left + gutter,
+                    top: first + i as f32 * line,
+                    width: (width - gutter).max(1.0),
+                    right_aligned: false,
+                    centred: true,
+                    colour: Some(crate::style::TEXT_HIGH),
+                    small: false,
+                }
+            }));
+        }
         let picture = match &self.state.lock().unwrap().counts {
             Some(counts) => [counts.columns, counts.picture_height],
-            None => return Vec::new(),
+            None => return texts,
         };
         let plot = PlotLayout::fitted(area, scale, picture);
+        if let Some(text) = self.exposure_note() {
+            texts.push(crate::display::ScaleText {
+                text,
+                left: plot.plot()[0] + pad,
+                top: plot.plot()[1] + pad + line / 2.0,
+                width: (plot.plot()[2] - 2.0 * pad).max(1.0),
+                right_aligned: false,
+                centred: false,
+                colour: Some(crate::style::STATUS_WARNING_TEXT),
+                small: false,
+            });
+        }
         let (levels, space, unit) = (
             self.measurement().levels,
             self.measurement().space,
@@ -1865,20 +2067,22 @@ impl crate::display::Display for Waveform {
         let placed: Vec<(f32, u32)> = marks.iter().map(|(_, y, rank)| (*y, *rank)).collect();
         let shown = marks_that_fit(&placed, SCALE_SIZE * scale * 1.3);
         let width = ((crate::layout::GUTTER - 6.0) * scale).max(1.0);
-        marks
-            .into_iter()
-            .zip(shown)
-            .filter(|(_, shown)| *shown)
-            .map(|((text, top, _), _)| crate::display::ScaleText {
-                text,
-                left: plot.gutter_left(),
-                top,
-                width,
-                right_aligned: true,
-                centred: false,
-                colour: None,
-                small: false,
-            })
-            .collect()
+        texts.extend(
+            marks
+                .into_iter()
+                .zip(shown)
+                .filter(|(_, shown)| *shown)
+                .map(|((text, top, _), _)| crate::display::ScaleText {
+                    text,
+                    left: plot.gutter_left(),
+                    top,
+                    width,
+                    right_aligned: true,
+                    centred: false,
+                    colour: None,
+                    small: false,
+                }),
+        );
+        texts
     }
 }

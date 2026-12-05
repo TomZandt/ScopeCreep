@@ -40,9 +40,19 @@ fn colour(uv: vec2<f32>) -> vec3<f32> {
 "#;
 
 /// The channel is Y R G B chips on the title bar, none lit (colour) by default; the Loupe is a chip after them, off
-/// by default, with its size in the popover (#161).
-pub static SETTINGS: [SettingDef; 3] = [CHANNEL_DEF, LOUPE_DEF, loupe::SIZE_SETTING];
-pub static TOOLBAR: [ToolbarDef; 2] = [CHANNEL_TOOLBAR[0], LOUPE_TOOLBAR[0]];
+/// by default, with its size in the popover (#161). The Chart chip after the Loupe is Chart mode's one shared
+/// switch (#331), the same chip as on the Vectorscope and the Waveform.
+pub static SETTINGS: [SettingDef; 4] = [
+    CHANNEL_DEF,
+    LOUPE_DEF,
+    loupe::SIZE_SETTING,
+    crate::vectorscope_chart::MODE_DEF,
+];
+pub static TOOLBAR: [ToolbarDef; 3] = [
+    CHANNEL_TOOLBAR[0],
+    LOUPE_TOOLBAR[0],
+    crate::vectorscope_chart::MODE_TOOLBAR,
+];
 
 /// What the last [`DisplayContext`] set for drawing.
 #[derive(Clone, Copy)]
@@ -385,6 +395,15 @@ impl Display for PictureView {
             loupe: loupe::is_on(&context.settings),
         };
         self.loupe.configure(&context.settings);
+        // The Chart chip: this Panel wants Chart mode on or off (the mode is on while any Panel wants it).
+        if let Some((mode, id)) = &*self.seat.lock().unwrap() {
+            let on = context
+                .settings
+                .get(crate::vectorscope_chart::MODE_SETTING)
+                .map(String::as_str)
+                == Some("on");
+            mode.want(*id, on);
+        }
     }
 
     fn setting_defs(&self) -> &'static [SettingDef] {

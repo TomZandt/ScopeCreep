@@ -231,10 +231,10 @@ fn only_the_colours_inside_the_sample_windows_are_plotted() {
     let (pixels, codes) = chart(Edition::Classic, -1.0, [1.0; 3]);
     b.play(&pixels);
     let x1 = b.scopes.vectorscope.plots().x1;
-    // 24 windows of 60 % of a 100 x 100 cell: 60 x 60 pixels each, and nothing else (not the wall, not the gaps).
+    // 24 windows of 50 % of a 100 x 100 cell: 50 x 50 pixels each, and nothing else (not the wall, not the gaps).
     let total = x1.total() as f64;
     assert!(
-        (total - 24.0 * 3600.0).abs() < 24.0 * 3600.0 * 0.02,
+        (total - 24.0 * 2500.0).abs() < 24.0 * 2500.0 * 0.02,
         "{total}"
     );
     let [wall_cb, wall_cr] = cb_cr(WALL.map(encode));
@@ -243,7 +243,7 @@ fn only_the_colours_inside_the_sample_windows_are_plotted() {
     for (i, code) in codes.iter().enumerate() {
         let [cb, cr] = cb_cr(*code);
         assert!(
-            x1.near(cb, cr) >= 3600 * 8 / 10,
+            x1.near(cb, cr) >= 2500 * 8 / 10,
             "patch {} at {cb:.3},{cr:.3}: {}",
             i + 1,
             x1.near(cb, cr)
@@ -280,7 +280,7 @@ fn the_window_size_is_adjustable_and_rubbish_falls_back() {
         ("chart", "perhaps", "off"),
         ("chart-edition", "bogus", "classic"),
         ("chart-window", "999", "100"),
-        ("chart-window", "wide", "60"),
+        ("chart-window", "wide", "50"),
     ] {
         s.set(V, key, rubbish);
         assert_eq!(s.resolve(V, defs)[key], fallback, "{key}={rubbish}");

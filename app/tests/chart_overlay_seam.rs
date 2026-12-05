@@ -7,7 +7,7 @@
 mod common;
 use common::{Rig, TARGET, solid};
 use scopecreep::chart_mode::ChartMode;
-use scopecreep::chart_quad::{ChartProbe, DEFAULT_WINDOW, PATCHES, Quad, window_rect};
+use scopecreep::chart_quad::{ChartProbe, PATCHES, Quad, window_rect};
 use scopecreep::display::{DisplaySet, Pointer, PointerResult};
 use scopecreep::feed_loop::FeedLoop;
 use scopecreep::output_conversion::OutputConversion;
@@ -54,6 +54,9 @@ impl Bench {
             OutputConversion::new(&rig.device, &rig.queue),
         );
         rig.step(&mut feed);
+        // These tests lay the overlay out for windows of the middle 60 % of a patch (the default was 60 % until #331,
+        // now 50 %): the same chart then leaves the same room for the swatch and the number.
+        set.chart_mode().probe(&rig.device).set_window_share(0.6);
         Bench {
             rig,
             feed,
@@ -61,6 +64,15 @@ impl Bench {
             views,
             settings,
         }
+    }
+
+    /// The Chart chip, as the window sets it: on or off on every Panel, and the Panels configured with it.
+    fn chart(&self, on: bool) {
+        let mut settings = self.settings.lock().unwrap();
+        self.set
+            .choose(0, &mut settings, "chart", if on { "on" } else { "off" });
+        self.set
+            .configure(&scopecreep::display::DisplayContext::default(), &settings);
     }
 
     fn mode(&self) -> ChartMode {
@@ -181,7 +193,7 @@ fn with_chart_mode_off_nothing_is_drawn_and_no_pointer_or_drag_event_is_used() {
         Some(Quad::from_diagonal([100.0, 100.0], [400.0, 300.0])),
         "the placed chart is not moved by pointer events with the mode off"
     );
-    b.mode().set_on(true);
+    b.chart(true);
     assert_ne!(b.render(), plain, "the overlay shows once the mode is on");
 }
 
@@ -189,7 +201,7 @@ fn with_chart_mode_off_nothing_is_drawn_and_no_pointer_or_drag_event_is_used() {
 fn a_diagonal_drag_either_way_draws_the_chart_and_the_picture_keeps_its_colours() {
     let mut b = Bench::new("chart-diagonal");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     let want = Quad::from_diagonal(source(FROM), source(TO));
     let corners = [
         (FROM, TO),
@@ -207,9 +219,9 @@ fn a_diagonal_drag_either_way_draws_the_chart_and_the_picture_keeps_its_colours(
     }
     // Between the chart's lines the picture is as plain as with the mode off.
     let with_chart = b.render();
-    b.mode().set_on(false);
+    b.chart(false);
     let plain = b.render();
-    b.mode().set_on(true);
+    b.chart(true);
     for (x, y) in [(40, 40), (580, 400), (300, 40), (40, 300)] {
         assert_eq!(px(&with_chart, x, y), px(&plain, x, y), "{x},{y}");
     }
@@ -227,7 +239,7 @@ fn a_diagonal_drag_either_way_draws_the_chart_and_the_picture_keeps_its_colours(
 fn the_24_boxes_sit_inset_in_the_patches_and_the_picture_keeps_its_colours() {
     let mut b = Bench::new("chart-boxes");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(FROM, TO);
     let drawn = b.drawn(0).expect("the chart is drawn");
     assert_eq!(drawn.boxes.len(), PATCHES);
@@ -240,7 +252,7 @@ fn the_24_boxes_sit_inset_in_the_patches_and_the_picture_keeps_its_colours() {
             FROM[0] + (c + 1.0) * 400.0 / 6.0,
             FROM[1] + (r + 1.0) * 50.0,
         ];
-        let [l, t, rt, bt] = window_rect(i, DEFAULT_WINDOW);
+        let [l, t, rt, bt] = window_rect(i, b.probe().window_share());
         let want = [
             FROM[0] + l as f32 * 400.0,
             FROM[1] + t as f32 * 200.0,
@@ -262,7 +274,7 @@ fn the_24_boxes_sit_inset_in_the_patches_and_the_picture_keeps_its_colours() {
 fn there_are_four_corner_handles_and_each_can_be_dragged_to_skew_the_chart() {
     let mut b = Bench::new("chart-handles");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(FROM, TO);
     assert_eq!(b.drawn(0).unwrap().handles.len(), 4);
     for corner in 0..4 {
@@ -288,7 +300,7 @@ fn there_are_four_corner_handles_and_each_can_be_dragged_to_skew_the_chart() {
 fn an_edge_has_no_handle_a_press_on_it_draws_a_new_chart() {
     let mut b = Bench::new("chart-no-midpoint");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(FROM, TO);
     // The middle of the top edge, where a midpoint handle would be.
     let top = [(FROM[0] + TO[0]) / 2.0, FROM[1]];
@@ -318,7 +330,7 @@ fn an_edge_has_no_handle_a_press_on_it_draws_a_new_chart() {
 fn a_drag_stays_inside_the_picture() {
     let mut b = Bench::new("chart-inside");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag([60.0, 60.0], [700.0, 500.0]);
     let q = b.probe().quad().unwrap();
     assert!(near(q.corners[2], [PW as f64, PH as f64], 1e-9), "{q:?}");
@@ -334,7 +346,7 @@ fn a_drag_stays_inside_the_picture() {
 fn a_press_that_is_not_on_the_picture_draws_nothing() {
     let mut b = Bench::new("chart-outside");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     // Below the Panel's picture.
     assert_eq!(
         b.pointer(0, Pointer::Down([300.0, 500.0])),
@@ -358,7 +370,7 @@ fn it_follows_zoom_and_pan_and_handles_sit_on_the_pixels_under_the_pointer() {
         .collect();
     let mut b = Bench::new("chart-zoom");
     b.play(cw, ch, &card);
-    b.mode().set_on(true);
+    b.chart(true);
     b.set.set_zoom(0, AREA, 1.0, 400.0);
     // At 400 % the Panel shows 150 x 100 source pixels around the middle.
     b.drag([200.0, 120.0], [420.0, 300.0]);
@@ -393,9 +405,9 @@ fn it_follows_zoom_and_pan_and_handles_sit_on_the_pixels_under_the_pointer() {
         moved.handles[0]
     );
     // The pixel of the picture under the pointer, read from the plain render, is the pixel the corner is at.
-    b.mode().set_on(false);
+    b.chart(false);
     let plain = b.render();
-    b.mode().set_on(true);
+    b.chart(true);
     let under = px(&plain, target[0] as u32, target[1] as u32);
     let corner = b.probe().quad().unwrap().corners[0];
     assert_eq!(
@@ -439,7 +451,7 @@ fn it_follows_zoom_and_pan_and_handles_sit_on_the_pixels_under_the_pointer() {
 fn nothing_is_drawn_outside_the_zoomed_panel() {
     let mut b = Bench::new("chart-clip");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag([40.0, 40.0], [600.0, 400.0]);
     b.set.set_zoom(0, AREA, 1.0, 400.0);
     let image = b.render();
@@ -453,11 +465,11 @@ fn nothing_is_drawn_outside_the_zoomed_panel() {
 fn only_the_chosen_channel_viewer_carries_the_chart() {
     let mut b = Bench::with_viewers("chart-chosen", 2);
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     let plain_second = {
-        b.mode().set_on(false);
+        b.chart(false);
         let image = b.render();
-        b.mode().set_on(true);
+        b.chart(true);
         image
     };
     // By default the first.
@@ -493,7 +505,7 @@ fn only_the_chosen_channel_viewer_carries_the_chart() {
 fn the_chart_is_kept_for_the_same_clip_and_cleared_for_a_new_one() {
     let mut b = Bench::new("chart-clip-change");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(FROM, TO);
     let placed = b.probe().quad().unwrap();
     // The same clip goes on playing, and the chart is still there.
@@ -509,7 +521,7 @@ fn the_chart_is_kept_for_the_same_clip_and_cleared_for_a_new_one() {
 fn the_probe_reads_the_24_windows_of_the_drawn_chart_through_the_feed_loop() {
     let mut b = Bench::new("chart-reads");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(FROM, TO);
     b.play(PW, PH, &grey());
     let read = b
@@ -526,7 +538,7 @@ fn the_probe_reads_the_24_windows_of_the_drawn_chart_through_the_feed_loop() {
 fn the_chart_is_never_saved_and_remembers_nothing() {
     let mut b = Bench::new("chart-unsaved");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     let version = b.settings.lock().unwrap().version();
     let state = b.settings.lock().unwrap().state_version();
     b.pointer(0, Pointer::Down(FROM));
@@ -597,7 +609,7 @@ fn with_chart_mode_on_and_no_chart_the_channel_viewer_asks_for_one_and_stops_onc
     // Off: nothing is said.
     assert!(texts(&b, 0).is_empty());
     let plain = b.render();
-    b.mode().set_on(true);
+    b.chart(true);
     let prompt = texts(&b, 0);
     assert_eq!(prompt.len(), 1);
     assert_eq!(
@@ -623,9 +635,9 @@ fn with_chart_mode_on_and_no_chart_the_channel_viewer_asks_for_one_and_stops_onc
     assert!(texts(&b, 0).iter().all(|t| !t.text.contains("Drag across")));
     assert_ne!(px(&b.render(), 30, 30), band);
     // Off again with the chart kept: nothing. Cleared and on again: the prompt returns.
-    b.mode().set_on(false);
+    b.chart(false);
     assert!(texts(&b, 0).is_empty());
-    b.mode().set_on(true);
+    b.chart(true);
     b.probe().set_quad(None);
     assert_eq!(texts(&b, 0).len(), 1);
 }
@@ -634,7 +646,7 @@ fn with_chart_mode_on_and_no_chart_the_channel_viewer_asks_for_one_and_stops_onc
 fn the_prompt_is_only_on_the_channel_viewer_that_carries_the_chart() {
     let mut b = Bench::with_viewers("chart-prompt-two", 2);
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     assert_eq!(texts(&b, 0).len(), 1);
     assert!(texts(&b, 1).is_empty());
 }
@@ -643,7 +655,7 @@ fn the_prompt_is_only_on_the_channel_viewer_that_carries_the_chart() {
 fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta_e() {
     let mut b = Bench::new("chart-cells");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(BIG.0, BIG.1);
     let drawn = b.drawn(0).unwrap();
     let cells = b.views[0].chart_cells(AREA, 1.0);
@@ -721,7 +733,7 @@ fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta
 fn the_flagged_patches_are_in_the_warning_colour() {
     let mut b = Bench::new("chart-flagged");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(BIG.0, BIG.1);
     let cells = b.views[0].chart_cells(AREA, 1.0);
     let flagged: Vec<usize> = cells
@@ -790,7 +802,7 @@ fn the_flagged_patches_are_in_the_warning_colour() {
 fn small_windows_drop_the_swatch_then_the_number() {
     let mut b = Bench::new("chart-small");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(MEDIUM.0, MEDIUM.1);
     let cells = b.views[0].chart_cells(AREA, 1.0);
     assert_eq!(cells.len(), PATCHES);
@@ -826,7 +838,7 @@ fn the_reference_in_each_window_is_fixed_while_the_measured_colour_and_delta_e_f
 {
     let mut b = Bench::new("chart-fixed-refs");
     b.play(PW, PH, &grey());
-    b.mode().set_on(true);
+    b.chart(true);
     b.drag(BIG.0, BIG.1);
     let first = b.views[0].chart_cells(AREA, 1.0);
     b.play(PW, PH, &solid(PW, PH, [0.7, 0.5, 0.3]));

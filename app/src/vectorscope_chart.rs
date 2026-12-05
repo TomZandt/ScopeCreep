@@ -12,12 +12,43 @@ use crate::chart_quad::{ChartProbe, PATCHES};
 use crate::chart_reference::{ChartError, ChartTargets, Edition, FIRST_GREY, STOPS_TOLERANCE};
 use crate::colour_setup::ColourSetup;
 use crate::display::PanelId;
-use crate::settings::{Amount, Choice};
+use crate::settings::{Amount, Choice, SettingDef};
+use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
 
 /// The settings' keys: the chip, the chart and the sample window.
 pub const MODE_SETTING: &str = "chart";
 pub const EDITION_SETTING: &str = "chart-edition";
 pub const WINDOW_SETTING: &str = "chart-window";
+
+/// The Chart chip's setting, the same on the Vectorscope, the Waveform and the Channel Viewer (#331): Chart mode is
+/// one switch, so a choice made on any of the three is made on all of them ([`crate::display::DisplaySet::choose`]).
+pub const MODE_DEF: SettingDef = SettingDef {
+    key: MODE_SETTING,
+    label: "Chart mode",
+    amount: None,
+    choices: &[
+        Choice {
+            value: TOGGLE_OFF,
+            text: "Off",
+        },
+        Choice {
+            value: "on",
+            text: "On",
+        },
+    ],
+};
+
+/// The Chart chip on the title bar of each of the three Panels.
+pub const MODE_TOOLBAR: ToolbarDef = ToolbarDef {
+    key: MODE_SETTING,
+    mode: crate::components::ChipMode::Toggle,
+    chips: &[ToolbarChip {
+        value: "on",
+        text: "Chart",
+        tooltip: "Chart mode, on the Vectorscope, the Waveform and the Channel Viewer together: draw a ColorChecker on the Channel Viewer and the scopes read only its patches, against fixed targets",
+        channel: None,
+    }],
+};
 
 /// The two charts, named as Resolve's Color Match list names them (ADR 0065); the first is the default.
 pub const EDITION_CHOICES: [Choice; 2] = [
@@ -31,12 +62,12 @@ pub const EDITION_CHOICES: [Choice; 2] = [
     },
 ];
 
-/// The share of each patch that is sampled, in percent (the middle 60 % unless chosen otherwise).
+/// The share of each patch that is sampled, in percent (the middle 50 % unless chosen otherwise).
 pub const WINDOW_AMOUNT: Amount = Amount {
     min: 20.0,
     max: 100.0,
     step: 5.0,
-    default: 60.0,
+    default: 50.0,
     unit: " %",
     decimals: 0,
     legacy: &[],

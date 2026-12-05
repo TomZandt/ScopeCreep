@@ -20,7 +20,7 @@ The Vectorscope's chart mode lets a colourist box a ColorChecker in the picture 
 - **Exposure:** ~~anchored on neutral 5 (patch 22), the fitted exposure shared by all 24 targets~~ replaced after the user tried it, see "Changed after the user tried it" below. Still no per-channel gain, since it would hide the cast being judged.
 - **Error:** each patch shows a delta E 2000 number and its dot is drawn against its target square on the Vectorscope; the target box size follows a stated tolerance (about 2 delta E, never smaller than the doubt between editions).
 - **Tone-mapped Outputs:** references are run through the same Output Conversion, so chart mode works with tone mapping on, no warning-and-off.
-- **Sample window:** the middle 60 % of each patch by default, adjustable from the Vectorscope's popover (the user asked for it despite wanting few controls).
+- **Sample window:** the middle 50 % of each patch by default (60 % until #331), adjustable from 20 to 100 % in the Vectorscope's popover (the user asked for it despite wanting few controls).
 - **Edition names:** as Resolve shows them, above.
 
 ## Changed after the user tried it (2026-12-04): fixed targets
@@ -40,7 +40,18 @@ With the targets fixed, a delta E that mixes lightness and colour would let an e
 - **Exposure (the six greys, 19 to 24): signed stops**, `log2(measured luminance / target luminance)` on the Output's display light, one decimal (`-0.4` is 0.4 stop under). It is the larger number in a grey's window; the grey's colour delta E is the smaller number beside it, the white-balance cast check. On a tone-mapped Output the stops are on the Output's light, so they show less than the scene's stops.
 - **Flagging follows the same split.** The worst three patches by colour delta E beyond their tolerance (about 2, never smaller than the doubt between editions) are flagged, and any grey whose exposure is beyond **0.3 stop** is flagged too (its colour delta E counts as for any patch).
 - **Small windows** drop the smaller number (a grey's colour delta E) first, then the swatch, then the number; a colour patch has one number.
-- Not built here: an exposure warning readout or Waveform work (ticket #331).
+- The exposure warning readout and the Waveform's part were built afterwards, see "The Waveform and Chart mode as one switch" below.
+
+## The Waveform and Chart mode as one switch (2026-12-05, #331)
+
+The user decided that the Vectorscope, the Waveform and the Channel Viewer all use Chart mode. Think of one master switch for the lights in three rooms of a studio, with a wall switch in each room: flipping any of them lights or darkens all three, and no room can be left behind.
+
+- **One shared switch.** Each of the three Panels carries the same Chart chip (the Vectorscope's beside Mono, the Waveform's after Col, the Channel Viewer's after the Loupe). Choosing it on any Panel sets it on every Panel that has one (`DisplaySet::choose`), and a Panel added or duplicated while it is on, or settings saved with the chips apart, are brought in line (`DisplaySet::sync_chart`). The chart edition and the sample window stay the Vectorscope's popover choices; with no Vectorscope open the Waveform uses Classic and the default window.
+- **The Waveform plots only the six greys.** In Chart mode its measuring pass counts only the pixels inside the sample windows of patches 19 to 24, the chart's bottom row (the other 18 patches are noise for exposure and contrast); the greys keep their place across the picture, so each is a short trace at its own columns. Mode off is the Waveform as it was, bit for bit. With no chart drawn it plots nothing and says, as the Vectorscope does, "Drag across the chart in the Channel Viewer, corner to corner, to place it".
+- **Six target bars, fixed.** A bar for each grey at the reference luma of its patch, in the Waveform's own scale (Levels, units, luma weights), over the columns of the patch's sample window. They come from the same fixed, colour-managed targets as the Vectorscope's boxes (chart edition, Output Conversion, any Colour Setup) and depend on nothing measured, so they never move with the picture. The user sets exposure and contrast by putting the white and black patches (and the four greys between) on their bars. They are drawn at the luma code, which for a neutral patch is also its red, green and blue. They are hidden while no chart is drawn.
+- **An exposure note.** While neutral 5 (patch 22) is more than 0.3 stop from its reference the Waveform says, in the warning colour, "Exposure about 0.6 stops under" (or "over"), from the same signed stops value that the Channel Viewer shows in the greys' windows; within the tolerance it says nothing. It is a readout: no control, and it never moves a target.
+- **Sample window 50 %.** The default is now the middle 50 % of each patch (it was 60 %): a smaller window keeps clear of the patch edges and of the chart's blur and flare on a hand-placed quad, at the cost of fewer pixels. Still 20 to 100 % in the popover.
+- The Channel Viewer's chart overlay is unchanged.
 
 ## Alternatives not taken
 

@@ -873,12 +873,10 @@ impl AppWindow {
 
     /// Set a Panel's setting from the popover or a chip, remembering it if it changed.
     fn choose(&mut self, panel: usize, key: &str, value: &str) {
-        let name = self.displays.key(panel);
         let changed = {
             let mut settings = self.settings.lock().unwrap();
             let before = settings.version();
-            let value = self.displays.stored_value(panel, &settings, key, value);
-            settings.set(&name, key, &value);
+            self.displays.choose(panel, &mut settings, key, value);
             settings.version() != before
         };
         if changed {

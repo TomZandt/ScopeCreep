@@ -876,6 +876,46 @@ impl DisplaySet {
         self.read().displays[index].stored_value(&own, key, value)
     }
 
+    /// Panel `index`'s `key` set to `value` from the popover or a chip, kept in `settings`. Chart mode is one switch
+    /// (#331): the Chart chip set on any Panel is set on every Panel that has one.
+    pub fn choose(&self, index: usize, settings: &mut PanelSettings, key: &str, value: &str) {
+        let name = self.key(index);
+        let stored = self.stored_value(index, settings, key, value);
+        settings.set(&name, key, &stored);
+        if key == crate::vectorscope_chart::MODE_SETTING {
+            self.share_chart(settings, stored == "on");
+        }
+    }
+
+    /// Every Panel's Chart chip set to `on` (the Panels that have none are left alone).
+    fn share_chart(&self, settings: &mut PanelSettings, on: bool) {
+        let value = if on { "on" } else { crate::toolbar::TOGGLE_OFF };
+        for (key, defs) in self.setting_panels() {
+            if defs
+                .iter()
+                .any(|d| d.key == crate::vectorscope_chart::MODE_SETTING)
+            {
+                settings.set(&key, crate::vectorscope_chart::MODE_SETTING, value);
+            }
+        }
+    }
+
+    /// Make every Panel's Chart chip agree with the others: on if any is on. A Panel added or duplicated while
+    /// Chart mode is on, or settings saved with the chips apart, are brought in line. Nothing changes when they
+    /// already agree.
+    pub fn sync_chart(&self, settings: &mut PanelSettings) {
+        let on = self.setting_panels().iter().any(|(key, defs)| {
+            defs.iter()
+                .any(|d| d.key == crate::vectorscope_chart::MODE_SETTING)
+                && settings
+                    .resolve(key, defs)
+                    .get(crate::vectorscope_chart::MODE_SETTING)
+                    .map(String::as_str)
+                    == Some("on")
+        });
+        self.share_chart(settings, on);
+    }
+
     /// The settings the display in Panel `index` is using, given everyone's choices.
     pub fn settings_of(&self, index: usize, settings: &PanelSettings) -> Settings {
         let shared = self.read();
