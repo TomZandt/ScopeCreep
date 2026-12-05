@@ -12,6 +12,7 @@ use scopecreep::display::{DisplayContext, DisplaySet, ScopeHandles};
 use scopecreep::panel_grid::PanelLayout;
 use scopecreep::settings::PanelSettings;
 use scopecreep::waveform::PlotLayout;
+use scopecreep::waveform_scale::Unit;
 use scopecreep_accuracy::colorchecker::{ColorChecker, Frame, TimelineSpace};
 use scopecreep_accuracy::colour::{REC709, V3};
 
@@ -30,6 +31,8 @@ struct Bench {
     scopes: ScopeHandles,
     settings: PanelSettings,
     context: DisplayContext,
+    /// The Waveform Panel's size (a small one is a Panel the user has shrunk).
+    size: [f32; 2],
 }
 
 fn rec709_yrgb() -> DisplayContext {
@@ -61,6 +64,7 @@ impl Bench {
             scopes,
             settings: PanelSettings::default(),
             context: rec709_yrgb(),
+            size: [RW as f32 - 20.0, RH as f32 - 20.0],
             rig,
         };
         b.reconfigure();
@@ -105,7 +109,7 @@ impl Bench {
     }
 
     fn panel(&self) -> PanelLayout {
-        PanelLayout::new([10.0, 10.0, RW as f32 - 20.0, RH as f32 - 20.0], 1.0)
+        PanelLayout::new([10.0, 10.0, self.size[0], self.size[1]], 1.0)
     }
 
     fn render(&self) -> Vec<u8> {
@@ -398,47 +402,82 @@ fn each_target_is_a_box_the_tolerance_band_either_side_of_the_fixed_reference_lu
     }
 }
 
+/// A Colour Setup for the label test (a PQ Output also offers nits).
+fn setup_of(timeline: &str, output: &str, science: Science) -> DisplayContext {
+    DisplayContext {
+        colour_setup: Some(KnownColourSetup {
+            setup: ColourSetup::new(
+                Some(science),
+                timeline.into(),
+                output.into(),
+                None,
+                None,
+                None,
+                None,
+            ),
+            provenance: Provenance::Manual,
+        }),
+        colour_label: output.into(),
+        ..DisplayContext::default()
+    }
+}
+
 #[test]
-fn the_white_and_black_point_labels_are_the_references_in_the_waveforms_unit() {
-    let mut b = Bench::new("wf-labels");
+fn only_middle_grey_carries_a_label_and_it_is_its_fixed_target_in_the_waveforms_unit() {
+    let (pixels, codes) = chart(0.0);
+    let pq = setup_of(
+        "DaVinci WG/Intermediate",
+        "Rec.2100 ST2084",
+        Science::ColourManaged,
+    );
+    for (what, context, units) in [
+        ("Rec.709", rec709_yrgb(), vec!["codes", "percent"]),
+        ("a PQ Output", pq, vec!["codes", "percent", "nits"]),
+    ] {
+        let mut b = Bench::new("wf-labels");
+        b.context = context;
+        b.reconfigure();
+        b.choose(WAVEFORM, "chart", "on");
+        b.draw_chart();
+        for unit in units {
+            b.choose(WAVEFORM, "scale_units", unit);
+            for stops in [0.0, -0.8] {
+                // The label is the fixed reference: a grey graded off its target does not move it.
+                let (pix, _) = if stops == 0.0 {
+                    (pixels.clone(), codes.clone())
+                } else {
+                    chart(stops)
+                };
+                b.play(&pix);
+                let lines = b.scopes.luma_waveform.chart_targets(W);
+                let mid = lines.iter().find(|l| l.patch == 22).unwrap();
+                let m = b.scopes.luma_waveform.measurement();
+                let want =
+                    b.scopes
+                        .luma_waveform
+                        .unit()
+                        .value_text(mid.code as f64, m.levels, m.space);
+                let got = point_labels(&b);
+                assert_eq!(got.len(), 1, "{what}, {unit}: only middle grey is labelled");
+                assert_eq!(got[0].text, want, "{what}, {unit} at {stops}");
+                if what == "Rec.709" && unit == "codes" {
+                    // Independent of the Waveform's own maths: patch 22's luma on the 10-bit scale.
+                    assert_eq!(got[0].text, format!("{:.0}", code_of(&b, codes[21])));
+                }
+                if unit == "nits" {
+                    assert_eq!(b.scopes.luma_waveform.unit(), Unit::Nits);
+                }
+            }
+        }
+    }
+    // Off, there is none.
+    let mut b = Bench::new("wf-labels-off");
     b.choose(WAVEFORM, "chart", "on");
     b.draw_chart();
-    let (pixels, codes) = chart(0.0);
     b.play(&pixels);
-    let labels = |b: &Bench| -> Vec<String> {
-        b.texts()
-            .into_iter()
-            .filter(|t| t.colour == Some(scopecreep::accent::current().text()))
-            .map(|t| t.text)
-            .collect()
-    };
-    // 10-bit codes: grey 19 (white point) then grey 24 (black point), as the scale writes a code.
-    let (white, black) = (code_of(&b, codes[18]), code_of(&b, codes[23]));
-    let mut got = labels(&b);
-    got.sort();
-    let mut want = vec![format!("{:.0}", white), format!("{:.0}", black)];
-    want.sort();
-    assert_eq!(got, want);
-    // Percent of the range: black 0 %, white 100 % of video levels (64 to 940).
-    b.choose(WAVEFORM, "scale_units", "percent");
-    b.play(&pixels);
-    let percent = |code: f64| {
-        let p = ((code - 64.0) / (940.0 - 64.0) * 1000.0).round() / 10.0;
-        if p.fract() == 0.0 {
-            format!("{p:.0}")
-        } else {
-            format!("{p:.1}")
-        }
-    };
-    let mut got = labels(&b);
-    got.sort();
-    let mut want = vec![percent(white.round()), percent(black.round())];
-    want.sort();
-    assert_eq!(got, want);
-    // Off, there are none.
     b.choose(WAVEFORM, "chart", "off");
     b.play(&pixels);
-    assert!(labels(&b).is_empty());
+    assert!(point_labels(&b).is_empty());
 }
 
 #[test]
@@ -699,7 +738,7 @@ fn the_stops_choice_is_one_setting_every_panel_reads_and_it_is_saved() {
     );
 }
 
-/// The two target labels as the Waveform writes them: the texts that carry a reference value (the accent when the
+/// The target label as the Waveform writes it: the texts that carry a reference value (the accent when the
 /// grey is on target, the warning colour when it is not), told from the exposure note by being only digits.
 fn point_labels(b: &Bench) -> Vec<scopecreep::display::ScaleText> {
     let (accent, warning) = (
@@ -713,49 +752,9 @@ fn point_labels(b: &Bench) -> Vec<scopecreep::display::ScaleText> {
         .collect()
 }
 
-#[test]
-fn with_no_clear_side_a_label_goes_where_its_own_trace_is_not() {
-    // A chart a quarter of the picture wide at the frame's edge (a ColorChecker held at the side of the shot): the
-    // boxes are packed with no room beside them, so the label goes over or under its box, on the side away from
-    // the grey's trace (under the box for a grey that read over, over it for one that read under).
-    for stops in [-0.4, 0.4, -0.5, 0.5, 0.0] {
-        let mut b = Bench::new("wf-label-edge");
-        b.choose(WAVEFORM, "chart", "on");
-        let corners = common::chart_corners([80.0, 200.0], 150.0, 0.0, 0.0);
-        b.probe().set_quad(Some(Quad { corners }));
-        let (pixels, codes) =
-            common::chart_card(W, H, corners, WALL.map(|c| c as f32), stops, false);
-        b.play(&pixels);
-        let plot = PlotLayout::fitted(b.panel().content, 1.0, [W, H]).plot();
-        let y_of =
-            |code: f64| plot[1] as f64 + plot[3] as f64 - (code + 0.5) / 1024.0 * plot[3] as f64;
-        let mut labels = point_labels(&b);
-        assert_eq!(labels.len(), 2, "at {stops}: both labels are drawn");
-        labels.sort_by(|a, c| extent(a).0.total_cmp(&extent(c).0));
-        let line = scopecreep::style::TYPE_SCALE as f64 * scopecreep::style::TYPE_SCALE_LINE as f64;
-        let lines = b.scopes.luma_waveform.chart_targets(W);
-        for (t, (patch, l)) in labels.iter().zip([(18, &lines[0]), (23, &lines[5])]) {
-            // A label beside its box (clear of the trace's columns) can be level with the trace; one over its
-            // columns must be clear of the trace's height.
-            let (left, right) = extent(t);
-            let (cl, cr) = (plot[0] + l.left * plot[2], plot[0] + l.right * plot[2]);
-            if right <= cl || left >= cr {
-                continue;
-            }
-            // Where this grey's trace is, read from the card (no clipped patch: the card keeps inside 0 and 1).
-            let trace = y_of(code_of(&b, codes[patch]));
-            let (top, bottom) = (t.top as f64 - line / 2.0, t.top as f64 + line / 2.0);
-            assert!(
-                bottom < trace - 1.0 || top > trace + 1.0,
-                "at {stops}: label {t:?} ({top}..{bottom}) is over its trace at {trace}"
-            );
-        }
-    }
-}
-
-/// The horizontal extent a text is drawn in, from its glyph advance (0.6 em, at the largest size it can have).
+/// The horizontal extent a label is drawn in, from its glyph advance (0.6 em, in the label's small size).
 fn extent(t: &scopecreep::display::ScaleText) -> (f32, f32) {
-    let wide = t.text.chars().count() as f32 * scopecreep::style::TYPE_SCALE * 0.6;
+    let wide = t.text.chars().count() as f32 * scopecreep::style::TYPE_SCALE_SMALL * 0.6;
     if t.centred {
         let middle = t.left + t.width / 2.0;
         (middle - wide / 2.0, middle + wide / 2.0)
@@ -767,52 +766,97 @@ fn extent(t: &scopecreep::display::ScaleText) -> (f32, f32) {
 }
 
 #[test]
-fn the_white_and_black_point_labels_stay_clear_of_every_trace_and_follow_their_box_colour() {
-    // The chart over the whole picture (no room outside the greys) and a small chart (room at both sides).
-    for (what, size, at) in [
-        ("a chart over the whole picture", 600.0, [300.0, 200.0]),
-        ("a small chart", 180.0, [300.0, 200.0]),
-    ] {
-        for stops in [0.0, -0.8, 0.8] {
+fn the_middle_grey_label_keeps_clear_of_every_trace_and_box_and_follows_its_box_colour() {
+    // (what, small panel, chart size, centre, tilt in degrees, perspective squeeze). A chart over the whole picture
+    // is the zoomed case (boxes wide, no room outside); the small ones are a hand-held chart.
+    let cases = [
+        ("a small panel", true, 600.0, [300.0, 200.0], 0.0, 0.0),
+        (
+            "a small chart tilted 16 degrees",
+            false,
+            180.0,
+            [300.0, 200.0],
+            16.0,
+            0.0,
+        ),
+        (
+            "a small chart squeezed 16 %",
+            false,
+            180.0,
+            [300.0, 200.0],
+            0.0,
+            0.16,
+        ),
+        ("the zoomed chart", false, 600.0, [300.0, 200.0], 0.0, 0.0),
+        (
+            "a quarter-width chart at the edge",
+            false,
+            150.0,
+            [200.0, 200.0],
+            0.0,
+            0.0,
+        ),
+    ];
+    let line = scopecreep::style::TYPE_SCALE as f64 * scopecreep::style::TYPE_SCALE_LINE as f64;
+    for (what, small, size, at, degrees, squeeze) in cases {
+        for stops in [0.0, -0.8, 0.8, -0.4, 0.4] {
             let mut b = Bench::new("wf-label-clear");
+            if small {
+                b.size = [330.0, 220.0];
+            }
             b.choose(WAVEFORM, "chart", "on");
-            let corners = common::chart_corners(at, size, 0.0, 0.0);
+            let corners = common::chart_corners(at, size, degrees, squeeze);
             b.probe().set_quad(Some(Quad { corners }));
-            let (pixels, _) =
+            let (pixels, codes) =
                 common::chart_card(W, H, corners, WALL.map(|c| c as f32), stops, false);
             b.play(&pixels);
             let plot = PlotLayout::fitted(b.panel().content, 1.0, [W, H]).plot();
+            let y_of = |code: f64| {
+                plot[1] as f64 + plot[3] as f64 - (code + 0.5) / 1024.0 * plot[3] as f64
+            };
             let lines = b.scopes.luma_waveform.chart_targets(W);
-            let mut labels = point_labels(&b);
-            assert_eq!(labels.len(), 2, "{what} at {stops}: both labels are drawn");
-            // The white point's label is left of the black point's on an upright chart; each wears its own box's
-            // colour (a clipped grey reads nothing, so at +0.8 stop the white's box is not red and the black's is).
-            labels.sort_by(|a, c| extent(a).0.total_cmp(&extent(c).0));
-            let own = [lines[0].flagged, lines[5].flagged];
-            for (t, flagged) in labels.iter().zip(own) {
-                let (l, r) = extent(t);
-                for line in &lines {
-                    // Where a trace is: its patch's columns, and the trace's own thickness.
-                    let thick = scopecreep::style::CHART_TRACE_THICKEN;
-                    let (tl, tr) = (
-                        plot[0] + line.left * plot[2] - thick,
-                        plot[0] + line.right * plot[2] + thick,
-                    );
+            let labels = point_labels(&b);
+            assert_eq!(labels.len(), 1, "{what} at {stops}: one label is drawn");
+            let t = &labels[0];
+            let (l, r) = (extent(t).0 as f64, extent(t).1 as f64);
+            let (top, bottom) = (t.top as f64 - line / 2.0, t.top as f64 + line / 2.0);
+            let thick = scopecreep::style::CHART_TRACE_THICKEN as f64;
+            let margin = scopecreep::style::CHART_BOX_MARGIN as f64;
+            let half = scopecreep::style::CHART_BOX_MIN_HEIGHT as f64 / 2.0;
+            for (i, ln) in lines.iter().enumerate() {
+                // A trace: its patch's columns and the trace's own height (the card is flat per patch).
+                let (cl, cr) = (
+                    plot[0] as f64 + ln.left as f64 * plot[2] as f64,
+                    plot[0] as f64 + ln.right as f64 * plot[2] as f64,
+                );
+                if r > cl - thick && l < cr + thick {
+                    let trace = y_of(code_of(&b, codes[18 + i]));
                     assert!(
-                        r <= tl || l >= tr,
-                        "{what} at {stops}: label {t:?} ({l}..{r}) is over grey {} columns {tl}..{tr}",
-                        line.patch
+                        bottom < trace - 1.0 || top > trace + 1.0,
+                        "{what} at {stops}: label {t:?} is over grey {}'s trace at {trace}",
+                        ln.patch
                     );
                 }
-                // It follows its box: the warning colour when the box is red, the accent when it is not.
-                let want = if flagged {
-                    scopecreep::style::STATUS_ERROR_TEXT
-                } else {
-                    scopecreep::accent::current().text()
-                };
-                assert_eq!(t.colour, Some(want), "{what} at {stops}: {t:?}");
-                assert!(l >= plot[0] - 0.5 && r <= plot[0] + plot[2] + 0.5, "{t:?}");
+                // A box: the label does not touch it.
+                let bt = y_of(ln.high as f64).min(y_of(ln.code as f64) - half);
+                let bb = y_of(ln.low as f64).max(y_of(ln.code as f64) + half);
+                let apart = r <= cl - margin || l >= cr + margin || bottom <= bt || top >= bb;
+                assert!(
+                    apart,
+                    "{what} at {stops}: label {t:?} touches grey {}'s box",
+                    ln.patch
+                );
             }
+            // It follows its box: the warning colour when the box is red, the accent when it is not.
+            let want = if lines[3].flagged {
+                scopecreep::style::STATUS_ERROR_TEXT
+            } else {
+                scopecreep::accent::current().text()
+            };
+            assert_eq!(t.colour, Some(want), "{what} at {stops}: {t:?}");
+            let (px, pw) = (plot[0] as f64, plot[2] as f64);
+            assert!(l >= px - 0.5 && r <= px + pw + 0.5, "{t:?}");
+            assert!(top >= plot[1] as f64 - 0.5 && bottom <= (plot[1] + plot[3]) as f64 + 0.5);
         }
     }
 }

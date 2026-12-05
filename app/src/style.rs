@@ -297,6 +297,10 @@ pub const CHART_TRACE_THICKEN: f32 = 1.0;
 pub const SPACE_CHART_CELL_PAD: f32 = 2.0;
 pub const SPACE_CHART_SWATCH_MIN: f32 = 12.0;
 pub const SPACE_CHART_FLAG_BAR: f32 = 2.0;
+/// The room the Waveform's middle grey label keeps from its box beyond a cell's padding (#334).
+/// How wide a monospaced glyph is, as a share of its type size (the face's advance), for what a label covers.
+pub const CHART_GLYPH_ADVANCE: f32 = 0.6;
+pub const SPACE_CHART_LABEL_GAP: f32 = 3.0;
 /// A chart label's row is this many times its type size tall (tighter than a line of running text, so two rows fit
 /// the margin of a patch about 110 px across, the size a small chart has when the user zooms in on it, #333).
 pub const CHART_LABEL_LINE: f32 = 1.15;
