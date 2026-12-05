@@ -130,6 +130,24 @@ impl Unit {
         }
     }
 
+    /// A position on the plot written in this unit, for a label at a fixed target (a code between two rows rounds
+    /// to the nearest).
+    pub fn value_text(self, code: f64, levels: Levels, space: MeasuredSpace) -> String {
+        let code = code.round().clamp(0.0, 1023.0);
+        match self {
+            Unit::Codes => format!("{code:.0}"),
+            Unit::Percent => percent_text(percent_of(code, levels)),
+            Unit::Nits => {
+                let nits = nits_at(code as u32, levels, space);
+                if nits < 10.0 {
+                    format!("{nits:.1}")
+                } else {
+                    format!("{nits:.0}")
+                }
+            }
+        }
+    }
+
     /// What the edge row above the plot says: pixels over code 1023.
     pub fn above_text(self, levels: Levels, space: MeasuredSpace) -> String {
         match self {

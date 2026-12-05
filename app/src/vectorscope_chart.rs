@@ -216,6 +216,11 @@ pub struct Ready {
 }
 
 impl Ready {
+    /// The median exposure of the greys is beyond the tolerance: the overall readout shows red.
+    pub fn overall_out(&self) -> bool {
+        self.median_stops.is_some_and(|s| s.abs() > STOPS_TOLERANCE)
+    }
+
     /// The overall readout on the chart in the Channel Viewer: one line, the median exposure of the greys in stops
     /// (signed), the median colour delta E of the colours and the median cast of the greys. `None` when no patch
     /// read anything.

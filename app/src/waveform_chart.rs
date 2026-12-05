@@ -34,6 +34,12 @@ pub struct TargetLine {
     pub right: f32,
     /// On the 10-bit scale the Levels give (a fractional code is between two rows).
     pub code: f32,
+    /// The codes the grey sits at when it is [`STOPS_TOLERANCE`] stops under and over its target: the box's
+    /// bottom and top (the band is not even about the target on a curved scale).
+    pub low: f32,
+    pub high: f32,
+    /// The grey was read and is beyond the tolerance (the Vectorscope flags it the same way).
+    pub flagged: bool,
 }
 
 /// What the Waveform's Chart mode shows now.
@@ -121,8 +127,18 @@ impl Seat {
 
 impl Drawn {
     /// The six target lines for a picture `columns` wide, in the code scale of `levels`.
-    pub fn lines(&self, weights: [f64; 3], levels: Levels, columns: u32) -> Vec<TargetLine> {
+    pub fn lines(
+        &self,
+        weights: [f64; 3],
+        levels: Levels,
+        columns: u32,
+        probe: Option<&ChartProbe>,
+    ) -> Vec<TargetLine> {
         let (scale, offset) = levels.scale_and_offset();
+        let readings = probe.and_then(|p| p.readings());
+        let code_of = |rgb: [f64; 3]| {
+            (weights[0] * rgb[0] + weights[1] * rgb[1] + weights[2] * rgb[2]) * scale + offset
+        };
         let width = columns.max(1) as f64;
         GREYS
             .filter_map(|number| {
@@ -131,12 +147,24 @@ impl Drawn {
                     .iter()
                     .fold((f64::MAX, f64::MIN), |(l, r), p| (l.min(p[0]), r.max(p[0])));
                 let output = self.targets.patches[number - 1].output;
-                let luma = weights[0] * output[0] + weights[1] * output[1] + weights[2] * output[2];
+                let code = code_of(output);
+                let at = |stops: f64| {
+                    self.targets
+                        .grey_at(number, stops, self.meaning)
+                        .map_or(code, code_of)
+                };
+                let flagged = readings
+                    .and_then(|r| r[number - 1])
+                    .and_then(|r| self.targets.stops_in(number, r.rgb, self.meaning))
+                    .is_some_and(|s| s.stops.abs() > STOPS_TOLERANCE);
                 Some(TargetLine {
                     patch: number,
                     left: (left / width).clamp(0.0, 1.0) as f32,
                     right: (right / width).clamp(0.0, 1.0) as f32,
-                    code: (luma * scale + offset) as f32,
+                    code: code as f32,
+                    low: at(-STOPS_TOLERANCE) as f32,
+                    high: at(STOPS_TOLERANCE) as f32,
+                    flagged,
                 })
             })
             .collect()

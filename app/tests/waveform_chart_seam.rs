@@ -355,16 +355,121 @@ fn the_targets_are_the_six_greys_fixed_reference_luma_across_their_columns() {
     for stops in [-1.0, 1.0] {
         let (changed, _) = chart(stops);
         b.play(&changed);
-        assert_eq!(
-            b.scopes.luma_waveform.chart_targets(W),
-            lines,
-            "{stops} stops"
+        let moved = b.scopes.luma_waveform.chart_targets(W);
+        let fixed = |l: &[scopecreep::waveform_chart::TargetLine]| {
+            l.iter()
+                .map(|t| (t.patch, t.left, t.right, t.code, t.low, t.high))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(fixed(&moved), fixed(&lines), "{stops} stops");
+    }
+}
+
+/// The Output code of grey `code` (a neutral, Rec.709 Gamma 2.4 as sent) when it is `stops` off in display light.
+fn code_after(code: f64, stops: f64) -> f64 {
+    encode(code.powf(2.4) * 2f64.powf(stops))
+}
+
+#[test]
+fn each_target_is_a_box_the_tolerance_band_either_side_of_the_fixed_reference_luma() {
+    let mut b = Bench::new("wf-boxes");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    let (pixels, codes) = chart(0.0);
+    b.play(&pixels);
+    let lines = b.scopes.luma_waveform.chart_targets(W);
+    assert_eq!(lines.len(), 6);
+    for (i, l) in lines.iter().enumerate() {
+        let grey = codes[18 + i];
+        // The box's middle is the reference; its bottom and top are 0.3 stops under and over it, on this scale.
+        let (low, high) = (
+            code_of(&b, grey.map(|c| code_after(c, -0.3))),
+            code_of(&b, grey.map(|c| code_after(c, 0.3))),
         );
+        assert!(
+            (l.low as f64 - low).abs() < 1.0,
+            "grey {}: low {} vs {low}",
+            l.patch,
+            l.low
+        );
+        assert!((l.high as f64 - high).abs() < 1.0, "grey {}: high", l.patch);
+        assert!(l.low < l.code && l.code < l.high, "{l:?}");
+        assert!(!l.flagged, "a grey on its target is not flagged: {l:?}");
     }
 }
 
 #[test]
-fn the_target_bars_are_drawn_at_the_codes_over_each_greys_columns_and_nowhere_else() {
+fn the_white_and_black_point_labels_are_the_references_in_the_waveforms_unit() {
+    let mut b = Bench::new("wf-labels");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    let (pixels, codes) = chart(0.0);
+    b.play(&pixels);
+    let labels = |b: &Bench| -> Vec<String> {
+        b.texts()
+            .into_iter()
+            .filter(|t| t.colour == Some(scopecreep::accent::current().text()))
+            .map(|t| t.text)
+            .collect()
+    };
+    // 10-bit codes: grey 19 (white point) then grey 24 (black point), as the scale writes a code.
+    let (white, black) = (code_of(&b, codes[18]), code_of(&b, codes[23]));
+    let mut got = labels(&b);
+    got.sort();
+    let mut want = vec![format!("{:.0}", white), format!("{:.0}", black)];
+    want.sort();
+    assert_eq!(got, want);
+    // Percent of the range: black 0 %, white 100 % of video levels (64 to 940).
+    b.choose(WAVEFORM, "scale_units", "percent");
+    b.play(&pixels);
+    let percent = |code: f64| {
+        let p = ((code - 64.0) / (940.0 - 64.0) * 1000.0).round() / 10.0;
+        if p.fract() == 0.0 {
+            format!("{p:.0}")
+        } else {
+            format!("{p:.1}")
+        }
+    };
+    let mut got = labels(&b);
+    got.sort();
+    let mut want = vec![percent(white.round()), percent(black.round())];
+    want.sort();
+    assert_eq!(got, want);
+    // Off, there are none.
+    b.choose(WAVEFORM, "chart", "off");
+    b.play(&pixels);
+    assert!(labels(&b).is_empty());
+}
+
+#[test]
+fn a_grey_beyond_its_tolerance_is_flagged_as_the_vectorscope_flags_it() {
+    let mut b = Bench::new("wf-flag");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    for stops in [-0.8, -0.2, 0.0, 0.2, 0.8] {
+        let (pixels, codes) = chart(stops);
+        b.play(&pixels);
+        for l in b.scopes.luma_waveform.chart_targets(W) {
+            // Rec.709 as sent has no tone curve: the exposure applied is the stops, until the grey clips.
+            let light =
+                |c: V3| 0.2126 * c[0].powf(2.4) + 0.7152 * c[1].powf(2.4) + 0.0722 * c[2].powf(2.4);
+            let off = (light(codes[l.patch - 1]) / light(chart(0.0).1[l.patch - 1])).log2();
+            // A grey that clipped reads nothing (as on the Vectorscope), so it has no flag to show.
+            if codes[l.patch - 1].iter().any(|c| *c >= 0.999) {
+                continue;
+            }
+            assert_eq!(
+                l.flagged,
+                off.abs() > 0.3,
+                "grey {} at {stops} stops",
+                l.patch
+            );
+        }
+    }
+}
+
+#[test]
+fn the_target_boxes_are_drawn_over_each_greys_columns_with_a_tick_through_the_reference() {
     let mut b = Bench::new("wf-draw");
     b.choose(WAVEFORM, "chart", "on");
     b.draw_chart();
@@ -372,26 +477,70 @@ fn the_target_bars_are_drawn_at_the_codes_over_each_greys_columns_and_nowhere_el
     b.play(&pixels);
     let image = b.render();
     let plot = PlotLayout::fitted(b.panel().content, 1.0, [W, H]).plot();
-    let bar = scopecreep::style::STATE_ON.map(|c| (c * 255.0).round() as i32);
-    let is_bar = |x: f32, y: f32| {
+    let ink = |c: [f32; 3]| c.map(|v| (v * 255.0).round() as i32);
+    let is = |x: f32, y: f32, want: [i32; 3]| {
         let i = (y as usize * RW as usize + x as usize) * 4;
-        (0..3).all(|c| (image[i + c] as i32 - bar[c]).abs() <= 1)
+        (0..3).all(|c| (image[i + c] as i32 - want[c]).abs() <= 1)
     };
-    let line = b.scopes.luma_waveform.chart_targets(W);
-    for l in &line {
-        let x = plot[0] + (l.left + l.right) / 2.0 * plot[2];
-        // The bar's centre is the middle of the band the code is plotted in.
-        let y = plot[1] + plot[3] - (l.code + 0.5) / 1024.0 * plot[3];
+    let target = ink(scopecreep::accent::current().rgb());
+    let y_of = |code: f32| plot[1] + plot[3] - (code + 0.5) / 1024.0 * plot[3];
+    for l in &b.scopes.luma_waveform.chart_targets(W) {
+        let (left, right) = (plot[0] + l.left * plot[2], plot[0] + l.right * plot[2]);
+        let (margin, tick) = (
+            scopecreep::style::CHART_BOX_MARGIN,
+            scopecreep::style::CHART_BOX_TICK,
+        );
+        let middle = (left + right) / 2.0;
+        // The box's top edge, over the middle of the box; its bottom edge likewise.
+        for (edge, name) in [(l.high, "top"), (l.low, "bottom")] {
+            let y = y_of(edge);
+            assert!(
+                (-2..=2).any(|d| is(middle.floor(), (y + d as f32).floor(), target)),
+                "grey {} {name} edge at ({middle}, {y})",
+                l.patch
+            );
+        }
+        // The tick through the reference reaches past the box's side.
+        let (x, y) = (left - margin - tick / 2.0, y_of(l.code));
         assert!(
-            (-1..=1).any(|d| is_bar(x.floor(), (y + d as f32).floor())),
-            "grey {} bar at ({x}, {y})",
+            (-1..=1).any(|d| is(x.floor(), (y + d as f32).floor(), target)),
+            "grey {} tick at ({x}, {y})",
             l.patch
         );
-        // Between the greys' windows, on the same row, there is no bar.
+        // Between the greys' boxes, on the reference row, there is nothing.
         let gap = plot[0] + (l.right + 12.5 / W as f32) * plot[2];
         assert!(
-            !(-1..=1).any(|d| is_bar(gap.floor(), (y + d as f32).floor())),
-            "no bar between windows after grey {}",
+            !(-1..=1).any(|d| is(gap.floor(), (y + d as f32).floor(), target)),
+            "nothing between boxes after grey {}",
+            l.patch
+        );
+    }
+}
+
+#[test]
+fn a_flagged_grey_draws_its_box_in_the_warning_colour() {
+    let mut b = Bench::new("wf-flag-draw");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    let (pixels, _) = chart(-1.0);
+    b.play(&pixels);
+    let image = b.render();
+    let plot = PlotLayout::fitted(b.panel().content, 1.0, [W, H]).plot();
+    let warning = scopecreep::style::STATUS_ERROR.map(|v| (v * 255.0).round() as i32);
+    let lines = b.scopes.luma_waveform.chart_targets(W);
+    assert!(
+        lines.iter().all(|l| l.flagged),
+        "a stop under flags every grey"
+    );
+    for l in &lines {
+        let x = plot[0] + (l.left + l.right) / 2.0 * plot[2];
+        let y = plot[1] + plot[3] - (l.high + 0.5) / 1024.0 * plot[3];
+        assert!(
+            (-2..=2).any(|d| {
+                let i = (((y + d as f32).floor() as usize) * RW as usize + x as usize) * 4;
+                (0..3).all(|c| (image[i + c] as i32 - warning[c]).abs() <= 1)
+            }),
+            "grey {} box is the warning colour",
             l.patch
         );
     }
@@ -410,9 +559,11 @@ fn with_no_chart_drawn_nothing_is_plotted_no_targets_show_and_it_says_what_to_do
     for line in VECTORSCOPE_PROMPT {
         assert!(said.iter().any(|t| t == line), "{line:?} in {said:?}");
     }
-    // No bar anywhere in the plot.
+    // No box anywhere in the plot.
     let image = b.render();
-    let bar = scopecreep::style::STATE_ON.map(|c| (c * 255.0).round() as i32);
+    let bar = scopecreep::accent::current()
+        .rgb()
+        .map(|c| (c * 255.0).round() as i32);
     assert!(
         !image
             .chunks(4)
@@ -452,7 +603,7 @@ fn the_exposure_note_names_neutral_5s_stops_and_is_silent_within_the_tolerance()
             .collect();
         assert_eq!(shown.len(), want.iter().count(), "{stops} stops");
         for t in shown {
-            assert_eq!(t.colour, Some(scopecreep::style::STATUS_WARNING_TEXT));
+            assert_eq!(t.colour, Some(scopecreep::style::STATUS_ERROR_TEXT));
         }
     }
     // It reports; it never moves a target.
@@ -461,7 +612,13 @@ fn the_exposure_note_names_neutral_5s_stops_and_is_silent_within_the_tolerance()
     let lines = b.scopes.luma_waveform.chart_targets(W);
     let (nominal, _) = chart(0.0);
     b.play(&nominal);
-    assert_eq!(b.scopes.luma_waveform.chart_targets(W), lines);
+    let again = b.scopes.luma_waveform.chart_targets(W);
+    let place = |l: &[scopecreep::waveform_chart::TargetLine]| {
+        l.iter()
+            .map(|t| (t.patch, t.left, t.right, t.code, t.low, t.high))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(place(&again), place(&lines));
 }
 
 /// Paint patch `number` (1 to 24) of the chart over its whole cell with `rgb`: a glare, a stain, a chip.

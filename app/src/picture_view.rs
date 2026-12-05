@@ -406,6 +406,9 @@ impl Display for PictureView {
         if let Some(overall) = self.chart_overall() {
             let mut line = chart_overlay::prompt_text(area, scale);
             line.text = overall;
+            if self.chart_ready().is_some_and(|r| r.overall_out()) {
+                line.colour = Some(crate::style::STATUS_ERROR_TEXT);
+            }
             texts.push(line);
         }
         texts.extend(chart_overlay::cell_texts(

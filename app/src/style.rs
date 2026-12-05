@@ -223,7 +223,11 @@ pub const CHANNEL_Y: Rgb = [0.78, 0.78, 0.78];
 pub const STATUS_WARNING: Rgb = [0.86, 0.66, 0.26];
 /// The warning colour as text (the same colour, for the glyph renderer).
 pub const STATUS_WARNING_TEXT: [u8; 3] = [219, 168, 66];
+/// Red, for what Chart mode finds out of tolerance (a box, a number, the exposure words); in tolerance is the accent
+/// or the usual text. Never the only sign: a flagged patch also has a heavier outline or a bar.
 pub const STATUS_ERROR: Rgb = [0.86, 0.36, 0.30];
+/// The same red as text, for the glyph renderer.
+pub const STATUS_ERROR_TEXT: [u8; 3] = [219, 92, 77];
 
 // Component sizes, logical pixels.
 /// A chip: height, least width, side padding, the gap between chips, and the width one character of its text is
@@ -278,6 +282,14 @@ pub const SPACE_CHART_HIT: f32 = 12.0;
 pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
 pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
 pub const CHART_HALO: f32 = 1.0;
+/// The Waveform's target boxes in Chart mode (#331) are drawn in the app accent (a colour no trace or graticule
+/// line has), and in the warning colour beyond the tolerance. How far a target box reaches past its patch's columns each side, how far the centre tick reaches past the box,
+/// and the least height a box is drawn with so a tight band on a tall scale is still a box.
+pub const CHART_BOX_MARGIN: f32 = 4.0;
+pub const CHART_BOX_TICK: f32 = 4.0;
+pub const CHART_BOX_MIN_HEIGHT: f32 = 6.0;
+/// How many pixels thicker, either way, the six greys' traces are drawn in Chart mode so they read against the boxes.
+pub const CHART_TRACE_THICKEN: f32 = 1.0;
 /// The swatch inside each sample window on the Channel Viewer and the number under it (#329, #331): the padding
 /// inside the window and round the label, the smallest swatch, the bar under a flagged patch, and the padding above
 /// and below the prompt shown while no chart is drawn. The label's width is the cell's, so its room is measured,

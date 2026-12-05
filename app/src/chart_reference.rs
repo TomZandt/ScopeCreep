@@ -199,6 +199,9 @@ pub struct ChartTargets {
     pub plan: Plan,
     pub patches: Vec<ChartTarget>,
     render: Render,
+    /// The scene light of each of the six greys, in the working primaries (for the band either side of a grey's
+    /// target).
+    grey_lights: Vec<V3>,
     /// For each of the six greys, the Output's luminance at a range of scene gains (see [`Self::scene_stops`]).
     scene: Vec<Vec<(f64, f64)>>,
     /// The Output's primaries, to take an Output colour to Lab for delta E.
@@ -306,6 +309,7 @@ impl ChartTargets {
             plan,
             patches: targets,
             render,
+            grey_lights: (FIRST_GREY..=24).map(|n| lights[n - 1]).collect(),
             scene: Vec::new(),
             output_primaries,
         };
@@ -451,6 +455,40 @@ impl ChartTargets {
             1.0
         };
         delta_e_2000(self.lab(target), self.lab_of_light(light.map(|l| l * gain)))
+    }
+
+    /// The Output colour grey `number` (19 to 24) has when it is `stops` off its target, in the meaning chosen: the
+    /// inverse of [`Self::stops_in`], so the band `±`[`STOPS_TOLERANCE`] is exactly where a reading stops being
+    /// flagged. `None` for a patch that is not a grey or has no luminance to move.
+    pub fn grey_at(&self, number: usize, stops: f64, meaning: Stops) -> Option<V3> {
+        if !(FIRST_GREY..=24).contains(&number) {
+            return None;
+        }
+        let target = self.patches[number - 1].output;
+        let gain = 2f64.powf(stops);
+        if meaning == Stops::Scene {
+            let light = self.grey_lights[number - FIRST_GREY];
+            if self.luminance(target) > 0.0 {
+                return Some(self.render.output(light.map(|l| l * gain)));
+            }
+            return None;
+        }
+        // Display stops: scale the target's code until its display luminance is `gain` times the target's.
+        let want = self.luminance(target) * gain;
+        if self.luminance(target) <= 0.0 {
+            return None;
+        }
+        let scaled = |k: f64| target.map(|c| c * k);
+        let (mut lo, mut hi) = (0.0, 4.0);
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if self.luminance(scaled(mid)) < want {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Some(scaled((lo + hi) / 2.0))
     }
 
     /// Display luminance (Y, 1.0 = 100 nit reference white) of an Output colour.
