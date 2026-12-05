@@ -176,8 +176,17 @@ fn the_copy_is_measured_by_the_feed_thread_from_the_next_frame() {
     // The Window and the Feed thread hold clones of one display set: a Panel made after the Feed loop was
     // built is seen by it and draws the frame on screen without waiting for a new one.
     let mut b = Bench::new("instances-feed-sees");
+    // The Window says which Panels are on the page: the Vectorscope - White Balance Panel is not (it is offered by
+    // Add panel), so no Channel Viewer carries its picker box over the picture.
+    let on_page = |b: &Bench| {
+        (0..b.set.len())
+            .map(|i| b.tree.contains(i))
+            .collect::<Vec<_>>()
+    };
+    b.set.set_shown(&on_page(&b));
     b.play();
     let copy = b.duplicate(CLEAN, Dir::Row);
+    b.set.set_shown(&on_page(&b));
     b.settle();
     let first = b.index(CLEAN);
     assert_eq!(mean(&b.draw(copy)), mean(&b.draw(first)));

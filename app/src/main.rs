@@ -1290,7 +1290,7 @@ impl AppWindow {
                 let keys = self.displays.keys();
                 let names = self.displays.names();
                 let panels: Vec<usize> = t
-                    .displays()
+                    .displays_in(&names)
                     .iter()
                     .filter_map(|d| {
                         let first = (0..keys.len()).find(|&i| keys[i] == *d && names[i] == *d)?;

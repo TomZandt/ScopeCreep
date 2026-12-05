@@ -117,6 +117,19 @@ What real scopes offer:
 | Extents / peak envelopes | Drop for now | – | They show a frame's maximum chroma. ScopeCreep's ring-clip mark already flags colours off the chart. | R20; SB-V |
 | Variable gain, IQ-MAG, measuring marker, scale standard (601/2020/DCI) | Drop | – | Engineering QC. Which standard applies comes from the Measured Space automatically (Leader's own default is AUTO). | LV §11.3.5, §11.6.2, §11.9 |
 
+### 4b. Vectorscope - White Balance (#335, ADR 0066)
+
+A separate Panel, not a mode of the Vectorscope, because it answers a different question (how far off neutral is this patch) and is wanted beside the Vectorscope, not instead of it. It brings back the part of the removed White Balance readout (#315) the user kept asking for, the plain cloud of the picker's pixels, and nothing else: no bars, no numbers, no "Neutral".
+
+| Control | Where | Default | Reasoning | Source |
+|---|---|---|---|---|
+| **Chart** (plot the chart's six greys, patches 19 to 24, one cloud each, against fixed neutral targets and tolerance boxes, instead of the picker's box; the picker is then off for this Panel) | **Toolbar** toggle chip | Off (the picker) | A mode stepped into while balancing to a chart, as Mono and Chart are on the Vectorscope. Its own switch, not Chart mode's shared one, so one Panel can plot the picker while another plots the patches. | REPO #335, ADR 0066 |
+| Channel Viewer (which one the Panel reads: the picker's box is on it, or it carries the chart) | **Popover** choice, offering only the Channel Viewers on the page | First Channel Viewer on the page | Set once per layout. Falls back to the first when the named viewer is not on the page. No toolbar chip: it is not changed mid-grade. | REPO #335, ADR 0066 |
+| Range (Close 0.025 / Wide 0.1 / Full 0.66 at the plot's edge) | **Popover** choice | Close | A real cast on a grey card is 2 to 10 codes, 0.001 to 0.008 of Cb or Cr (#321), so the default is a magnifier; Wide and Full find a strongly coloured patch. A pixel past the range is drawn on the plot's edge, in its own direction. | REPO #321, #335 |
+| Picker size (small / medium / large, 16, 32, 64 source pixels) | **Popover** choice, only while the picker is what the Panel plots | Medium | Set once for the card or wall. | REPO #335 |
+
+Not offered, on purpose: any number, bar or average; the chart edition, sample window and Stops (they are the Vectorscope's popover choices, shared, ADR 0065); a chip on the Channel Viewer (the box is there while a Panel plots it); a Kelvin or Temp and Tint readout (#313).
+
 ## 5. Channel view with Loupe
 
 **Since:** out of the Window; the Channel Viewer's Y R G B chips and Loupe chip do its job (ADR 0034, #162; `IN_WINDOW` in `app/src/display.rs`). The Loupe's zoom now runs 100 to 800 % (#55, `app/src/loupe.rs`), and the picture's own zoom is separate (ADR 0035). The module and its settings are kept, so this table holds if it ever returns.

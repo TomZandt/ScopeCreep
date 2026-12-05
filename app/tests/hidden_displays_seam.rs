@@ -42,10 +42,10 @@ impl Bench {
 }
 
 #[test]
-fn the_window_registers_ten_displays_and_the_default_page_holds_the_seven() {
+fn the_window_registers_eleven_displays_and_the_default_page_holds_the_seven() {
     let b = Bench::new("hidden-ten");
     let names = b.set.names();
-    assert_eq!(names.len(), 10, "{names:?}");
+    assert_eq!(names.len(), 11, "{names:?}");
     for name in NEW {
         assert!(names.contains(&name), "{name} is registered: {names:?}");
         assert!(
@@ -119,6 +119,7 @@ fn replace_with_lists_the_three_with_the_others_a_to_z() {
             "Neutrals",
             "Saturation",
             "Vectorscope",
+            "Vectorscope - White Balance",
             "Waveform",
         ]
     );

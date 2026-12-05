@@ -5,11 +5,18 @@
 use crate::auto_layout::Item;
 use crate::layout_tree::LayoutTree;
 
+/// The displays the Window registers but only offers by Add panel, so no page template holds them (#222): Gamut
+/// Warning, Neutrals and Chromaticity.
+pub const ADD_ONLY: [&str; 3] = ["Gamut Warning", "Neutrals", "Chromaticity"];
+
 /// A template for a new page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageTemplate {
-    /// All 7 Panels, arranged for the footage (the Default layout is the fixed arrangement of the same Panels).
-    AllSeven,
+    /// Every Panel the Window shows by default, one of each, arranged for the footage. Taken from the display
+    /// registry (see [`PageTemplate::displays_in`]) less the displays that are only offered by Add panel
+    /// ([`ADD_ONLY`]), so a Panel added to the Window is on this page without a list to keep (the Default layout is
+    /// the fixed arrangement of the seven that were there first).
+    AllPanels,
     /// The clean picture with the four other picture views.
     PictureViews,
     /// The clean picture with the luma waveform and the Vectorscope.
@@ -20,7 +27,7 @@ pub enum PageTemplate {
 
 impl PageTemplate {
     pub const ALL: [PageTemplate; 4] = [
-        PageTemplate::AllSeven,
+        PageTemplate::AllPanels,
         PageTemplate::PictureViews,
         PageTemplate::Scopes,
         PageTemplate::PictureOnly,
@@ -29,25 +36,27 @@ impl PageTemplate {
     /// The menu entry and the name of a page made from it.
     pub fn name(self) -> &'static str {
         match self {
-            PageTemplate::AllSeven => "All 7 Panels",
+            PageTemplate::AllPanels => "All Panels",
             PageTemplate::PictureViews => "Picture views",
             PageTemplate::Scopes => "Scopes",
             PageTemplate::PictureOnly => "Picture only",
         }
     }
 
-    /// The displays the page holds, in reading order.
-    pub fn displays(self) -> &'static [&'static str] {
-        match self {
-            PageTemplate::AllSeven => &[
-                "Channel Viewer",
-                "Waveform",
-                "False Colour - Arri",
-                "Vectorscope",
-                "Saturation",
-                "Skin Tone",
-                "False Colour - Stops",
-            ],
+    /// The displays the page holds, in reading order, given the `registry` of displays the Window has (their names,
+    /// an instance of a display listed as often as there are instances). All Panels is each display in the registry
+    /// once, in its order, less [`ADD_ONLY`]; the others name theirs.
+    pub fn displays_in(self, registry: &[&str]) -> Vec<String> {
+        let fixed: &[&str] = match self {
+            PageTemplate::AllPanels => {
+                let mut once: Vec<String> = Vec::new();
+                for name in registry {
+                    if !once.iter().any(|n| n == name) && !ADD_ONLY.contains(name) {
+                        once.push((*name).to_string());
+                    }
+                }
+                return once;
+            }
             PageTemplate::PictureViews => &[
                 "Channel Viewer",
                 "False Colour - Arri",
@@ -57,7 +66,8 @@ impl PageTemplate {
             ],
             PageTemplate::Scopes => &["Channel Viewer", "Waveform", "Vectorscope"],
             PageTemplate::PictureOnly => &["Channel Viewer"],
-        }
+        };
+        fixed.iter().map(|n| (*n).to_string()).collect()
     }
 
     /// The page's layout for `panels` (the Panel each of [`Self::displays`] is, in order), arranged by Auto layout

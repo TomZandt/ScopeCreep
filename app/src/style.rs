@@ -307,6 +307,18 @@ pub const CHART_LABEL_LINE: f32 = 1.15;
 pub const SPACE_CHART_PROMPT_PAD: f32 = 8.0;
 /// The smallest half side a target box is drawn with, so a tight tolerance on a small plot is still a box.
 pub const SPACE_CHART_MIN_BOX: f32 = 2.5;
+/// The Vectorscope - White Balance plot (#335): a cloud dot's side, the picker's cloud colour (a measurement
+/// colour: the plot's dots are data), the tolerance boxes' line, the hue letters' size and how far out they sit as a
+/// share of the plot's radius, and the smallest plot side worth drawing.
+pub const SPACE_WB_DOT: f32 = 3.0;
+pub const WB_CLOUD: Rgb = [0.74, 0.74, 0.74];
+pub const WB_BOX: Rgb = [0.5, 0.5, 0.5];
+pub const SPACE_WB_LETTER: f32 = 11.0;
+pub const WB_LETTER_REACH: f32 = 0.9;
+pub const SPACE_WB_MIN_PLOT: f32 = 64.0;
+/// A grey patch's cloud is drawn in its own grey, lifted this far towards white so the black patch's still shows on
+/// the plot's dark ground.
+pub const WB_GREY_LIFT: f32 = 0.35;
 /// The top bar and the bars' side padding (the title bar is SPACE_TITLE_BAR above).
 pub const SPACE_TOP_BAR: f32 = 32.0;
 pub const SPACE_BAR_PAD: f32 = 12.0;

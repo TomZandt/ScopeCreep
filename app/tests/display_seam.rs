@@ -89,10 +89,14 @@ fn middle(rect: [f32; 4]) -> (f32, f32) {
 }
 
 #[test]
-fn the_window_registers_ten_displays_without_black_and_white_colour_waveform_and_channel_view() {
+fn the_window_registers_eleven_displays_without_black_and_white_colour_waveform_and_channel_view() {
     let b = Bench::new("order");
     let names = b.set.names();
-    assert_eq!(names.len(), 10, "{names:?}");
+    assert_eq!(names.len(), 11, "{names:?}");
+    assert!(
+        names.contains(&"Vectorscope - White Balance"),
+        "the Vectorscope - White Balance Panel is registered (#335): {names:?}"
+    );
     assert_eq!(names[..3], ["Channel Viewer", "Waveform", "Gamut Warning"]);
     for back in ["Gamut Warning", "Neutrals", "Chromaticity"] {
         assert!(
