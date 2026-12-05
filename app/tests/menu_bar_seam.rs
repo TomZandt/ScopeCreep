@@ -315,6 +315,8 @@ fn the_layout_menu_lists_the_pages_then_what_to_do_with_them() {
             "Duplicate page",
             "Rename page",
             "Delete page",
+            "Move page left",
+            "Move page right",
             "Add panel…",
             "Close panel",
             "Auto layout",
@@ -360,7 +362,7 @@ fn a_page_goes_to_itself_and_shows_the_hotkey_that_does_the_same() {
     );
     let (i, entry) = item(&menu, "2  Pictures");
     assert_eq!(menu.action(i), Some(MenuAction::Page(1)));
-    assert_eq!(entry.hotkey, native_shortcut("Ctrl+2"));
+    assert_eq!(entry.hotkey, native_shortcut("2"));
     // A tenth page has no hotkey.
     let many: Vec<String> = (1..=10).map(|n| format!("P{n}")).collect();
     let menu = layout_menu(&many, 0, &Hotkeys::default(), LayoutMode::Show);
@@ -502,6 +504,8 @@ fn every_entry_runs_the_command_its_shown_hotkey_runs() {
                     // New page from: Empty and Copy are the commands of those names.
                     Some(MenuAction::NewPage(Template::Empty)) => Command::NewPage,
                     Some(MenuAction::NewPage(Template::Copy)) => Command::DuplicatePage,
+                    // A greyed entry (Move page left on the first page) runs nothing while it is greyed.
+                    _ if !entry.enabled => continue,
                     _ => {
                         assert!(
                             entry.hotkey.is_empty(),

@@ -47,7 +47,7 @@ use scopecreep::links;
 use scopecreep::menu_bar::{self, AddEntry, BarState, LayoutMode, MenuAction, Template};
 use scopecreep::monitor::Monitor;
 use scopecreep::output_conversion::OutputConversion;
-use scopecreep::page_bar::{self, BarPart, PageBar};
+use scopecreep::page_bar::{self, BarPart, PageBar, PageDrag};
 use scopecreep::page_edit::{self, Room};
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
@@ -309,6 +309,8 @@ struct AppWindow {
     pages: Pages,
     /// The page tab last clicked and when, for a double-click to rename it.
     last_tab_click: Option<(usize, std::time::Instant)>,
+    /// A press on a page's tab that may become a drag along the Page bar (#336).
+    page_drag: Option<PageDrag>,
     /// The button (device pixels) a bar menu drops from instead of its title, while the menu was opened from it: the
     /// Page bar's **+** or Add panel, an edge **+**, or the empty page's button.
     bar_anchor: Option<[f32; 4]>,
@@ -660,6 +662,7 @@ impl AppWindow {
             displays,
             pages,
             last_tab_click: None,
+            page_drag: None,
             bar_anchor: None,
             settings,
             menu: None,
@@ -923,6 +926,12 @@ impl AppWindow {
                     self.apply_change(panel, change);
                 }
             }
+            return;
+        }
+        // A tab being dragged along the Page bar: the marker follows the pointer, nothing else lights.
+        if let Some(drag) = self.page_drag.as_mut() {
+            drag.moved(self.cursor, self.scale);
+            self.window.request_redraw();
             return;
         }
         let over_title = self.bar_title_at_pointer();
@@ -1245,7 +1254,7 @@ impl AppWindow {
         }
     }
 
-    /// Show page `page` (Ctrl+number, a tab or the Layout menu): its own tree, focus and undo; only its Panels
+    /// Show page `page` (its number key, a tab or the Layout menu): its own tree, focus and undo; only its Panels
     /// measure and draw.
     fn go_to_page(&mut self, page: usize) {
         if self.pages.go(page) {
@@ -1332,6 +1341,17 @@ impl AppWindow {
         }
     }
 
+    /// Move page `from` to index `to` in the Page bar (a drag dropped, or Move page left and right): the shown page
+    /// stays the shown page and the order is remembered. Not a step of any page's layout undo (ADR 0041 has undo
+    /// per page layout only).
+    fn move_page(&mut self, from: usize, to: usize) {
+        if self.pages.move_page(from, to) {
+            self.last_tab_click = None;
+            self.save_grid();
+            self.window.request_redraw();
+        }
+    }
+
     /// Delete the current page (never the last); the Panels only it held are forgotten.
     fn delete_page(&mut self) {
         if self.pages.delete(self.pages.current()) {
@@ -1386,6 +1406,7 @@ impl AppWindow {
                 } else {
                     self.last_tab_click = Some((page, std::time::Instant::now()));
                     self.go_to_page(page);
+                    self.page_drag = Some(PageDrag::new(page, self.cursor));
                 }
             }
             BarPart::Plus => {
@@ -1404,7 +1425,7 @@ impl AppWindow {
         self.window.request_redraw();
     }
 
-    /// A key: a hotkey does its command (the defaults are in `commands.rs`, such as Ctrl+1 to 9 going to a page);
+    /// A key: a hotkey does its command (the defaults are in `commands.rs`, such as the keys 1 to 9 going to a page);
     /// while a name is being typed, the keys type it. winit gives keys
     /// only to the focused window, so the app never takes keys from Resolve.
     fn key(&mut self, event: &winit::event::KeyEvent) {
@@ -1540,7 +1561,10 @@ impl AppWindow {
             return;
         }
         if event.logical_key == LogicalKey::Named(NamedKey::Escape) {
-            if self.panel_drag.take().is_some() {
+            if self.page_drag.take().is_some_and(|d| d.is_live()) {
+                // Escape cancels a tab being dragged: the pages are as they were.
+                self.window.request_redraw();
+            } else if self.panel_drag.take().is_some() {
                 // Escape cancels a drag: the layout is as it was.
                 self.panel_drag_live = false;
                 self.window.set_cursor(CursorIcon::Default);
@@ -1855,6 +1879,18 @@ impl AppWindow {
             }
             Command::DeletePage => {
                 self.delete_page();
+                return;
+            }
+            Command::MovePageLeft | Command::MovePageRight => {
+                let current = self.pages.current();
+                let to = if command == Command::MovePageLeft {
+                    current.checked_sub(1)
+                } else {
+                    Some(current + 1)
+                };
+                if let Some(to) = to {
+                    self.move_page(current, to);
+                }
                 return;
             }
             Command::UndoLayout => {
@@ -2259,6 +2295,20 @@ impl AppWindow {
             if self.drag.take().is_some() {
                 self.pages.end_drag();
                 self.save_grid();
+            }
+            // A tab let go: a drag over another place moves the page there, a click already showed it.
+            if let Some(drag) = self.page_drag.take() {
+                let to = drag.release(
+                    &self.page_bar(),
+                    page_bar::top(self.scale),
+                    self.config.width as f32,
+                    self.cursor,
+                    self.scale,
+                );
+                if let Some(to) = to {
+                    self.move_page(drag.page, to);
+                }
+                self.window.request_redraw();
             }
             if let Some(from) = self.panel_drag.take() {
                 let live = std::mem::take(&mut self.panel_drag_live);
@@ -3103,7 +3153,14 @@ impl AppWindow {
         } else {
             page_bar.hit(page_top, width, self.cursor, scale)
         };
-        let page_prims = page_bar.draw(page_top, width, page_hover, scale);
+        let mut page_prims = page_bar.draw(page_top, width, page_hover, scale);
+        // A tab being dragged: the marker where it would land (none where a drop changes nothing).
+        if let Some(drag) = self.page_drag.filter(PageDrag::is_live) {
+            let slot = page_bar.drop_slot(page_top, width, self.cursor[0], scale);
+            if pages::slot_to_index(drag.page, slot) != drag.page {
+                page_prims.extend(page_bar.draw_marker(page_top, width, slot, scale));
+            }
+        }
         let bar_menu = self
             .bar_menu()
             .and_then(|m| self.bar_menu_rect(&m).map(|r| (m, r)));

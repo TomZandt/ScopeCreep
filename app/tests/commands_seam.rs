@@ -7,6 +7,10 @@ fn key(name: &str) -> Key {
     Key::named(name).unwrap()
 }
 
+fn bare(name: &str) -> Hotkey {
+    Hotkey::new(key(name))
+}
+
 fn ctrl(name: &str) -> Hotkey {
     Hotkey::ctrl(key(name))
 }
@@ -16,10 +20,16 @@ fn ctrl_shift(name: &str) -> Hotkey {
 }
 
 #[test]
-fn ctrl_digits_go_to_a_page_and_ctrl_shift_digits_do_nothing_any_more() {
+fn digits_go_to_a_page_and_ctrl_shift_digits_do_nothing_any_more() {
     let hotkeys = Hotkeys::default();
-    assert_eq!(hotkeys.command_for(ctrl("1")), Some(Command::GoToPage(0)));
-    assert_eq!(hotkeys.command_for(ctrl("9")), Some(Command::GoToPage(8)));
+    assert_eq!(
+        hotkeys.command_for(Hotkey::new(key("1"))),
+        Some(Command::GoToPage(0))
+    );
+    assert_eq!(
+        hotkeys.command_for(Hotkey::new(key("9"))),
+        Some(Command::GoToPage(8))
+    );
     assert_eq!(
         hotkeys.command_for(ctrl_shift("3")),
         None,
@@ -31,17 +41,21 @@ fn ctrl_digits_go_to_a_page_and_ctrl_shift_digits_do_nothing_any_more() {
 fn other_keys_do_nothing_by_default() {
     let hotkeys = Hotkeys::default();
     assert_eq!(
-        hotkeys.command_for(Hotkey::new(key("1"))),
+        hotkeys.command_for(ctrl("1")),
         None,
-        "a digit alone"
+        "Ctrl+digit is no longer a default"
     );
     assert_eq!(
         hotkeys.command_for(Hotkey::new(key("1")).with_shift()),
         None
     );
-    assert_eq!(hotkeys.command_for(ctrl("0")), None, "there is no slot 0");
     assert_eq!(
-        hotkeys.command_for(ctrl("1").with_alt()),
+        hotkeys.command_for(Hotkey::new(key("0"))),
+        None,
+        "there is no page 0"
+    );
+    assert_eq!(
+        hotkeys.command_for(Hotkey::new(key("1")).with_alt()),
         None,
         "Alt is another hotkey"
     );
@@ -53,8 +67,8 @@ fn every_page_up_to_nine_has_a_go_to_command_and_the_save_commands_are_gone() {
     let all = Command::all();
     assert_eq!(
         all.len(),
-        1 + 9 + 3 + 9 + 7,
-        "Default layout, go to each of nine pages, new, duplicate and delete page, auto layout, auto resize, the Fit toggle, fill the Window, the legends, add and close a Panel, undo a layout change, reset all Panels, and the seven Help entries"
+        1 + 9 + 3 + 2 + 9 + 7,
+        "Default layout, go to each of nine pages, new, duplicate and delete page, move page left and right, auto layout, auto resize, the Fit toggle, fill the Window, the legends, add and close a Panel, undo a layout change, reset all Panels, and the seven Help entries"
     );
     for page in 0..9 {
         assert!(all.contains(&Command::GoToPage(page)));
@@ -83,7 +97,7 @@ fn a_saved_hotkey_line_that_names_a_removed_command_is_skipped() {
     assert_eq!(hotkeys.command_for(Hotkey::new(key("F3"))), None);
     assert_eq!(
         hotkeys.get(Command::GoToPage(1)),
-        Some(ctrl("2")),
+        Some(Hotkey::new(key("2"))),
         "the line for the removed command changed nothing"
     );
     assert_eq!(
@@ -161,7 +175,7 @@ fn assigning_moves_the_command_to_the_new_hotkey() {
     assert_eq!(hotkeys.get(Command::GoToPage(0)), Some(f5));
     assert_eq!(hotkeys.command_for(f5), Some(Command::GoToPage(0)));
     assert_eq!(
-        hotkeys.command_for(ctrl("1")),
+        hotkeys.command_for(bare("1")),
         None,
         "the old hotkey is free"
     );
@@ -180,7 +194,7 @@ fn a_conflict_names_the_other_command_and_cancel_changes_nothing() {
     let mut hotkeys = Hotkeys::default();
     let before = hotkeys.clone();
     assert_eq!(
-        hotkeys.assign(Command::GoToPage(0), ctrl("2")),
+        hotkeys.assign(Command::GoToPage(0), bare("2")),
         Err(Refused::Conflict(Command::GoToPage(1)))
     );
     assert_eq!(hotkeys, before, "cancelling leaves every hotkey as it was");
@@ -189,15 +203,15 @@ fn a_conflict_names_the_other_command_and_cancel_changes_nothing() {
 #[test]
 fn replace_takes_the_hotkey_from_the_other_command() {
     let mut hotkeys = Hotkeys::default();
-    assert_eq!(hotkeys.replace(Command::GoToPage(0), ctrl("2")), Ok(()));
-    assert_eq!(hotkeys.command_for(ctrl("2")), Some(Command::GoToPage(0)));
+    assert_eq!(hotkeys.replace(Command::GoToPage(0), bare("2")), Ok(()));
+    assert_eq!(hotkeys.command_for(bare("2")), Some(Command::GoToPage(0)));
     assert_eq!(hotkeys.get(Command::GoToPage(1)), None);
 }
 
 #[test]
 fn reassigning_the_same_hotkey_is_not_a_conflict() {
     let mut hotkeys = Hotkeys::default();
-    assert_eq!(hotkeys.assign(Command::GoToPage(0), ctrl("1")), Ok(()));
+    assert_eq!(hotkeys.assign(Command::GoToPage(0), bare("1")), Ok(()));
     assert_eq!(hotkeys, Hotkeys::default());
 }
 
@@ -233,7 +247,7 @@ fn clearing_leaves_the_command_without_a_hotkey() {
     let mut hotkeys = Hotkeys::default();
     hotkeys.clear(Command::GoToPage(4));
     assert_eq!(hotkeys.get(Command::GoToPage(4)), None);
-    assert_eq!(hotkeys.command_for(ctrl("5")), None);
+    assert_eq!(hotkeys.command_for(bare("5")), None);
 }
 
 #[test]
@@ -242,9 +256,9 @@ fn reset_puts_one_command_back_and_takes_its_default_from_whoever_had_it() {
     hotkeys
         .assign(Command::GoToPage(0), Hotkey::new(key("F1")))
         .unwrap();
-    hotkeys.assign(Command::DefaultLayout, ctrl("1")).unwrap();
+    hotkeys.assign(Command::DefaultLayout, bare("1")).unwrap();
     hotkeys.reset(Command::GoToPage(0));
-    assert_eq!(hotkeys.command_for(ctrl("1")), Some(Command::GoToPage(0)));
+    assert_eq!(hotkeys.command_for(bare("1")), Some(Command::GoToPage(0)));
     assert_eq!(
         hotkeys.get(Command::DefaultLayout),
         None,
@@ -256,7 +270,7 @@ fn reset_puts_one_command_back_and_takes_its_default_from_whoever_had_it() {
 fn reset_all_puts_every_command_back() {
     let mut hotkeys = Hotkeys::default();
     hotkeys.clear(Command::GoToPage(0));
-    hotkeys.replace(Command::DuplicatePage, ctrl("2")).unwrap();
+    hotkeys.replace(Command::DuplicatePage, bare("2")).unwrap();
     hotkeys.reset_all();
     assert_eq!(hotkeys, Hotkeys::default());
 }
@@ -292,11 +306,11 @@ fn a_damaged_line_falls_back_to_that_commands_default() {
         hotkeys.get(Command::GoToPage(0)),
         Some(Hotkey::new(key("F2")))
     );
-    assert_eq!(hotkeys.get(Command::GoToPage(1)), Some(ctrl("2")));
-    assert_eq!(hotkeys.get(Command::GoToPage(2)), Some(ctrl("3")));
+    assert_eq!(hotkeys.get(Command::GoToPage(1)), Some(bare("2")));
+    assert_eq!(hotkeys.get(Command::GoToPage(2)), Some(bare("3")));
     assert_eq!(
         hotkeys.get(Command::GoToPage(3)),
-        Some(ctrl("4")),
+        Some(bare("4")),
         "reserved"
     );
     assert_eq!(hotkeys.get(Command::GoToPage(4)), None);
@@ -315,9 +329,15 @@ fn a_file_of_another_version_or_rubbish_gives_the_defaults() {
 #[test]
 fn a_hand_edited_file_that_shares_a_hotkey_keeps_the_defaults_for_the_clash() {
     // Go to page 1 is given Go to page 2's hotkey, which keeps it: the edit is dropped, not the default.
-    let hotkeys = Hotkeys::from_text("hotkeys 1\npage-go-1 Ctrl+2\n");
-    assert_eq!(hotkeys.command_for(ctrl("2")), Some(Command::GoToPage(1)));
-    assert_eq!(hotkeys.get(Command::GoToPage(0)), Some(ctrl("1")));
+    let hotkeys = Hotkeys::from_text("hotkeys 1\npage-go-1 2\n");
+    assert_eq!(
+        hotkeys.command_for(Hotkey::new(key("2"))),
+        Some(Command::GoToPage(1))
+    );
+    assert_eq!(
+        hotkeys.get(Command::GoToPage(0)),
+        Some(Hotkey::new(key("1")))
+    );
     // Two edits on one hotkey: neither command takes it.
     let hotkeys = Hotkeys::from_text("hotkeys 1\npage-go-1 F4\npage-go-2 F4\n");
     assert_eq!(hotkeys, Hotkeys::default());
@@ -326,7 +346,7 @@ fn a_hand_edited_file_that_shares_a_hotkey_keeps_the_defaults_for_the_clash() {
 #[test]
 fn a_saved_replace_reads_back_whichever_order_the_lines_are_in() {
     let mut hotkeys = Hotkeys::default();
-    hotkeys.replace(Command::DuplicatePage, ctrl("1")).unwrap();
+    hotkeys.replace(Command::DuplicatePage, bare("1")).unwrap();
     let text = hotkeys.to_text();
     let mut lines: Vec<&str> = text.lines().collect();
     lines[1..].reverse();

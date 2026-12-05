@@ -237,7 +237,7 @@ _Avoid_: Layout for the grid (a Layout is a saved arrangement of it), dock
 Since spec #196 (ADR 0038) the grid is replaced by the **Layout tree** below, built in #204; this entry is kept for the old saved layouts, which convert when they are a sequence of cuts.
 
 **Layout** (named):
-An arrangement of the Panel grid saved in one of nine slots (Ctrl+Shift+1 to 9 by default), shown again with Ctrl+1 to 9 or from the Layout menu on the Menu bar, which also saves, renames layouts and restores the default layout. A layout names its Panels, so one still opens after Panels are added or removed.
+An arrangement of the Panel grid saved in one of nine slots (Ctrl+Shift+1 to 9 by default), shown again from the Layout menu on the Menu bar, which also saves, renames layouts and restores the default layout. A layout names its Panels, so one still opens after Panels are added or removed.
 _Avoid_: Preset, workspace, profile
 
 Since spec #196 (ADR 0041, built in #212) named layouts are **Pages**: the nine slots and their hotkeys are gone, and a saved layout is read once on the first run to make a page. The Layout menu entry above is superseded.
@@ -279,7 +279,7 @@ Dragging a Panel's title or tab onto another tab group: the outer quarter neares
 _Avoid_: Snap, drop zone (for the overlay)
 
 **Page**:
-A saved layout shown as a tab in the Page bar under the menu bar row (right-click a tab for the Layout menu's entries): its own Layout tree, focused tab group and undo. The pages and the current page are remembered; only the current page's Panels measure and draw. New pages come from Empty page, Default layout (the 7 Panels), a copy of the current one (each Panel's settings copied) or a template, arranged once with Auto layout for the Feed's aspect (16:9 with no Feed) and named after it: All 7 Panels, Picture views (Channel Viewer, False Colour - Arri, False Colour - Stops, Saturation, Skin Tone), Scopes (Channel Viewer, Waveform, Vectorscope) and Picture only (the Channel Viewer); there are at most 9, one for each Ctrl+1 to 9, which go to pages 1 to 9, so every tab shows its number, "[1] Colour" (ADR 0041, `MAX_PAGES` in `app/src/pages.rs`).
+A saved layout shown as a tab in the Page bar under the menu bar row (right-click a tab for the Layout menu's entries): its own Layout tree, focused tab group and undo. The pages and the current page are remembered; only the current page's Panels measure and draw. New pages come from Empty page, Default layout (the 7 Panels), a copy of the current one (each Panel's settings copied) or a template, arranged once with Auto layout for the Feed's aspect (16:9 with no Feed) and named after it: All 7 Panels, Picture views (Channel Viewer, False Colour - Arri, False Colour - Stops, Saturation, Skin Tone), Scopes (Channel Viewer, Waveform, Vectorscope) and Picture only (the Channel Viewer); there are at most 9, one for each of the keys 1 to 9, which go to pages 1 to 9, so every tab shows its number, "[1] Colour" (ADR 0041, `MAX_PAGES` in `app/src/pages.rs`). The number is the tab's position: drag a tab along the bar (or Ctrl+Shift+Left and Right, Move page left and right) to reorder them, and the numbers follow; the order is saved with the pages (ADR 0041 addendum, #336).
 _Avoid_: Workspace (Resolve's word for its page arrangement), slot, preset
 
 **Page bar**:
@@ -310,7 +310,7 @@ Something the app does that a menu entry offers and a Hotkey can trigger, such a
 _Avoid_: Action, shortcut
 
 **Hotkey**:
-A key, by its position on the keyboard, with Ctrl, Shift or Alt held, that triggers a Command while the app's window has focus. Ctrl is Cmd on a Mac: a hotkey is stored as Ctrl everywhere, so Ctrl+Z on Linux and Windows is Cmd+Z on a Mac, and menus show it so (#254). Each Command has at most one and no two share one; the defaults are Ctrl+1 to 9 (go to page 1 to 9), Z (the Fit toggle), Ctrl+F (fill the Window) and Ctrl+Z (Undo layout change); every other Command has none (`app/src/commands.rs`). Assigned, cleared and reset in the Hotkeys panel by pressing the combination. Changes are kept in the settings folder. Escape, and plain Enter, Backspace and Delete are reserved. The save-into-slot hotkeys (Ctrl+Shift+1 to 9) went with the slots (ADR 0041).
+A key, by its position on the keyboard, with Ctrl, Shift or Alt held, that triggers a Command while the app's window has focus. Ctrl is Cmd on a Mac: a hotkey is stored as Ctrl everywhere, so Ctrl+Z on Linux and Windows is Cmd+Z on a Mac, and menus show it so (#254). Each Command has at most one and no two share one; the defaults are the keys 1 to 9 (go to page 1 to 9; they never fire while a name, value or hotkey is being typed), Ctrl+Shift+Left and Right (move the page), Z (the Fit toggle), Ctrl+F (fill the Window) and Ctrl+Z (Undo layout change); every other Command has none (`app/src/commands.rs`). Assigned, cleared and reset in the Hotkeys panel by pressing the combination. Changes are kept in the settings folder. Escape, and plain Enter, Backspace and Delete are reserved. The save-into-slot hotkeys (Ctrl+Shift+1 to 9) went with the slots (ADR 0041).
 _Avoid_: Shortcut, keybinding, accelerator
 
 **Hotkeys panel**:
