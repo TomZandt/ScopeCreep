@@ -1,6 +1,7 @@
 //! The app accent colour (spec #196, #226, ADR 0044): the one colour in the Window's chrome, small and away from the
 //! picture. It marks state only (a chip that is on, the page tab, the focused Panel's title bar line, the slider's
-//! filled track), as thin lines and text, never a fill and never on measurement data. The default is #d2ff00; the
+//! filled track), as thin lines and text, never a fill and never on measurement data (the one exception is the
+//! Waveform's Chart-mode target boxes and their labels, ADR 0065). The default is #d2ff00; the
 //! user picks another in Settings > Appearance, and it is remembered in its own file under `~/.config/scopecreep`.
 //!
 //! Everything here is pure: parsing and checking the hex, the colours derived from it, the contrast the Window

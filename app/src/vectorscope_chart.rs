@@ -225,6 +225,13 @@ impl Ready {
     /// (signed), the median colour delta E of the colours and the median cast of the greys. `None` when no patch
     /// read anything.
     pub fn overall_text(&self) -> Option<String> {
+        let parts = self.overall_parts();
+        (!parts.is_empty()).then(|| parts.join(OVERALL_SEPARATOR))
+    }
+
+    /// The parts of the overall readout, most important first: the exposure, then the colour, then the grey cast.
+    /// A Panel too narrow for the whole line keeps the first parts that fit (`chart_overlay::fit_parts`).
+    pub fn overall_parts(&self) -> Vec<String> {
         let mut parts = Vec::new();
         if let Some(s) = self.median_stops {
             let tail = if self.stops_fell_back {
@@ -246,9 +253,12 @@ impl Ready {
                 crate::chart_overlay::delta_e_text(c)
             ));
         }
-        (!parts.is_empty()).then(|| parts.join("  ·  "))
+        parts
     }
 }
+
+/// What is written between the overall readout's parts.
+pub const OVERALL_SEPARATOR: &str = "  ·  ";
 
 /// The targets of one set of inputs are kept: they depend only on the chart edition, the Colour Setup and the
 /// Measurement's weights, so they are made again only when one of those changes.

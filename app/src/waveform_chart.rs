@@ -40,6 +40,9 @@ pub struct TargetLine {
     pub high: f32,
     /// The grey was read and is beyond the tolerance (the Vectorscope flags it the same way).
     pub flagged: bool,
+    /// Which way the grey read from its target, when it was read: negative under (its trace is below the box),
+    /// positive over (above it). A label that must go over or under its box goes on the side the trace is not.
+    pub stops: Option<f32>,
 }
 
 /// What the Waveform's Chart mode shows now.
@@ -153,10 +156,11 @@ impl Drawn {
                         .grey_at(number, stops, self.meaning)
                         .map_or(code, code_of)
                 };
-                let flagged = readings
+                let read = readings
                     .and_then(|r| r[number - 1])
                     .and_then(|r| self.targets.stops_in(number, r.rgb, self.meaning))
-                    .is_some_and(|s| s.stops.abs() > STOPS_TOLERANCE);
+                    .map(|s| s.stops);
+                let flagged = read.is_some_and(|s| s.abs() > STOPS_TOLERANCE);
                 Some(TargetLine {
                     patch: number,
                     left: (left / width).clamp(0.0, 1.0) as f32,
@@ -165,6 +169,7 @@ impl Drawn {
                     low: at(-STOPS_TOLERANCE) as f32,
                     high: at(STOPS_TOLERANCE) as f32,
                     flagged,
+                    stops: read.map(|s| s as f32),
                 })
             })
             .collect()

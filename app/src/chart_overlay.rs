@@ -377,6 +377,15 @@ pub struct CellDrawn {
     pub flagged: bool,
 }
 
+/// The height of a label's first row (the number) and of its second (a grey's colour delta E, in the smaller type),
+/// device pixels at `scale`.
+fn label_rows(scale: f32) -> [f32; 2] {
+    [
+        style::TYPE_SCALE * scale * style::CHART_LABEL_LINE,
+        style::TYPE_SCALE_SMALL * scale * style::CHART_LABEL_LINE,
+    ]
+}
+
 /// The size of a sample window on screen: its mean width and height (an edge of the four, either way).
 fn window_size(corners: &[[f32; 2]; 4]) -> [f32; 2] {
     let length = |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
@@ -397,7 +406,7 @@ pub fn cells(
     scale: f32,
 ) -> Vec<CellDrawn> {
     let pad = style::SPACE_CHART_CELL_PAD * scale;
-    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let [line, line_small] = label_rows(scale);
     // The monospaced advance of a label's text, and of its smaller second line.
     let glyph = style::SPACE_CHAR_WIDTH * scale;
     let glyph_small = glyph * style::TYPE_SCALE_SMALL / style::TYPE_SCALE;
@@ -423,7 +432,14 @@ pub fn cells(
         let (cell_w, margin) = (w / share, h * (1.0 - share) / (2.0 * share));
         let label_w = (cell_w - 2.0 * pad).round();
         let label_top = (centre[1] + h / 2.0 + pad).round();
-        let lines = ((margin - 2.0 * pad) / line).floor().max(0.0) as usize;
+        // Rows that fit: one pad above the label (between it and the window), the label running to the cell's edge,
+        // where the next patch's margin begins (its own window keeps its distance).
+        let room = margin - pad;
+        let lines = if room >= line + line_small {
+            2
+        } else {
+            usize::from(room >= line)
+        };
         let mut number = None;
         // The full word if it fits the label, the short unit if only that does, else no number.
         let fits = |t: &String, advance: f32| t.chars().count() as f32 * advance <= label_w;
@@ -435,7 +451,7 @@ pub fn cells(
             let colour = patch
                 .colour_text()
                 .filter(|t| lines >= 2 && fits(t, glyph_small));
-            let rows = if colour.is_some() { 2.0 } else { 1.0 };
+            let height = line + if colour.is_some() { line_small } else { 0.0 };
             number = Some(NumberDrawn {
                 text,
                 colour,
@@ -443,7 +459,7 @@ pub fn cells(
                     (centre[0] - label_w / 2.0).round(),
                     label_top,
                     label_w,
-                    (rows * line).round(),
+                    height.round(),
                 ],
             });
         }
@@ -503,7 +519,7 @@ pub fn cell_shapes(cells: &[CellDrawn], scale: f32) -> Vec<Shape> {
 /// The numbers of `cells` as scale texts, in the warning colour for a flagged patch. A grey's two numbers are two
 /// lines of its label: the stops, larger, and under it the colour delta E, smaller.
 pub fn cell_texts(cells: &[CellDrawn], scale: f32) -> Vec<ScaleText> {
-    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let [line, line_small] = label_rows(scale);
     let mut out = Vec::new();
     for cell in cells {
         let Some(number) = cell.number.as_ref() else {
@@ -515,22 +531,43 @@ pub fn cell_texts(cells: &[CellDrawn], scale: f32) -> Vec<ScaleText> {
         } else {
             style::TEXT_HIGH
         });
-        let text = |text: &str, row: f32, small: bool| ScaleText {
+        let text = |text: &str, middle: f32, small: bool| ScaleText {
             text: text.to_string(),
             left,
-            top: top + (row + 0.5) * line,
+            top: top + middle,
             width,
             right_aligned: false,
             centred: true,
             colour,
             small,
         };
-        out.push(text(&number.text, 0.0, false));
+        out.push(text(&number.text, line / 2.0, false));
         if let Some(second) = &number.colour {
-            out.push(text(second, 1.0, true));
+            out.push(text(second, line + line_small / 2.0, true));
         }
     }
     out
+}
+
+/// The overall readout's parts joined, as many from the first as fit `width` device pixels at `scale`: a Panel too
+/// narrow for all three numbers shows the most important ones whole, never a number cut off. The first part is
+/// kept whatever the width (the Panel clips what it must).
+pub fn fit_parts(parts: &[String], width: f32, scale: f32) -> String {
+    let glyph = style::SPACE_CHAR_WIDTH * scale;
+    let separator = crate::vectorscope_chart::OVERALL_SEPARATOR;
+    let mut line = String::new();
+    for part in parts {
+        let next = if line.is_empty() {
+            part.clone()
+        } else {
+            format!("{line}{separator}{part}")
+        };
+        if !line.is_empty() && next.chars().count() as f32 * glyph > width {
+            break;
+        }
+        line = next;
+    }
+    line
 }
 
 /// The prompt's band across the top of a Panel of content `area` (left, top, width, height, device pixels).
