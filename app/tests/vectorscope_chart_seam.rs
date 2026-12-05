@@ -5,14 +5,15 @@
 //! cast chart is the stdlib Python re-derivation of #326 (see `chart_targets.rs`), never this module's own maths.
 //! Needs a GPU.
 mod common;
-use common::{Rig, TARGET, solid};
+use common::{Rig, TARGET};
+use scopecreep::chart_overlay::VECTORSCOPE_PROMPT;
 use scopecreep::chart_quad::{PATCHES, Quad};
 use scopecreep::colour_setup::{ColourSetup, KnownColourSetup, Provenance, Science};
 use scopecreep::display::{DisplayContext, DisplaySet, ScopeHandles};
 use scopecreep::panel_grid::PanelLayout;
 use scopecreep::settings::PanelSettings;
 use scopecreep::vectorscope::{PlotSquare, SETTINGS, Zoom};
-use scopecreep::vectorscope_chart::{ChartLayout, ChartState, Ready};
+use scopecreep::vectorscope_chart::{ChartState, Ready};
 use scopecreep_accuracy::colorchecker::{ColorChecker, Frame, TimelineSpace};
 use scopecreep_accuracy::colour::{REC709, V3};
 
@@ -194,9 +195,9 @@ fn pixel(image: &[u8], width: u32, at: [f32; 2]) -> [u8; 3] {
     [image[i], image[i + 1], image[i + 2]]
 }
 
-/// The 100 % plot's square in a Panel drawn in Chart mode (the strip of numbers takes the room under it).
+/// The 100 % plot's square in a Panel drawn in Chart mode (the plots have the whole Panel).
 fn chart_square(panel: &PanelLayout) -> PlotSquare {
-    PlotSquare::new(ChartLayout::new(panel.content, 1.0).plot_area, 1.0)
+    PlotSquare::new(panel.content, 1.0)
 }
 
 /// Cyan (patch 18) is outside Rec.709: its red is below zero in the picture, so its window reads clipped and says
@@ -216,10 +217,7 @@ fn the_chip_drives_chart_mode_and_a_chart_not_yet_drawn_says_so_briefly() {
     b.play(&pixels);
     // Nothing of the picture is plotted without a chart, and the Panel says what to do.
     assert_eq!(b.scopes.vectorscope.plots().x1.total(), 0);
-    assert_eq!(
-        b.texts(RW, RH),
-        vec!["Draw the chart on the Channel Viewer"]
-    );
+    assert_eq!(b.texts(RW, RH), VECTORSCOPE_PROMPT.to_vec());
     b.choose("chart", "off");
     assert!(!b.set.chart_mode().on());
     assert!(b.texts(RW, RH).is_empty());
@@ -304,70 +302,155 @@ fn the_window_size_is_adjustable_and_rubbish_falls_back() {
 }
 
 #[test]
-fn a_correct_chart_lands_every_cluster_in_its_box_whatever_the_exposure() {
-    for (name, stops) in [("vc-ex0", -0.3), ("vc-ex1", -1.2)] {
-        let mut b = Bench::new(name);
-        b.choose("chart", "on");
-        b.draw_chart();
-        let (pixels, codes) = chart(Edition::Classic, stops, [1.0; 3]);
-        b.play(&pixels);
-        let ready = b.ready();
-        for (i, code) in codes.iter().enumerate().filter(|(i, _)| *i != CYAN) {
-            let [cb, cr] = cb_cr(*code);
-            let t = &ready.targets.patches[i];
-            let off = (cb - t.cb).hypot(cr - t.cr);
-            assert!(
-                (cb - t.cb).abs() < ready.box_half[i] && (cr - t.cr).abs() < ready.box_half[i],
-                "{name} patch {} off by {off:.4} (box half {:.4})",
-                i + 1,
-                ready.box_half[i]
-            );
-            assert!(off < 3e-3, "{name} patch {}: {off:.5}", i + 1);
-            assert!(ready.delta_e[i].unwrap() < 0.1, "{name} patch {}", i + 1);
-        }
-        assert!(ready.delta_e[CYAN].is_none());
-        assert!(ready.flagged.iter().all(|f| !f));
-        assert!((ready.targets.exposure_stops - stops).abs() < 0.05);
+fn a_correct_chart_at_the_nominal_exposure_lands_every_cluster_in_its_box() {
+    let mut b = Bench::new("vc-nominal");
+    b.choose("chart", "on");
+    b.draw_chart();
+    let (pixels, codes) = chart(Edition::Classic, 0.0, [1.0; 3]);
+    b.play(&pixels);
+    let ready = b.ready();
+    for (i, code) in codes.iter().enumerate().filter(|(i, _)| *i != CYAN) {
+        let [cb, cr] = cb_cr(*code);
+        let t = &ready.targets.patches[i];
+        let off = (cb - t.cb).hypot(cr - t.cr);
+        assert!(
+            (cb - t.cb).abs() < ready.box_half[i] && (cr - t.cr).abs() < ready.box_half[i],
+            "patch {} off by {off:.4} (box half {:.4})",
+            i + 1,
+            ready.box_half[i]
+        );
+        assert!(off < 3e-3, "patch {}: {off:.5}", i + 1);
+        assert!(ready.delta_e[i].unwrap() < 0.1, "patch {}", i + 1);
     }
+    assert!(ready.delta_e[CYAN].is_none());
+    assert!(ready.flagged.iter().all(|f| !f));
 }
 
 #[test]
-fn a_cast_moves_the_clusters_off_their_boxes_by_the_expected_delta_e_and_flags_the_worst_three() {
-    // 10 % more red in linear light, Rec.709 in and out: the stdlib re-derivation of #326.
-    const EXPECTED: [f64; 24] = [
-        1.6035, 1.8950, 1.3560, 1.3790, 1.7948, 0.6508, 1.7803, 0.7258, 1.4468, 1.1150, 1.4758,
-        2.3939, 0.3936, 0.5287, 1.2766, 2.4985, 1.5146, 0.6202, 5.1138, 4.4176, 3.8110, 3.0266,
-        2.4026, 1.6772,
+fn the_boxes_stay_where_they_are_when_the_picture_changes_and_the_dots_move() {
+    let mut b = Bench::new("vc-fixed");
+    b.choose("chart", "on");
+    b.draw_chart();
+    let (nominal, codes) = chart(Edition::Classic, 0.0, [1.0; 3]);
+    b.play(&nominal);
+    let before = b.ready();
+    let x1 = b.scopes.vectorscope.plots().x1;
+    // Patches that are clearly chromatic: their dot sits on the box now.
+    let chromatic: Vec<usize> = (0..18).filter(|i| *i != CYAN).collect();
+    for i in &chromatic {
+        let t = &before.targets.patches[*i];
+        assert!(x1.near(t.cb, t.cr) >= 3600 * 8 / 10, "patch {}", i + 1);
+    }
+    // Exposure and then a colour cast in Resolve: the targets and boxes are the very same numbers.
+    let mut moved = 0;
+    for (stops, cast) in [(-1.2, [1.0; 3]), (0.0, [1.1, 1.0, 0.9])] {
+        let (changed, changed_codes) = chart(Edition::Classic, stops, cast);
+        b.play(&changed);
+        let after = b.ready();
+        assert_eq!(after.targets.patches, before.targets.patches);
+        assert_eq!(after.box_half, before.box_half);
+        // An exposure error shows in the stops, a cast in the colour delta E.
+        if stops != 0.0 {
+            assert!(after.stops[21].unwrap().abs() > 1.0);
+        } else {
+            assert!(after.delta_e[21].unwrap() > 1.0);
+        }
+        // The dots moved: where a patch sat on its target there is now (next to) nothing.
+        let x1 = b.scopes.vectorscope.plots().x1;
+        for i in &chromatic {
+            let (was, now) = (cb_cr(codes[*i]), cb_cr(changed_codes[*i]));
+            if (was[0] - now[0]).hypot(was[1] - now[1]) > 0.01 {
+                let t = &before.targets.patches[*i];
+                assert!(x1.near(t.cb, t.cr) < 3600 / 10, "patch {}", i + 1);
+                assert!(x1.near(now[0], now[1]) >= 3600 * 8 / 10, "patch {}", i + 1);
+                moved += 1;
+            }
+        }
+    }
+    assert!(moved >= 20, "{moved} dots moved");
+}
+
+#[test]
+fn a_cast_moves_the_clusters_off_their_boxes_by_the_expected_colour_delta_e_and_the_greys_read_stops()
+ {
+    // 10 % more red in linear light, Rec.709 in and out: the stdlib re-derivation of #326, colour only (each
+    // patch's luminance scaled to its target's) for all 24, and the greys' exposure in stops.
+    const COLOUR: [f64; 24] = [
+        1.5249, 1.8106, 1.3206, 1.3694, 1.7871, 0.5017, 1.5688, 0.6705, 0.9268, 1.0860, 1.4643,
+        2.3309, 0.3139, 0.3323, 0.5954, 2.4758, 1.2100, 0.3340, 5.0801, 4.3885, 3.7858, 3.0067,
+        2.3864, 1.6659,
     ];
+    const STOPS: [f64; 6] = [0.0303, 0.0301, 0.0298, 0.0303, 0.0296, 0.0302];
     let mut b = Bench::new("vc-cast");
     b.choose("chart", "on");
     b.draw_chart();
     let (pixels, _) = chart(Edition::Classic, 0.0, [1.1, 1.0, 1.0]);
     b.play(&pixels);
     let ready = b.ready();
-    for (i, expected) in EXPECTED.iter().enumerate().filter(|(i, _)| *i != CYAN) {
+    for (i, expected) in COLOUR.iter().enumerate().filter(|(i, _)| *i != CYAN) {
         let got = ready.delta_e[i].unwrap();
-        // Patch 22 (neutral 5) is the anchor, so the cast's own delta E is the one the numbers show.
         assert!(
             (got - expected).abs() < 0.05,
             "patch {}: {got} vs {expected}",
             i + 1
         );
     }
-    // The worst three beyond their tolerance (about 2) are flagged: patches 19, 20 and 21.
-    let flagged: Vec<usize> = (0..PATCHES)
-        .filter(|i| ready.flagged[*i])
-        .map(|i| i + 1)
+    for (i, expected) in STOPS.iter().enumerate() {
+        assert!(ready.stops[i].is_none() && ready.stops[18 + i].is_some());
+        let got = ready.stops[18 + i].unwrap();
+        assert!(
+            (got - expected).abs() < 0.01,
+            "patch {}: {got} vs {expected}",
+            19 + i
+        );
+    }
+    // Flagging: the worst three by colour delta E beyond their tolerance (about 2), and a grey beyond 0.3 stop
+    // (none here).
+    let mut over: Vec<usize> = (0..PATCHES)
+        .filter(|i| *i != CYAN && COLOUR[*i] > ready.targets.tolerance(i + 1))
         .collect();
-    assert_eq!(flagged, vec![19, 20, 21]);
-    // The numbers are on the Panel, one per cell (not cyan, which Rec.709 cannot show); the flagged ones are in the strip too.
-    let texts = b.texts(RW, RH);
-    let worst = format!("{:.1}", EXPECTED[18]);
-    assert!(
-        texts.iter().filter(|t| **t == worst).count() == 1,
-        "{texts:?}"
-    );
-    assert_eq!(texts.len(), 23, "{texts:?}");
+    over.sort_by(|a, b| COLOUR[*b].partial_cmp(&COLOUR[*a]).unwrap());
+    over.truncate(3);
+    over.sort();
+    let flagged: Vec<usize> = (0..PATCHES).filter(|i| ready.flagged[*i]).collect();
+    assert!(!flagged.is_empty() && flagged.len() <= 3, "{flagged:?}");
+    assert_eq!(flagged, over);
+    // The numbers are on the chart in the Channel Viewer now, not under the plots.
+    assert!(b.texts(RW, RH).is_empty());
+}
+
+#[test]
+fn an_exposure_change_leaves_the_colour_numbers_and_moves_the_stops_by_the_change() {
+    let mut b = Bench::new("vc-exposure");
+    b.choose("chart", "on");
+    b.draw_chart();
+    let (pixels, _) = chart(Edition::Classic, 0.0, [1.0; 3]);
+    b.play(&pixels);
+    let base = b.ready();
+    assert!(base.flagged.iter().all(|f| !f));
+    let (pixels, _) = chart(Edition::Classic, -0.4, [1.0; 3]);
+    b.play(&pixels);
+    let under = b.ready();
+    for i in (0..PATCHES).filter(|i| *i != CYAN) {
+        assert!(
+            (under.delta_e[i].unwrap() - base.delta_e[i].unwrap()).abs() < 0.02,
+            "patch {}",
+            i + 1
+        );
+    }
+    for i in 18..PATCHES {
+        let change = under.stops[i].unwrap() - base.stops[i].unwrap();
+        assert!((change + 0.4).abs() < 0.01, "patch {}: {change}", i + 1);
+        assert!(
+            under.flagged[i],
+            "{:.2} stops is beyond the tolerance",
+            under.stops[i].unwrap()
+        );
+    }
+    // A small exposure error is inside the tolerance and nothing is flagged.
+    let (pixels, _) = chart(Edition::Classic, 0.2, [1.0; 3]);
+    b.play(&pixels);
+    assert!(b.ready().flagged.iter().all(|f| !f));
 }
 
 #[test]
@@ -463,19 +546,9 @@ fn with_chart_mode_off_the_vectorscope_is_pixel_identical_to_before() {
 }
 
 #[test]
-fn a_chart_with_no_neutral_5_or_an_unsupported_setup_says_so_with_a_short_message() {
+fn an_unsupported_setup_says_so_with_a_short_message() {
     let mut b = Bench::new("vc-empty");
     b.choose("chart", "on");
-    // A chart drawn on a flat grey card: neutral 5 reads, but a quad off the picture reads nothing.
-    b.probe().set_quad(Some(Quad::from_diagonal(
-        [2000.0, 2000.0],
-        [2400.0, 2300.0],
-    )));
-    b.play(&solid(W, H, [0.4, 0.4, 0.4]));
-    assert_eq!(
-        b.texts(RW, RH),
-        vec!["The chart is off the picture, or neutral 5 is clipped"]
-    );
     // HLG has no Output Conversion the targets could go through.
     b.context.colour_setup = Some(KnownColourSetup {
         setup: ColourSetup::new(

@@ -259,6 +259,8 @@ A vectorscope compares chroma, but a gamma-encoded Cb/Cr changes with exposure: 
 | **3. Take the colourist's exposure as it is** | No normalisation | Shows what is in the picture; at true exposure Rec.709 gives neutral 5 42.2 %, as in the table above. Any under- or over-exposure then reads as a chroma error |
 | **4. Per-channel gain from the neutrals too (white balance)** | Fit a gain per channel | Hides a colour cast the colourist may want to see (and is the Output white's job); a decision for the user |
 
+**What ScopeCreep did:** the first build used option 1 (the boxes were fitted to the picture's neutral 5); after the user tried it, it uses option 3 for the targets, which are fixed at true reflectance (0 stops) and so never move while grading, and an exposure error shows in delta E and as a dot moving off its box ([ADR 0065](../adr/0065-the-vectorscope-chart-mode-uses-x-rites-published-colorchecker-classic-and-legacy-values.md), "Changed after the user tried it").
+
 Whatever is chosen should act on **linear light**, before the Output encoding, since the gain is a multiplication there and an addition after a log encoding. *Not sure:* where in the app's pipeline the measured patch values are cleanest to take in linear light (before or after the Output Conversion); that is an app design question the research does not answer.
 
 ### The measure

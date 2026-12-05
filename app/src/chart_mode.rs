@@ -10,6 +10,7 @@
 //! window's [`crate::display::DisplaySet`] holds the one handle and keeps the list of Channel Viewers that are
 //! shown up to date, so the chosen one that is closed or on another page hands the chart to the first one shown.
 use crate::chart_quad::{ChartProbe, SourceKey};
+use crate::chart_reference::Edition;
 use crate::display::PanelId;
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +18,6 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Default)]
 pub struct ChartMode(Arc<Mutex<State>>);
 
-#[derive(Default)]
 struct State {
     on: bool,
     /// The Vectorscopes that want Chart mode on (#329): the mode is on while any does.
@@ -27,6 +27,21 @@ struct State {
     /// The Channel Viewers that are shown, in Panel order (kept by the display set).
     shown: Vec<PanelId>,
     probe: Option<ChartProbe>,
+    /// The chart edition the Vectorscope chose, which the Channel Viewer reads the targets of.
+    edition: Edition,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            on: false,
+            wanted: Vec::new(),
+            chosen: None,
+            shown: Vec::new(),
+            probe: None,
+            edition: Edition::Classic,
+        }
+    }
 }
 
 impl State {
@@ -60,6 +75,15 @@ impl ChartMode {
             s.wanted.push(who);
         }
         s.on = !s.wanted.is_empty();
+    }
+
+    /// The chart edition the targets are made for (the Vectorscope's own choice).
+    pub fn edition(&self) -> Edition {
+        self.0.lock().unwrap().edition
+    }
+
+    pub fn set_edition(&self, edition: Edition) {
+        self.0.lock().unwrap().edition = edition;
     }
 
     /// The Channel Viewer the user chose, if any.

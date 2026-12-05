@@ -5,8 +5,11 @@
 //! values go to the screen as they are (clamped to 0..1 by the display surface, which is not sRGB-encoded for
 //! that reason).
 use crate::chart_mode::ChartMode;
-use crate::chart_overlay::{self, ChartDrawn, ChartEditor, Mapping};
-use crate::display::{Display, DisplayContext, LoupeDrawn, PanelId, Pointer, PointerResult};
+use crate::chart_overlay::{self, CellDrawn, ChartDrawn, ChartEditor, Mapping, PatchShown};
+use crate::colour_setup::ColourSetup;
+use crate::display::{
+    Display, DisplayContext, LoupeDrawn, PanelId, Pointer, PointerResult, ScaleText,
+};
 use crate::flat_rects::FlatRects;
 use crate::gpu_frame::GpuFrame;
 use crate::loupe::{self, Loupe};
@@ -16,6 +19,7 @@ use crate::settings::SettingDef;
 use crate::toolbar::{
     CHANNEL_DEF, CHANNEL_SETTING, CHANNEL_TOOLBAR, LOUPE_DEF, LOUPE_TOOLBAR, ToolbarDef, channel_of,
 };
+use crate::vectorscope_chart::{Cache, ChartConfig, ChartState, Inputs};
 use crate::zoom::{PanelZoom, PictureZoom};
 use std::sync::{Arc, Mutex};
 
@@ -64,6 +68,9 @@ pub struct PictureView {
     seat: Arc<Mutex<Option<(ChartMode, PanelId)>>>,
     /// The pointer's hold on the chart while a drag is going.
     editor: Arc<Mutex<ChartEditor>>,
+    /// The project's Colour Setup (the chart's targets are made in it) and the targets last made.
+    setup: Arc<Mutex<Option<ColourSetup>>>,
+    chart_cache: Arc<Mutex<Cache>>,
     /// The Colour Setup and conversion part of the label, from the last [`DisplayContext`].
     label_tail: Arc<Mutex<String>>,
     look: Arc<Mutex<Look>>,
@@ -99,6 +106,8 @@ impl PictureView {
             flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
             seat: Arc::new(Mutex::new(None)),
             editor: Arc::new(Mutex::new(ChartEditor::default())),
+            setup: Arc::new(Mutex::new(None)),
+            chart_cache: Arc::new(Mutex::new(Cache::default())),
             label_tail: Arc::new(Mutex::new(String::new())),
             zoom: PanelZoom::default(),
             look: Arc::new(Mutex::new(Look {
@@ -170,6 +179,75 @@ impl PictureView {
         Some(chart_overlay::drawn(&quad, probe.window_share(), &mapping))
     }
 
+    /// The 24 patches as the Vectorscope's Chart mode reads them (the targets of the chosen edition in the Colour
+    /// Setup, what each window measured, delta E and the flagged worst), `None` until they are ready.
+    fn chart_shown(&self) -> Option<Vec<PatchShown>> {
+        let (mode, probe) = self.chart()?;
+        let config = ChartConfig {
+            on: true,
+            edition: mode.edition(),
+            share: probe.window_share(),
+            setup: self.setup.lock().unwrap().clone(),
+        };
+        let inputs = Inputs {
+            config: &config,
+            mode: Some(&mode),
+            probe: Some(&probe),
+            weights: self.look.lock().unwrap().weights.map(f64::from),
+        };
+        let ChartState::Ready(ready) =
+            ChartState::read(&inputs, &mut self.chart_cache.lock().unwrap())
+        else {
+            return None;
+        };
+        Some(
+            (0..crate::chart_quad::PATCHES)
+                .map(|i| PatchShown {
+                    reference: ready.targets.patches[i].output,
+                    measured: ready.measured[i],
+                    delta_e: ready.delta_e[i],
+                    stops: ready.stops[i],
+                    flagged: ready.flagged[i],
+                })
+                .collect(),
+        )
+    }
+
+    /// For tests and the window: the swatch and delta E number inside each sample window of the chart, in a Panel of
+    /// content `area`; none while there is no chart, no readout yet, or Chart mode is off here.
+    pub fn chart_cells(&self, area: [f32; 4], scale: f32) -> Vec<CellDrawn> {
+        let (Some(chart), Some(mapping), Some(shown)) = (
+            self.chart_drawn(area, scale),
+            self.chart_mapping(area, scale),
+            self.chart_shown(),
+        ) else {
+            return Vec::new();
+        };
+        chart_overlay::cells(&chart, &shown, &mapping, scale)
+    }
+
+    /// Chart mode is on here and no chart is drawn yet: the Panel says to draw one.
+    pub fn awaiting_chart(&self) -> bool {
+        self.chart()
+            .is_some_and(|(_, probe)| probe.quad().is_none())
+    }
+
+    /// The prompt's band, while there is no chart to draw.
+    fn draw_prompt(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        area: [f32; 4],
+        surface: [f32; 2],
+        scale: f32,
+    ) {
+        let [l, t, w, h] = chart_overlay::prompt_band(area, scale);
+        let dark = crate::style::rgba(crate::style::SURFACE_WINDOW);
+        let shape = ([[l, t], [l + w, t], [l + w, t + h], [l, t + h]], dark);
+        let mut flat = self.flat.lock().unwrap();
+        flat.set_shapes(surface, &[shape]);
+        flat.draw(pass);
+    }
+
     /// The chart's lines and handles over the picture, clipped to the part of the picture the Panel shows.
     fn draw_chart(
         &self,
@@ -181,6 +259,10 @@ impl PictureView {
         if area[2] < 1.0 || area[3] < 1.0 {
             return;
         }
+        if self.awaiting_chart() {
+            self.draw_prompt(pass, area, surface, scale);
+            return;
+        }
         let Some(chart) = self.chart_drawn(area, scale) else {
             return;
         };
@@ -188,7 +270,10 @@ impl PictureView {
             return;
         };
         let mut flat = self.flat.lock().unwrap();
-        flat.set_shapes(surface, &chart_overlay::shapes(&chart, scale));
+        // The swatches go under the chart's lines, so the boxes stay clear on top of them.
+        let mut shapes = chart_overlay::cell_shapes(&self.chart_cells(area, scale), scale);
+        shapes.extend(chart_overlay::shapes(&chart, scale));
+        flat.set_shapes(surface, &shapes);
         let [l, t, w, h] = mapping.visible();
         let (x, y) = (l.max(0.0) as u32, t.max(0.0) as u32);
         let (w, h) = (
@@ -278,7 +363,16 @@ impl Display for PictureView {
         mode.probe(&self.device);
     }
 
+    /// The chart's delta E numbers inside its sample windows, or the prompt to draw one.
+    fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<ScaleText> {
+        if self.awaiting_chart() {
+            return vec![chart_overlay::prompt_text(area, scale)];
+        }
+        chart_overlay::cell_texts(&self.chart_cells(area, scale))
+    }
+
     fn configure(&self, context: &DisplayContext) {
+        *self.setup.lock().unwrap() = context.colour_setup.as_ref().map(|k| k.setup.clone());
         *self.label_tail.lock().unwrap() = Self::label_tail(context);
         let [r, g, b] =
             crate::output_conversion::measurement(context.colour_setup.clone(), context.luma)

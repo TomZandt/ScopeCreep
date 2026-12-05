@@ -54,6 +54,10 @@ pub struct ScaleText {
     pub right_aligned: bool,
     /// Centred in its width (wins over `right_aligned`).
     pub centred: bool,
+    /// A colour of its own (a style token), `None` for the scale's usual one.
+    pub colour: Option<[u8; 3]>,
+    /// In the smaller size, for a number that goes beside a larger one.
+    pub small: bool,
 }
 
 /// What the pointer does over a Panel, in device pixels of the window.

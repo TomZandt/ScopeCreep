@@ -49,6 +49,8 @@ pub const TYPE_LABEL_LINE: f32 = 1.4;
 /// Text is 13 with a floor of 12 (#226).
 pub const TYPE_SCALE: f32 = 12.0;
 pub const TYPE_SCALE_LINE: f32 = 1.3;
+/// The smaller scale text: the colour delta E beside a grey patch's stops on the chart (#329).
+pub const TYPE_SCALE_SMALL: f32 = 10.0;
 /// An icon's glyph: 16 at rest (never smaller, so an arrow inside a 20 x 24 hit area reads), one line tall.
 pub const TYPE_ICON: f32 = 16.0;
 pub const TYPE_ICON_LINE: f32 = 1.0;
@@ -219,6 +221,8 @@ pub const CHANNEL_Y: Rgb = [0.78, 0.78, 0.78];
 
 // Status.
 pub const STATUS_WARNING: Rgb = [0.86, 0.66, 0.26];
+/// The warning colour as text (the same colour, for the glyph renderer).
+pub const STATUS_WARNING_TEXT: [u8; 3] = [219, 168, 66];
 pub const STATUS_ERROR: Rgb = [0.86, 0.36, 0.30];
 
 // Component sizes, logical pixels.
@@ -274,13 +278,15 @@ pub const SPACE_CHART_HIT: f32 = 12.0;
 pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
 pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
 pub const CHART_HALO: f32 = 1.0;
-/// The Vectorscope's chart strip (#329): one cell per patch, its height, its widest and narrowest width, the gap
-/// above and below the strip, and the padding round a cell's swatch.
-pub const SPACE_CHART_CELL_HEIGHT: f32 = 18.0;
-pub const SPACE_CHART_CELL_WIDTH: f32 = 62.0;
-pub const SPACE_CHART_CELL_MIN: f32 = 42.0;
-pub const SPACE_CHART_GRID_GAP: f32 = 4.0;
-pub const SPACE_CHART_SWATCH_PAD: f32 = 2.0;
+/// The swatch and delta E number inside each sample window on the Channel Viewer (#329): the padding inside the
+/// window, the narrowest window that has room for a number and the smallest swatch, the bar under a flagged patch,
+/// and the padding above and below the prompt shown while no chart is drawn.
+pub const SPACE_CHART_CELL_PAD: f32 = 2.0;
+pub const SPACE_CHART_TEXT_MIN_WIDTH: f32 = 30.0;
+pub const SPACE_CHART_TWO_NUMBERS_MIN_WIDTH: f32 = 44.0;
+pub const SPACE_CHART_SWATCH_MIN: f32 = 12.0;
+pub const SPACE_CHART_FLAG_BAR: f32 = 2.0;
+pub const SPACE_CHART_PROMPT_PAD: f32 = 8.0;
 /// The smallest half side a target box is drawn with, so a tight tolerance on a small plot is still a box.
 pub const SPACE_CHART_MIN_BOX: f32 = 2.5;
 /// The top bar and the bars' side padding (the title bar is SPACE_TITLE_BAR above).

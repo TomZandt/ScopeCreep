@@ -112,10 +112,6 @@ fn chart_frame(lights: &[V3], encode: impl Fn(f64) -> f64) -> Vec<f32> {
     pixels
 }
 
-fn luma(weights: [f64; 3], rgb: V3) -> f64 {
-    weights[0] * rgb[0] + weights[1] * rgb[1] + weights[2] * rgb[2]
-}
-
 const REC709_YRGB: &str = "science=yrgb\ntimeline=Rec.709 Gamma 2.4\noutput=Rec.709 Gamma 2.4\n";
 const DWG_REC709: &str =
     "science=rcm\ntimeline=DaVinci WG/Intermediate\noutput=Rec.709 Gamma 2.4\n";
@@ -127,7 +123,7 @@ const ACES_PQ: &str =
     "science=aces\ntimeline=ACEScct\noutput=Rec.2100 ST2084 (1000 nit)\naces_version=2.0\n";
 
 /// Plays a chart of `edition` in `setup` at `stops` over true reflectance with `cast` on its linear light and
-/// returns the worst delta E of the 24 patches against the targets fitted from the picture's own neutral 5, and the
+/// returns the worst delta E of the 24 patches against the fixed targets, and the
 /// worst Cb/Cr distance, with the delta E of each patch.
 fn read_chart(
     name: &str,
@@ -154,13 +150,8 @@ fn read_chart(
     b.play(&chart_frame(&lights, encode));
     let (colour_setup, weights) = b.setup_and_weights();
     let measured = b.measured_patches();
-    let targets = ChartTargets::render(
-        edition,
-        Some(&colour_setup),
-        weights,
-        luma(weights, measured[21]),
-    )
-    .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let targets = ChartTargets::render(edition, Some(&colour_setup), weights)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let errors = (1..=24)
         .map(|n| targets.delta_e(n, measured[n - 1]))
         .collect();
@@ -187,11 +178,6 @@ fn assert_on_target(name: &str, setup: &str, space: TimelineSpace, edition: Edit
     }
     // The Vectorscope's own plot: every cluster sits on its target's Cb/Cr to a fifth of a percent.
     assert!(off < 2e-3, "{name} at {stops} stops: Cb/Cr off by {off:.5}");
-    assert!(
-        (targets.exposure_stops - stops).abs() < 0.02,
-        "{name}: fitted {} stops, played {stops}",
-        targets.exposure_stops
-    );
 }
 
 #[test]
@@ -250,20 +236,27 @@ fn a_tone_mapped_davinci_setup_gets_targets_too() {
 }
 
 #[test]
-fn a_chart_at_the_wrong_exposure_still_lands_on_the_targets() {
+fn a_chart_at_the_wrong_exposure_is_off_the_fixed_targets() {
     for (name, setup, space) in [
         ("cr-wx-709", DWG_REC709, TimelineSpace::DavinciIntermediate),
         ("cr-wx-aces", ACES_REC709, TimelineSpace::AcesCct),
         ("cr-wx-pq", DWG_PQ, TimelineSpace::DavinciIntermediate),
     ] {
         for stops in [-1.5, 0.8] {
-            assert_on_target(
+            let (errors, off, _) = read_chart(
                 &format!("{name}{stops}"),
                 setup,
                 space,
                 Edition::Classic,
                 stops,
+                [1.0; 3],
             );
+            let worst = errors.iter().cloned().fold(0.0, f64::max);
+            assert!(
+                worst > 3.0,
+                "{name} at {stops} stops: worst delta E {worst}"
+            );
+            assert!(off > 5e-3, "{name} at {stops} stops: Cb/Cr off by {off:.5}");
         }
     }
 }
@@ -275,10 +268,10 @@ fn a_legacy_chart_lands_on_legacy_targets_and_is_told_from_classic() {
         DWG_REC709,
         TimelineSpace::DavinciIntermediate,
         Edition::Legacy,
-        0.3,
+        0.0,
     );
     // The same Legacy chart against Classic targets reads the editions' difference (research note: delta E 2000
-    // 0.18 to 1.95 on the Lab values; the exposure anchor and the Output move it a little).
+    // 0.18 to 1.95 on the Lab values; the Output moves it a little).
     let mut b = Bench::new("cr-legacy-vs-classic", DWG_REC709);
     let lights: Vec<V3> = reference_patches(Edition::Legacy)
         .iter()
@@ -287,13 +280,7 @@ fn a_legacy_chart_lands_on_legacy_targets_and_is_told_from_classic() {
     b.play(&chart_frame(&lights, transfer::di_encode));
     let (setup, weights) = b.setup_and_weights();
     let measured = b.measured_patches();
-    let classic = ChartTargets::render(
-        Edition::Classic,
-        Some(&setup),
-        weights,
-        luma(weights, measured[21]),
-    )
-    .unwrap();
+    let classic = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
     let errors: Vec<f64> = (1..=24)
         .map(|n| classic.delta_e(n, measured[n - 1]))
         .collect();

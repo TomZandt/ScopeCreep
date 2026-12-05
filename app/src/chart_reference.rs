@@ -113,9 +113,6 @@ pub enum ChartError {
     /// The app does not convert this Colour Setup (or measures it in a space it cannot place), so there is no
     /// Output Conversion to pass the reference through. Says why, in the label's words.
     Unsupported(String),
-    /// The measured neutral 5 is not a luma this Output can show (zero, negative, not a number, above 1, or above what its
-    /// peak reaches), so no exposure fits it.
-    ExposureOutOfRange,
 }
 
 /// One target: where a perfect patch lands in the Output picture.
@@ -190,18 +187,16 @@ impl SentEncoding {
     }
 }
 
-/// The 24 targets of a chart edition in a Colour Setup, with the exposure that anchors them (ADR 0065).
+/// The 24 targets of a chart edition in a Colour Setup (ADR 0065).
 ///
 /// Each reference patch is a scene-referred colour: D50 Lab to XYZ, Bradford to the working space's white, no
-/// clipping, at an exposure fitted so that neutral 5 (patch 22) shows the luma that was measured for it, then
-/// through the same Output Conversion as the picture. One exposure for all 24 patches and no per-channel gain, so
-/// a colour cast stays visible while an exposure error never reads as colour.
+/// clipping, at one fixed nominal exposure (true reflectance, 0 stops: neutral 5 at its own reference luma), then
+/// through the same Output Conversion as the picture. The targets depend on the chart edition and the Colour Setup
+/// and on nothing that was measured, so they stay put while the colourist grades: the dots move to them.
 #[derive(Clone, Debug)]
 pub struct ChartTargets {
     pub edition: Edition,
     pub plan: Plan,
-    /// The fitted exposure, in stops over true reflectance (0 = a chart exposed as the reference says).
-    pub exposure_stops: f64,
     pub patches: Vec<ChartTarget>,
     render: Render,
     /// The Output's primaries, to take an Output colour to Lab for delta E.
@@ -233,13 +228,12 @@ fn sent_encoding(output: &OutputSpace) -> Option<SentEncoding> {
 
 impl ChartTargets {
     /// The targets of `edition` in `setup` (`None`: not known, so Rec.709 Gamma 2.4 is assumed, as the Scopes
-    /// assume Rec.709), for a Vectorscope that measures with `weights` (the Measurement's luma weights), anchored
-    /// on the luma `neutral5_luma` (0 to 1, from the same weights, on the Output code values) measured for neutral 5.
+    /// assume Rec.709), for a Vectorscope that measures with `weights` (the Measurement's luma weights), at the
+    /// fixed nominal exposure.
     pub fn render(
         edition: Edition,
         setup: Option<&ColourSetup>,
         weights: [f64; 3],
-        neutral5_luma: f64,
     ) -> Result<ChartTargets, ChartError> {
         let plan = Plan::for_setup(setup);
         let cannot_place = |s: &ColourSetup| {
@@ -290,12 +284,11 @@ impl ChartTargets {
         };
         let patches = reference_patches(edition);
         let lights: Vec<V3> = patches.iter().map(|p| p.linear(&working)).collect();
-        let gain = render.fit_gain(lights[21], weights, neutral5_luma)?;
         let targets = patches
             .iter()
             .zip(&lights)
             .map(|(p, light)| {
-                let output = render.output(light.map(|l| l * gain));
+                let output = render.output(*light);
                 let [cb, cr] = chroma(weights, output);
                 ChartTarget {
                     number: p.number,
@@ -309,7 +302,6 @@ impl ChartTargets {
         Ok(ChartTargets {
             edition,
             plan,
-            exposure_stops: gain.log2(),
             patches: targets,
             render,
             output_primaries,
@@ -320,7 +312,11 @@ impl ChartTargets {
     /// to XYZ in the Output's primaries, with the Output's white at Y = 1 as the Lab white. Both a measured patch
     /// and its target go through this, so only their difference matters.
     pub fn lab(&self, output: V3) -> [f64; 3] {
-        let linear = output.map(|c| self.render.decode(c));
+        self.lab_of_light(output.map(|c| self.render.decode(c)))
+    }
+
+    /// CIE L*a*b* of display light in the Output's primaries (1.0 = 100 nit reference white).
+    fn lab_of_light(&self, linear: V3) -> [f64; 3] {
         let m = rgb_to_xyz(&self.output_primaries);
         let xyz = vmul(linear, &m);
         let white = vmul([1.0; 3], &m);
@@ -348,8 +344,47 @@ impl ChartTargets {
     }
 }
 
+/// The tolerance on a grey patch's exposure, in stops: beyond it the grey is flagged.
+pub const STOPS_TOLERANCE: f64 = 0.3;
+
+/// The first of the six grey patches (19 to 24), whose reading is exposure in stops, not colour.
+pub const FIRST_GREY: usize = 19;
+
 /// The tolerance the target boxes stand for, in delta E 2000 (ADR 0065: about 2).
 pub const TOLERANCE_DE: f64 = 2.0;
+
+impl ChartTargets {
+    /// Delta E 2000 of patch `number` on colour alone: the measured patch's display light is scaled (one gain on all
+    /// three channels, as an exposure change would) until its luminance is the target's, so only hue and saturation
+    /// differ and an exposure change in Resolve leaves it unchanged. Exposure error is the greys' stops
+    /// ([`Self::stops`]). A patch with no luminance to scale is compared as it is.
+    pub fn colour_delta_e(&self, number: usize, measured: V3) -> f64 {
+        let target = self.patches[number - 1].output;
+        let light = measured.map(|c| self.render.decode(c));
+        let (want, seen) = (self.luminance(target), self.luminance(measured));
+        let gain = if want > 0.0 && seen > 0.0 {
+            want / seen
+        } else {
+            1.0
+        };
+        delta_e_2000(self.lab(target), self.lab_of_light(light.map(|l| l * gain)))
+    }
+
+    /// Display luminance (Y, 1.0 = 100 nit reference white) of an Output colour.
+    fn luminance(&self, output: V3) -> f64 {
+        let linear = output.map(|c| self.render.decode(c));
+        vmul(linear, &rgb_to_xyz(&self.output_primaries))[1]
+    }
+
+    /// Exposure error of patch `number` in stops: the measured patch's display luminance against the target's,
+    /// `log2(measured / target)`, negative when under. `None` when either is not above zero. On the Output's light,
+    /// so a tone-mapped Output shows less than the scene's stops.
+    pub fn stops(&self, number: usize, measured: V3) -> Option<f64> {
+        let target = self.luminance(self.patches[number - 1].output);
+        let seen = self.luminance(measured);
+        (target > 0.0 && seen > 0.0).then(|| (seen / target).log2())
+    }
+}
 
 /// How far apart X-Rite's two editions put patch `number` (1 to 24), in delta E 2000: the doubt in the reference
 /// itself, which a target box is never drawn tighter than.
@@ -406,7 +441,7 @@ impl ChartTargets {
 }
 
 impl Render {
-    /// Output code values of linear light (already at the fitted exposure) in the working primaries.
+    /// Output code values of linear light in the working primaries.
     fn output(&self, light: V3) -> V3 {
         match self {
             Render::Converted { encode, pipeline } => pipeline.apply(light.map(encode)),
@@ -419,28 +454,5 @@ impl Render {
             Render::Converted { pipeline, .. } => pipeline.decode(code),
             Render::AsSent { encoding } => encoding.decode(code),
         }
-    }
-
-    /// The gain on linear light at which neutral 5's light, rendered, has luma `target` (bisection on the log of
-    /// the gain: every Output here is non-decreasing in exposure for a neutral).
-    fn fit_gain(&self, neutral5: V3, weights: [f64; 3], target: f64) -> Result<f64, ChartError> {
-        let luma_at = |log2_gain: f64| {
-            let gain = log2_gain.exp2();
-            let rgb = self.output(neutral5.map(|l| l * gain));
-            weights[0] * rgb[0] + weights[1] * rgb[1] + weights[2] * rgb[2]
-        };
-        let (mut lo, mut hi) = (-40.0, 40.0);
-        if !(target > 0.0 && target <= 1.0) || luma_at(lo) > target || luma_at(hi) < target {
-            return Err(ChartError::ExposureOutOfRange);
-        }
-        for _ in 0..80 {
-            let mid = (lo + hi) / 2.0;
-            if luma_at(mid) < target {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(((lo + hi) / 2.0).exp2())
     }
 }

@@ -95,6 +95,11 @@ impl Bench {
         self.pointer(0, Pointer::Move(midway(from, to)));
         self.pointer(0, Pointer::Move(to));
         self.pointer(0, Pointer::Up);
+        // The chart's readings arrive when the GPU has finished the copy.
+        self.rig
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
     }
 
     fn drawn(&self, panel: usize) -> Option<scopecreep::chart_overlay::ChartDrawn> {
@@ -560,4 +565,276 @@ fn the_chosen_viewer_is_the_first_unless_chosen_and_follows_what_is_shown() {
     assert_eq!(mode.carrier(), Some(b.set.id(0)));
     assert!(!mode.carries(gone));
     let _ = &mut b;
+}
+
+fn texts(b: &Bench, panel: usize) -> Vec<scopecreep::display::ScaleText> {
+    b.set.scale_texts(panel, b.area(panel), 1.0)
+}
+
+/// Whether the rectangle (left, top, width, height) lies within the window's corners (a window's corners are
+/// top left, top right, bottom right, bottom left).
+fn inside(rect: [f32; 4], window: &[[f32; 2]; 4]) -> bool {
+    rect[0] >= window[0][0] - 0.5
+        && rect[1] >= window[0][1] - 0.5
+        && rect[0] + rect[2] <= window[2][0] + 0.5
+        && rect[1] + rect[3] <= window[2][1] + 0.5
+}
+
+fn code(c: [f32; 3]) -> [u8; 3] {
+    c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// A chart drawn over most of the Panel (windows with room for the swatch and the number), one whose windows have
+/// room for the number but not the swatch above it, and one too small for either.
+const BIG: ([f32; 2], [f32; 2]) = ([40.0, 40.0], [580.0, 400.0]);
+const MEDIUM: ([f32; 2], [f32; 2]) = ([60.0, 60.0], [460.0, 240.0]);
+const TINY: ([f32; 2], [f32; 2]) = ([120.0, 120.0], [240.0, 180.0]);
+
+#[test]
+fn with_chart_mode_on_and_no_chart_the_channel_viewer_asks_for_one_and_stops_once_it_is_drawn() {
+    let mut b = Bench::new("chart-prompt");
+    b.play(PW, PH, &grey());
+    // Off: nothing is said.
+    assert!(texts(&b, 0).is_empty());
+    let plain = b.render();
+    b.mode().set_on(true);
+    let prompt = texts(&b, 0);
+    assert_eq!(prompt.len(), 1);
+    assert_eq!(
+        prompt[0].text,
+        "Drag across the chart, corner to corner, to place it"
+    );
+    assert!(prompt[0].centred);
+    assert!(b.views[0].awaiting_chart());
+    // It sits in a dark band across the top of the picture, inside the Panel.
+    let band = code(scopecreep::style::SURFACE_WINDOW);
+    let image = b.render();
+    assert_ne!(image, plain);
+    assert_eq!(px(&image, 30, 30), band);
+    assert_eq!(
+        px(&image, 30, 300),
+        px(&plain, 30, 300),
+        "the rest of the picture is untouched"
+    );
+    assert!(prompt[0].top > AREA[1] && prompt[0].top < AREA[1] + 40.0);
+    // A drawn chart: the prompt and its band are gone.
+    b.drag(BIG.0, BIG.1);
+    assert!(!b.views[0].awaiting_chart());
+    assert!(texts(&b, 0).iter().all(|t| !t.text.contains("Drag across")));
+    assert_ne!(px(&b.render(), 30, 30), band);
+    // Off again with the chart kept: nothing. Cleared and on again: the prompt returns.
+    b.mode().set_on(false);
+    assert!(texts(&b, 0).is_empty());
+    b.mode().set_on(true);
+    b.probe().set_quad(None);
+    assert_eq!(texts(&b, 0).len(), 1);
+}
+
+#[test]
+fn the_prompt_is_only_on_the_channel_viewer_that_carries_the_chart() {
+    let mut b = Bench::with_viewers("chart-prompt-two", 2);
+    b.play(PW, PH, &grey());
+    b.mode().set_on(true);
+    assert_eq!(texts(&b, 0).len(), 1);
+    assert!(texts(&b, 1).is_empty());
+}
+
+#[test]
+fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta_e() {
+    let mut b = Bench::new("chart-cells");
+    b.play(PW, PH, &grey());
+    b.mode().set_on(true);
+    b.drag(BIG.0, BIG.1);
+    let drawn = b.drawn(0).unwrap();
+    let cells = b.views[0].chart_cells(AREA, 1.0);
+    assert_eq!(
+        cells.len(),
+        PATCHES,
+        "a swatch and a number in every window"
+    );
+    for cell in &cells {
+        let swatch = cell.swatch.expect("room for the swatch");
+        let number = cell.number.as_ref().expect("room for the number");
+        let window = &drawn.boxes[cell.index];
+        assert!(inside(swatch, window), "patch {} swatch", cell.index + 1);
+        assert!(
+            inside(number.backing, window),
+            "patch {} number",
+            cell.index + 1
+        );
+        assert!(
+            swatch[1] + swatch[3] <= number.backing[1],
+            "the swatch is above the number"
+        );
+        // The window read the grey card: that is the measured colour, whatever the patch.
+        for c in cell.measured.unwrap() {
+            assert!((c - 0.4).abs() < 0.01, "{:?}", cell.measured);
+        }
+    }
+    // The pixels: reference above, measured below, in the colours of the cell.
+    let image = b.render();
+    let at = |r: [f32; 4], fy: f32| {
+        px(
+            &image,
+            (r[0] + r[2] / 2.0) as u32,
+            (r[1] + r[3] * fy) as u32,
+        )
+    };
+    for cell in &cells {
+        let swatch = cell.swatch.unwrap();
+        assert_eq!(
+            at(swatch, 0.25),
+            code(cell.reference.map(|v| v as f32)),
+            "patch {} reference",
+            cell.index + 1
+        );
+        assert_eq!(
+            at(swatch, 0.75),
+            code(cell.measured.unwrap().map(|v| v as f32)),
+            "patch {} measured",
+            cell.index + 1
+        );
+    }
+    // The numbers are scale texts inside the windows: colour delta E for the top 18; for each of the six greys
+    // the signed stops (larger) and its colour delta E (smaller) beside it.
+    let numbers = texts(&b, 0);
+    assert_eq!(numbers.len(), PATCHES + 6);
+    let mut at = 0;
+    for cell in &cells {
+        let number = cell.number.as_ref().unwrap();
+        assert_eq!(numbers[at].text, number.text);
+        assert!(numbers[at].text.parse::<f64>().is_ok(), "{}", number.text);
+        assert!(!numbers[at].small);
+        at += 1;
+        if cell.index >= 18 {
+            assert!(number.text.starts_with(['+', '-']), "stops are signed");
+            assert_eq!(numbers[at].text, *number.colour.as_ref().unwrap());
+            assert!(numbers[at].small);
+            at += 1;
+        } else {
+            assert!(number.colour.is_none() && !number.text.starts_with(['+', '-']));
+        }
+    }
+}
+
+#[test]
+fn the_flagged_patches_are_in_the_warning_colour() {
+    let mut b = Bench::new("chart-flagged");
+    b.play(PW, PH, &grey());
+    b.mode().set_on(true);
+    b.drag(BIG.0, BIG.1);
+    let cells = b.views[0].chart_cells(AREA, 1.0);
+    let flagged: Vec<usize> = cells
+        .iter()
+        .filter(|c| c.flagged)
+        .map(|c| c.index)
+        .collect();
+    // A grey card is far from the colours: the worst three of them are flagged. A grey is flagged by its
+    // stops beyond 0.3 (or its colour delta E), and this card is a stop or more off every grey.
+    assert_eq!(
+        flagged.iter().filter(|i| **i < 18).count(),
+        3,
+        "{flagged:?}"
+    );
+    for cell in cells.iter().filter(|c| c.index >= 18) {
+        let stops: f64 = cell.number.as_ref().unwrap().text.parse().unwrap();
+        // A neutral card has no colour error on a neutral patch: a grey is flagged by its stops alone.
+        // (The text is rounded to a tenth, so only the clear cases either side of 0.3 are checked.)
+        if stops.abs() >= 0.4 {
+            assert!(
+                cell.flagged,
+                "patch {} is {stops} stops off",
+                cell.index + 1
+            );
+        } else if stops.abs() <= 0.2 {
+            assert!(
+                !cell.flagged,
+                "patch {} is {stops} stops off",
+                cell.index + 1
+            );
+        }
+    }
+    let numbers = texts(&b, 0);
+    let mut shown = numbers.iter();
+    for cell in &cells {
+        let want = if cell.flagged {
+            scopecreep::style::STATUS_WARNING_TEXT
+        } else {
+            scopecreep::style::TEXT_HIGH
+        };
+        for _ in 0..(if cell.index >= 18 { 2 } else { 1 }) {
+            assert_eq!(
+                shown.next().unwrap().colour,
+                Some(want),
+                "patch {}",
+                cell.index + 1
+            );
+        }
+        assert_eq!(cell.flag_bar.is_some(), cell.flagged);
+    }
+    let image = b.render();
+    for cell in cells.iter().filter(|c| c.flagged) {
+        let bar = cell.flag_bar.unwrap();
+        assert_eq!(
+            px(
+                &image,
+                (bar[0] + bar[2] / 2.0) as u32,
+                (bar[1] + bar[3] / 2.0) as u32
+            ),
+            code(scopecreep::style::STATUS_WARNING)
+        );
+    }
+}
+
+#[test]
+fn small_windows_drop_the_swatch_then_the_number() {
+    let mut b = Bench::new("chart-small");
+    b.play(PW, PH, &grey());
+    b.mode().set_on(true);
+    b.drag(MEDIUM.0, MEDIUM.1);
+    let cells = b.views[0].chart_cells(AREA, 1.0);
+    assert_eq!(cells.len(), PATCHES);
+    assert!(
+        cells
+            .iter()
+            .all(|c| c.swatch.is_none() && c.number.is_some()),
+        "number only"
+    );
+    assert_eq!(
+        texts(&b, 0).len(),
+        PATCHES,
+        "the greys keep their stops and drop the smaller number"
+    );
+    assert!(
+        cells
+            .iter()
+            .all(|c| c.number.as_ref().unwrap().colour.is_none())
+    );
+    b.probe().set_quad(None);
+    b.drag(TINY.0, TINY.1);
+    assert!(
+        b.views[0].chart_cells(AREA, 1.0).is_empty(),
+        "too small for either"
+    );
+    assert!(texts(&b, 0).is_empty());
+    // The boxes themselves are still drawn.
+    assert!(b.drawn(0).is_some());
+}
+
+#[test]
+fn the_reference_in_each_window_is_fixed_while_the_measured_colour_and_delta_e_follow_the_picture()
+{
+    let mut b = Bench::new("chart-fixed-refs");
+    b.play(PW, PH, &grey());
+    b.mode().set_on(true);
+    b.drag(BIG.0, BIG.1);
+    let first = b.views[0].chart_cells(AREA, 1.0);
+    b.play(PW, PH, &solid(PW, PH, [0.7, 0.5, 0.3]));
+    let second = b.views[0].chart_cells(AREA, 1.0);
+    assert_eq!(first.len(), second.len());
+    for (a, c) in first.iter().zip(&second) {
+        assert_eq!(a.reference, c.reference, "patch {}", a.index + 1);
+        assert_ne!(a.measured, c.measured);
+        assert_ne!(a.number, c.number);
+    }
 }
