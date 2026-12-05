@@ -1343,7 +1343,7 @@ impl Display for Vectorscope {
         let mut pixels = state.pixels as f32;
         if chart.on {
             let mut data = [0f32; (CHART_UNIFORM_BYTES / 4) as usize];
-            let flag = style::STATUS_WARNING;
+            let flag = style::STATUS_ERROR;
             data[..4].copy_from_slice(&[flag[0], flag[1], flag[2], 0.0]);
             if let ChartState::Ready(ready) = &readout {
                 pixels = ready.window_pixels.max(1) as f32;

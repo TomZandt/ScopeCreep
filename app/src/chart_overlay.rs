@@ -494,7 +494,7 @@ pub fn cell_shapes(cells: &[CellDrawn], scale: f32) -> Vec<Shape> {
             out.push((rect(number.backing), dark));
         }
         if let Some(bar) = cell.flag_bar {
-            out.push((rect(bar), style::rgba(style::STATUS_WARNING)));
+            out.push((rect(bar), style::rgba(style::STATUS_ERROR)));
         }
     }
     out
@@ -511,7 +511,7 @@ pub fn cell_texts(cells: &[CellDrawn], scale: f32) -> Vec<ScaleText> {
         };
         let [left, top, width, _] = number.backing;
         let colour = Some(if cell.flagged {
-            style::STATUS_WARNING_TEXT
+            style::STATUS_ERROR_TEXT
         } else {
             style::TEXT_HIGH
         });

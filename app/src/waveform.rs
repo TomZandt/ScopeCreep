@@ -445,7 +445,7 @@ pub fn marks_that_fit(marks: &[(f32, u32)], line: f32) -> Vec<bool> {
 
 const TRACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-const DRAW_UNIFORM_BYTES: u64 = 336;
+const DRAW_UNIFORM_BYTES: u64 = 448;
 
 /// The bit of `look.w` that says the traces are coloured (Colorise on, or the Colour Waveform). The shader's
 /// `COLORISE_BIT` is the same bit: change them together.
@@ -469,9 +469,11 @@ struct Placement {
     grid_a: vec4<f32>,    // the codes of the scale's reference lines (the unit in use names them); -1000 for none
     grid_b: vec4<f32>,
     reference: vec4<f32>, // the codes of the Low and High reference-level lines (#128); -1000 for none
-    chart: vec4<f32>,     // Chart mode: 1 draws the grey targets, a target's weight and the dark halo either side of it, in device pixels
-    chart_colour: vec4<f32>,
+    chart: vec4<f32>,     // Chart mode: 1 plus how many device pixels thicker a trace is drawn each way (0 is off) draws the grey target boxes, the outline's weight, the dark halo either side of it, the least box height, in device pixels
+    chart_colour: vec4<f32>,   // the boxes' colour, how far a box reaches past its patch's columns (device pixels)
     targets: array<vec4<f32>, 6>,   // the grey patches' targets: left and right of the window as shares of the plot's width, the code, 1 if drawn
+    bands: array<vec4<f32>, 6>,     // each box's bottom and top codes (the tolerance band), 1 if the grey is beyond its tolerance
+    chart_flag: vec4<f32>,     // the flagged box's colour, how far the centre tick reaches past the box (device pixels)
 };
 @group(0) @binding(0) var<uniform> placement: Placement;
 @group(0) @binding(1) var<storage, read> counts: array<u32>;
@@ -680,24 +682,58 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let bottom = placement.plot.y + placement.plot.w;
         let first = u32(clamp(floor((bottom - p.y - 1.0) / placement.plot.w * 1024.0), 0.0, 1023.0));
         let end = u32(clamp(max(ceil((bottom - p.y) / placement.plot.w * 1024.0), f32(first) + 1.0), 1.0, 1024.0));
-        let trace_here = soft(p - floor(placement.plot.xy));
-        var colour = base * (1.0 - trace_here.a) + trace_here.rgb;
-        // Chart mode's targets: a short bar at each grey's fixed reference code, over the picture columns of its
-        // patch, with a dark halo either side so it reads on a bright trace and a dark one.
+        var trace_here = soft(p - floor(placement.plot.xy));
+        // Chart mode draws the six greys' traces thicker (chart.x is 1 plus the pixels each way), so they stand out
+        // from the target boxes.
         if (placement.chart.x > 0.5) {
-            let share = (p.x + 0.5 - placement.plot.x) / placement.plot.z;
+            for (var d = 1; d <= i32(placement.chart.x - 0.5); d++) {
+                let above = soft(p - floor(placement.plot.xy) - vec2<f32>(0.0, f32(d)));
+                let below = soft(p - floor(placement.plot.xy) + vec2<f32>(0.0, f32(d)));
+                if (above.a > trace_here.a) {
+                    trace_here = above;
+                }
+                if (below.a > trace_here.a) {
+                    trace_here = below;
+                }
+            }
+        }
+        var colour = base * (1.0 - trace_here.a) + trace_here.rgb;
+        // Chart mode's targets: a box for each grey, the band its trace should land in (the 0.3 stop tolerance either
+        // side of the fixed reference code), a little wider than the patch's columns, and a tick through the exact
+        // reference. A dark halo either side of every line so it reads on a bright trace and a dark one; a grey
+        // beyond its tolerance has a heavier box in the flag colour.
+        if (placement.chart.x > 0.5) {
+            let at = vec2<f32>(p.x + 0.5, p.y + 0.5);
             for (var i = 0u; i < 6u; i++) {
                 let t = placement.targets[i];
-                if (t.w < 0.5 || share < t.x || share >= t.y) {
+                if (t.w < 0.5) {
                     continue;
                 }
-                let away = abs(p.y + 0.5 - y_of_code(t.z));
-                if (away <= placement.chart.y * 0.5) {
-                    colour = placement.chart_colour.rgb;
-                } else if (away <= placement.chart.y * 0.5 + placement.chart.z) {
+                let flagged = placement.bands[i].z > 0.5;
+                let weight = select(placement.chart.y, placement.chart.y * 2.0, flagged);
+                let mid = y_of_code(t.z);
+                let least = placement.chart.w * 0.5;
+                let top = min(y_of_code(placement.bands[i].y), mid - least);
+                let bottom = max(y_of_code(placement.bands[i].x), mid + least);
+                let left = placement.plot.x + t.x * placement.plot.z - placement.chart_colour.w;
+                let right = placement.plot.x + t.y * placement.plot.z + placement.chart_colour.w;
+                let centre = vec2<f32>((left + right) * 0.5, (top + bottom) * 0.5);
+                let half = vec2<f32>((right - left) * 0.5, (bottom - top) * 0.5);
+                let d = max(abs(at.x - centre.x) - half.x, abs(at.y - centre.y) - half.y);
+                // The tick: along the reference row, past the box either side.
+                let tick = max(abs(at.x - centre.x) - (half.x + placement.chart_flag.w), abs(at.y - mid) - placement.chart.y * 0.5);
+                let ink = select(placement.chart_colour.rgb, placement.chart_flag.rgb, flagged);
+                let reach = weight * 0.5;
+                if (abs(d) <= reach || tick <= 0.0) {
+                    colour = ink;
+                } else if (abs(d) <= reach + placement.chart.z || tick <= placement.chart.z) {
                     colour = vec3<f32>(0.0);
                 }
             }
+        }
+        // The trace is drawn over the targets, so a grey on its target is the trace through the middle of its box.
+        if (placement.chart.x > 0.5 && trace_here.a > 0.0) {
+            colour = colour * (1.0 - trace_here.a) + trace_here.rgb;
         }
         return vec4<f32>(colour, 1.0);
     }
@@ -1041,10 +1077,70 @@ impl Waveform {
         let measurement = self.measurement();
         match self.chart_view() {
             ChartView::Chart(drawn) => {
-                drawn.lines(measurement.weights(), measurement.levels, columns)
+                let probe = self.chart.lock().unwrap().probe();
+                drawn.lines(
+                    measurement.weights(),
+                    measurement.levels,
+                    columns,
+                    probe.as_ref(),
+                )
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The two labels Chart mode puts by its target boxes: the white point (grey 19) and the black point (grey 24),
+    /// each over its box in the scale's own unit. A label that would leave the plot, or be wider than its patch's
+    /// column, is left out.
+    fn target_labels(
+        &self,
+        plot: &PlotLayout,
+        columns: u32,
+        scale: f32,
+    ) -> Vec<crate::display::ScaleText> {
+        let measurement = self.measurement();
+        let unit = self.unit();
+        let [left, top, width, _] = plot.plot();
+        let line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE;
+        let lines = self.chart_targets(columns);
+        let last = *waveform_chart::GREYS.end();
+        let first = *waveform_chart::GREYS.start();
+        lines
+            .iter()
+            .filter(|l| l.patch == first || l.patch == last)
+            .filter_map(|l| {
+                let text = unit.value_text(l.code as f64, measurement.levels, measurement.space);
+                let half_min = crate::style::CHART_BOX_MIN_HEIGHT * scale / 2.0;
+                let [_, plot_top, _, plot_height] = plot.plot();
+                let y_of =
+                    |code: f32| plot_top + plot_height - (code + 0.5) / CODES as f32 * plot_height;
+                let box_top = y_of(l.high).min(y_of(l.code) - half_min);
+                let box_bottom = y_of(l.low).max(y_of(l.code) + half_min);
+                let gap = line / 2.0 + crate::style::SPACE_CHART_CELL_PAD * scale;
+                // Under the box (a grey that is over its target sits above it); over it where there is no room below.
+                let middle = if box_bottom + gap + line / 2.0 <= plot_top + plot_height {
+                    box_bottom + gap
+                } else {
+                    box_top - gap
+                };
+                let column =
+                    (l.right - l.left) * width + 2.0 * crate::style::CHART_BOX_MARGIN * scale;
+                let wanted = text.chars().count() as f32 * SCALE_SIZE * scale * 0.6;
+                (middle - line / 2.0 >= top
+                    && middle + line / 2.0 <= plot_top + plot_height
+                    && wanted <= column)
+                    .then(|| crate::display::ScaleText {
+                        text,
+                        left: left + l.left * width - crate::style::CHART_BOX_MARGIN * scale,
+                        top: middle,
+                        width: column,
+                        right_aligned: false,
+                        centred: true,
+                        colour: Some(crate::accent::current().text()),
+                        small: true,
+                    })
+            })
+            .collect()
     }
 
     /// The overall exposure (the median of the six greys' stops against their fixed references, negative under),
@@ -1503,19 +1599,40 @@ impl Waveform {
         // Chart mode's targets, fixed at the greys' reference codes whatever the picture does.
         let lines = self.chart_targets(columns);
         if !lines.is_empty() {
-            let accent = crate::style::STATE_ON;
+            let ink = crate::accent::current().rgb();
+            let flag = crate::style::STATUS_ERROR;
             placement[52..56].copy_from_slice(&[
-                1.0,
+                1.0 + (crate::style::CHART_TRACE_THICKEN * scale).round(),
                 (crate::style::CHART_OUTLINE_WEIGHT * scale)
                     .round()
                     .max(1.0),
                 (crate::style::CHART_HALO * scale).round().max(1.0),
-                0.0,
+                (crate::style::CHART_BOX_MIN_HEIGHT * scale)
+                    .round()
+                    .max(1.0),
             ]);
-            placement[56..60].copy_from_slice(&[accent[0], accent[1], accent[2], 0.0]);
+            placement[56..60].copy_from_slice(&[
+                ink[0],
+                ink[1],
+                ink[2],
+                (crate::style::CHART_BOX_MARGIN * scale).round(),
+            ]);
+            placement[108..112].copy_from_slice(&[
+                flag[0],
+                flag[1],
+                flag[2],
+                (crate::style::CHART_BOX_TICK * scale).round(),
+            ]);
             for line in &lines {
-                let at = 60 + (line.patch - waveform_chart::GREYS.start()) * 4;
-                placement[at..at + 4].copy_from_slice(&[line.left, line.right, line.code, 1.0]);
+                let n = line.patch - waveform_chart::GREYS.start();
+                placement[60 + n * 4..64 + n * 4]
+                    .copy_from_slice(&[line.left, line.right, line.code, 1.0]);
+                placement[84 + n * 4..88 + n * 4].copy_from_slice(&[
+                    line.low,
+                    line.high,
+                    if line.flagged { 1.0 } else { 0.0 },
+                    0.0,
+                ]);
             }
         }
         self.queue
@@ -2008,7 +2125,7 @@ impl crate::display::Display for Waveform {
     /// longest, then the edge rows, then the middle.
     fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<crate::display::ScaleText> {
         // Chart mode's words: the short instruction while there is no chart, in the middle of the plot (the scale
-        // numbers stay), and the exposure note at the plot's top when neutral 5 is off its reference.
+        // numbers stay), and the exposure note at the plot's bottom when neutral 5 is off its reference.
         let mut texts = Vec::new();
         let line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE;
         let pad = crate::style::SPACE_CHART_PROMPT_PAD * scale;
@@ -2038,11 +2155,11 @@ impl crate::display::Display for Waveform {
             texts.push(crate::display::ScaleText {
                 text,
                 left: plot.plot()[0] + pad,
-                top: plot.plot()[1] + pad + line / 2.0,
+                top: plot.plot()[1] + plot.plot()[3] - pad - line / 2.0,
                 width: (plot.plot()[2] - 2.0 * pad).max(1.0),
                 right_aligned: false,
                 centred: false,
-                colour: Some(crate::style::STATUS_WARNING_TEXT),
+                colour: Some(crate::style::STATUS_ERROR_TEXT),
                 small: false,
             });
         }
@@ -2051,6 +2168,7 @@ impl crate::display::Display for Waveform {
             self.measurement().space,
             self.unit(),
         );
+        texts.extend(self.target_labels(&plot, picture[0], scale));
         // The edge rows sit at the very edge of the content, so a label centred on one would be cut by the title
         // bar or the border: keep each whole line inside the content (the rows themselves do not move).
         let half_line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE / 2.0;

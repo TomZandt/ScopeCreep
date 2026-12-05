@@ -787,11 +787,29 @@ fn the_flagged_patches_are_in_the_warning_colour() {
         }
     }
     let numbers = texts(&b, 0);
-    // The overall line comes first.
+    // The overall line comes first: red when the median exposure is beyond the tolerance, the usual text within.
+    let median: f64 = numbers[0]
+        .text
+        .split("  ·  ")
+        .next()
+        .unwrap()
+        .trim_start_matches("Exposure ")
+        .trim_end_matches(" stops")
+        .trim_end_matches(" (screen)")
+        .parse()
+        .unwrap();
+    if median.abs() >= 0.4 {
+        assert_eq!(
+            numbers[0].colour,
+            Some(scopecreep::style::STATUS_ERROR_TEXT)
+        );
+    } else if median.abs() <= 0.2 {
+        assert_eq!(numbers[0].colour, Some(scopecreep::style::TEXT_HIGH));
+    }
     let mut shown = numbers.iter().skip(1);
     for cell in &cells {
         let want = if cell.flagged {
-            scopecreep::style::STATUS_WARNING_TEXT
+            scopecreep::style::STATUS_ERROR_TEXT
         } else {
             scopecreep::style::TEXT_HIGH
         };
@@ -812,13 +830,18 @@ fn the_flagged_patches_are_in_the_warning_colour() {
     let image = b.render();
     for cell in cells.iter().filter(|c| c.flagged) {
         let bar = cell.flag_bar.unwrap();
-        assert_eq!(
-            px(
-                &image,
-                (bar[0] + bar[2] / 2.0) as u32,
-                (bar[1] + bar[3] / 2.0) as u32
-            ),
-            code(scopecreep::style::STATUS_WARNING)
+        let seen = px(
+            &image,
+            (bar[0] + bar[2] / 2.0) as u32,
+            (bar[1] + bar[3] / 2.0) as u32,
+        );
+        let want = code(scopecreep::style::STATUS_ERROR);
+        // The red is within a code of its token (the GPU rounds the colour its own way).
+        assert!(
+            seen.iter()
+                .zip(want)
+                .all(|(a, b)| (*a as i32 - b as i32).abs() <= 1),
+            "{seen:?} vs {want:?}"
         );
     }
 }
