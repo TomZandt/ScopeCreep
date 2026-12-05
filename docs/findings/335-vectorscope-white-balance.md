@@ -12,7 +12,8 @@ What was tested for the Vectorscope - White Balance Panel (ADR 0066, research no
 - **Both at once, two Panels.** A Channel Viewer carries the picker box and the chart together; two Panels can read two Channel Viewers, one the picker and one the patches. The Chart chip of this Panel is its own and changes no other Panel's.
 - **Range.** Close is 0.025 at the plot's edge. A warm card at Close first drew an empty plot (every dot beyond the edge and left out); out-of-range dots are now drawn on the edge in their own direction (`white_balance_plot.rs`, `a_pixel_beyond_the_range_is_on_the_edge_in_its_own_direction`).
 - **Cost.** A 40 000-pixel cloud is thinned to a dot a cell, at most 1500 rectangles over the plot (`FlatRects` holds 2048).
-- **Registry.** The Panel is registered after the Vectorscope; the All Panels page template holds every registered Panel but the three Add-panel-only ones (8 now).
+- **Registry.** The Panel is registered after the Vectorscope; the All Panels page template holds every registered Panel (11 now), as #334 made it.
+- **Pages.** With the pages bound (#334), the Chart chip asks for the chart on its own page only: on page 1 the page's Chart mode is on, page 2's stays off, and back on page 1 it is still on (`white_balance_seam.rs`, `the_chart_chip_follows_its_own_pages_chart_mode...`).
 - **Screenshots** (offscreen render, and a real window with a copied config and a private Feed under `feed-synth`): the picker on a warm card (Close and Wide), the chart with a cast (red boxes), the chart neutral, no chart yet; the real window shows the Chart chip, the six hue letters in the right directions and the ring.
 
 ## Not checked, needs a person

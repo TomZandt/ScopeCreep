@@ -207,7 +207,7 @@ impl FeedLoop {
             // A chart placed on another clip or timeline means nothing here: cleared (a copy of the old one still in
             // flight is dropped by the probe).
             if let Some(source) = crate::chart_quad::SourceKey::of(status) {
-                self.displays.chart_mode().follow(&source);
+                self.displays.follow_chart(&source);
             }
             let now_context = status.display_context();
             if now_context != self.context {

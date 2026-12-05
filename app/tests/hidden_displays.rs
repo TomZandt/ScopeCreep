@@ -71,12 +71,21 @@ fn the_default_layout_is_the_exact_arrangement_of_the_seven_with_the_three_close
 }
 
 #[test]
-fn the_page_templates_never_hold_the_three() {
+fn only_the_all_panels_template_holds_the_three() {
     for template in PageTemplate::ALL {
-        for name in template.displays_in(&REGISTRY) {
-            assert!(
-                !NEW.contains(&name.as_str()),
-                "{} holds {name}",
+        let held = template.displays(&REGISTRY);
+        assert_eq!(
+            held.contains(&"Vectorscope - White Balance"),
+            template == PageTemplate::AllPanels,
+            "{} and the Vectorscope - White Balance Panel",
+            template.name()
+        );
+        for name in NEW {
+            let holds = held.contains(&name);
+            assert_eq!(
+                holds,
+                template == PageTemplate::AllPanels,
+                "{} and {name}",
                 template.name()
             );
         }

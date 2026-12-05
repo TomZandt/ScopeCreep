@@ -7,17 +7,28 @@ use scopecreep::page_templates::PageTemplate;
 use scopecreep::pages::Pages;
 use scopecreep::panel_grid::{min_panel_size, shown};
 
-/// The Panels the page templates draw on, in Panel order: the seven the Window started with and the Vectorscope -
-/// White Balance Panel (#335), which All Panels holds too.
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 7] = [
     "Channel Viewer",
     "Waveform",
+    "False Colour - Arri",
+    "Vectorscope",
+    "Saturation",
+    "Skin Tone",
+    "False Colour - Stops",
+];
+/// Every display the Window registers (`DisplaySet::standard`), in registry order: eleven now, more later.
+const REGISTRY: [&str; 11] = [
+    "Channel Viewer",
+    "Waveform",
+    "Gamut Warning",
+    "Neutrals",
     "False Colour - Arri",
     "Vectorscope",
     "Vectorscope - White Balance",
     "Saturation",
     "Skin Tone",
     "False Colour - Stops",
+    "Chromaticity",
 ];
 const GAP: f32 = 8.0;
 const WINDOW: [f32; 4] = [0.0, 0.0, 1424.0, 738.0];
@@ -29,7 +40,7 @@ fn items() -> Vec<Item> {
 /// The Panels (indices into `NAMES`) the template names.
 fn panels(template: PageTemplate) -> Vec<usize> {
     template
-        .displays_in(&NAMES)
+        .displays(&NAMES)
         .iter()
         .map(|d| NAMES.iter().position(|n| n == d).expect("a known display"))
         .collect()
@@ -48,33 +59,26 @@ fn built(template: PageTemplate, aspect: f32, area: [f32; 4], scale: f32) -> Lay
 
 #[test]
 fn the_templates_list_the_panels_the_ticket_names() {
-    let list: Vec<(&str, Vec<String>)> = PageTemplate::ALL
+    let list: Vec<(&str, Vec<&str>)> = PageTemplate::ALL
         .iter()
-        .map(|t| (t.name(), t.displays_in(&NAMES)))
+        .map(|t| (t.name(), t.displays(&NAMES)))
         .collect();
     assert_eq!(
         list,
         [
-            ("All Panels", NAMES.map(String::from).to_vec()),
+            ("All Panels", NAMES.to_vec()),
             (
                 "Picture views",
                 vec![
-                    "Channel Viewer".to_string(),
-                    "False Colour - Arri".into(),
-                    "False Colour - Stops".into(),
-                    "Saturation".into(),
-                    "Skin Tone".into()
+                    "Channel Viewer",
+                    "False Colour - Arri",
+                    "False Colour - Stops",
+                    "Saturation",
+                    "Skin Tone"
                 ]
             ),
-            (
-                "Scopes",
-                vec![
-                    "Channel Viewer".to_string(),
-                    "Waveform".into(),
-                    "Vectorscope".into()
-                ]
-            ),
-            ("Picture only", vec!["Channel Viewer".to_string()]),
+            ("Scopes", vec!["Channel Viewer", "Waveform", "Vectorscope"]),
+            ("Picture only", vec!["Channel Viewer"]),
         ]
     );
 }
@@ -130,7 +134,50 @@ fn the_picture_only_template_fills_the_window_with_the_clean_picture() {
 fn a_window_too_small_for_the_template_still_gets_a_page_holding_every_panel() {
     let tiny = [0.0, 0.0, 300.0, 200.0];
     let tree = built(PageTemplate::AllPanels, 16.0 / 9.0, tiny, 1.0);
-    assert_eq!(tree.len(), 8);
+    assert_eq!(tree.len(), 7);
+}
+
+#[test]
+fn the_all_panels_template_adds_every_display_of_the_registry_whatever_their_number() {
+    // Today's eleven (the Vectorscope - White Balance Panel among them, #335), each once, in registry order.
+    assert_eq!(
+        PageTemplate::AllPanels.displays(&REGISTRY),
+        REGISTRY.to_vec()
+    );
+    // A display added to the registry later is on the page with no change here; the others are not.
+    let mut more = REGISTRY.to_vec();
+    more.push("Parade");
+    assert_eq!(PageTemplate::AllPanels.displays(&more), more);
+    assert_eq!(
+        PageTemplate::PictureOnly.displays(&more),
+        ["Channel Viewer"]
+    );
+    // Further instances of a display ("Vectorscope 2") are the same display: it is on the page once.
+    let twice = [REGISTRY.to_vec(), vec!["Vectorscope", "Waveform"]].concat();
+    assert_eq!(PageTemplate::AllPanels.displays(&twice), REGISTRY.to_vec());
+}
+
+#[test]
+fn the_all_panels_label_never_says_how_many() {
+    let name = PageTemplate::AllPanels.name();
+    assert_eq!(name, "All Panels");
+    assert!(!name.chars().any(|c| c.is_ascii_digit()), "{name}");
+    assert!(
+        PageTemplate::ALL
+            .iter()
+            .all(|t| !t.name().contains("Seven"))
+    );
+}
+
+#[test]
+fn the_all_panels_page_holds_all_eleven_arranged_to_fit_their_minimums() {
+    let items: Vec<Item> = REGISTRY.iter().map(|n| auto_layout::item_of(n)).collect();
+    let panels: Vec<usize> = (0..REGISTRY.len()).collect();
+    let area = [0.0, 0.0, 2400.0, 1300.0];
+    let tree = PageTemplate::AllPanels.tree(&panels, &items, 16.0 / 9.0, area, GAP, 1.0);
+    let mut held = tree.panels();
+    held.sort_unstable();
+    assert_eq!(held, panels);
 }
 
 #[test]
@@ -154,23 +201,4 @@ fn a_template_page_is_named_after_it_renamable_and_independent() {
     assert_eq!(again.name(1), Some("Scopes for grade"));
     again.go(1);
     assert_eq!(*again.tree(), changed);
-}
-
-#[test]
-fn all_panels_is_taken_from_the_registry_once_each_without_the_add_only_three() {
-    // Each display once however many instances there are, in the registry's order; a display added to the Window
-    // later is on the page with no list to keep; the three that are only offered by Add panel are not.
-    let registry = [
-        "Channel Viewer",
-        "Neutrals",
-        "Vectorscope",
-        "Channel Viewer",
-        "Chromaticity",
-        "Gamut Warning",
-        "A Panel Added Later",
-    ];
-    assert_eq!(
-        PageTemplate::AllPanels.displays_in(&registry),
-        ["Channel Viewer", "Vectorscope", "A Panel Added Later"]
-    );
 }

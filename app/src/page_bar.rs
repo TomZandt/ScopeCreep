@@ -1,12 +1,12 @@
 //! The Page bar (#212, spec #196, ADR 0041): between the menu bar row and the Panels, a tab for each page, a **+**
 //! after the last one and the Auto layout, Auto resize and Add panel buttons at its right end. The first nine tabs read "[1] Colour": the number is
-//! the tab's position, so the Ctrl+number that goes to it shows; there are at most nine pages (`MAX_PAGES`). Pure: no GPU, no
+//! the tab's position, so the number key that goes to it shows; there are at most nine pages (`MAX_PAGES`). Pure: no GPU, no
 //! window. Tabs, "+" and Add panel are chips, so they draw through the style tokens.
 //!
 //! The bar always shows the current page's tab: with more tabs than room, it starts at the first tab that lets the
 //! current one fit and drops the ones that do not fit on the right (the Layout menu lists every page).
 use crate::components::{Chip, MenuBar, Prim, State, contains};
-use crate::pages::{NUMBERED, PageRename};
+use crate::pages::{NUMBERED, PageRename, slot_to_index};
 use crate::style;
 
 /// The texts of the two buttons and their tips.
@@ -45,6 +45,53 @@ pub struct BarLayout {
     pub add_panel: [f32; 4],
     pub auto_resize: [f32; 4],
     pub auto_layout: [f32; 4],
+}
+
+/// A press on a tab that may become a drag along the bar (#336, ADR 0041 addendum). A press that moves less than the
+/// drag threshold ([`dock::is_drag`]) is a click and never reorders; past it the press is a drag for good, and letting
+/// go over a place other than the tab's own says where the page goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageDrag {
+    /// The page whose tab was pressed.
+    pub page: usize,
+    start: [f32; 2],
+    live: bool,
+}
+
+impl PageDrag {
+    pub fn new(page: usize, start: [f32; 2]) -> PageDrag {
+        PageDrag {
+            page,
+            start,
+            live: false,
+        }
+    }
+
+    /// The pointer is at `point`: far enough from the press makes it a drag.
+    pub fn moved(&mut self, point: [f32; 2], scale: f32) {
+        self.live = self.live || crate::dock::is_drag(self.start, point, scale);
+    }
+
+    /// Whether the press has become a drag.
+    pub fn is_live(&self) -> bool {
+        self.live
+    }
+
+    /// The pointer is let go at `point`: the index the page ends at, or `None` for a click or a drop where it was.
+    pub fn release(
+        &self,
+        bar: &PageBar,
+        top: f32,
+        width: f32,
+        point: [f32; 2],
+        scale: f32,
+    ) -> Option<usize> {
+        if !self.live {
+            return None;
+        }
+        let to = slot_to_index(self.page, bar.drop_slot(top, width, point[0], scale));
+        (to != self.page).then_some(to)
+    }
 }
 
 /// What the Page bar says now.
@@ -175,6 +222,43 @@ impl PageBar {
             BarPart::Tab(page) => Some((page, self.anchor(BarPart::Tab(page), top, width, scale)?)),
             _ => None,
         }
+    }
+
+    /// The gap a tab dropped with the pointer at `x` goes into: the slot before the first tab in sight whose middle is
+    /// right of `x`, else the one after the last tab in sight. A slot is a page number, so `names.len()` is after the
+    /// last page. Only tabs in sight are places to drop; the Move page commands reach the rest.
+    pub fn drop_slot(&self, top: f32, width: f32, x: f32, scale: f32) -> usize {
+        let l = self.layout(top, width, scale);
+        l.tabs
+            .iter()
+            .find(|(_, r)| x < r[0] + r[2] / 2.0)
+            .map(|(i, _)| *i)
+            .or_else(|| l.tabs.last().map(|(i, _)| i + 1))
+            .unwrap_or(0)
+    }
+
+    /// The insertion marker for `slot`: a thin bar, as tall as a tab, in the middle of the gap before page `slot` (after
+    /// the last tab in sight for the slot past it).
+    pub fn marker(&self, top: f32, width: f32, slot: usize, scale: f32) -> [f32; 4] {
+        let l = self.layout(top, width, scale);
+        let gap = style::SPACE_CHIP_GAP * scale;
+        let line = style::SPACE_TAB_UNDERLINE * scale;
+        let (x, y, h) = match l.tabs.iter().find(|(i, _)| *i >= slot) {
+            Some((_, r)) => (r[0] - gap / 2.0, r[1], r[3]),
+            None => match l.tabs.last() {
+                Some((_, r)) => (r[0] + r[2] + gap / 2.0, r[1], r[3]),
+                None => (style::SPACE_BAR_PAD * scale, top, Self::height(scale)),
+            },
+        };
+        [x - line / 2.0, y, line, h]
+    }
+
+    /// The marker drawn, in the accent.
+    pub fn draw_marker(&self, top: f32, width: f32, slot: usize, scale: f32) -> Vec<Prim> {
+        vec![crate::components::rect(
+            self.marker(top, width, slot, scale),
+            style::accent(),
+        )]
     }
 
     /// The part under `point`.

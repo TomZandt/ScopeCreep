@@ -137,7 +137,7 @@ pub fn layout(
             let cells: std::collections::BTreeSet<(i32, i32)> = cloud
                 .points
                 .iter()
-                .filter_map(|[cb, cr]| {
+                .map(|[cb, cr]| {
                     let (mut dx, mut dy) = (*cb as f64 * k, -(*cr as f64) * k);
                     // Past the range: onto the edge, along the line to the middle.
                     let edge = (r - cell) as f64;
@@ -146,10 +146,10 @@ pub fn layout(
                         dx *= edge / far;
                         dy *= edge / far;
                     }
-                    Some((
+                    (
                         (dx / cell as f64 + 0.5).floor() as i32,
                         (dy / cell as f64 + 0.5).floor() as i32,
-                    ))
+                    )
                 })
                 .collect();
             if cells.len() <= budget || cell >= r {
@@ -683,6 +683,8 @@ impl Display for VectorscopeWhiteBalance {
 
     fn chart_to(&self, mode: &ChartMode, id: PanelId) {
         *self.seat.lock().unwrap() = Some((mode.clone(), id));
+        // A page's Chart mode is its own: the Channel Viewer this Panel reads is given the chart there afresh.
+        *self.carrier.lock().unwrap() = None;
         // The chart's probe is made by whichever display sees it first.
         mode.probe(&self.device);
     }

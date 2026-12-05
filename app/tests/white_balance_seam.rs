@@ -675,3 +675,42 @@ fn the_picker_box_is_drawn_on_the_picture_and_only_while_a_panel_plots_it() {
     b.reconfigure();
     assert!(b.viewers[0].picker_box(AREA, 1.0).is_none());
 }
+
+// ---- Pages (#334) ----
+
+#[test]
+fn the_chart_chip_follows_its_own_pages_chart_mode_and_leaves_the_other_pages_alone() {
+    use scopecreep::display::PageScope;
+    // Page 1 holds Channel Viewer (0) and the Panel (2); page 2 holds Channel Viewer 2 (1).
+    let mut b = Bench::new("wb-pages", 2, 1);
+    let bind = |b: &Bench, current: u64| {
+        let list = [
+            PageScope {
+                id: 1,
+                panels: vec![0, 2],
+                link: true,
+            },
+            PageScope {
+                id: 2,
+                panels: vec![1],
+                link: true,
+            },
+        ];
+        b.set.bind_pages(&list, current);
+    };
+    bind(&b, 1);
+    b.choose(0, "wb-chart", "on");
+    assert!(b.set.chart_mode().on(), "page 1 asked for the chart");
+    bind(&b, 2);
+    assert!(
+        !b.set.chart_mode().on(),
+        "page 2 has its own Chart mode, still off"
+    );
+    bind(&b, 1);
+    assert!(b.set.chart_mode().on(), "page 1 kept its chart");
+    b.choose(0, "wb-chart", "off");
+    assert!(
+        !b.set.chart_mode().on(),
+        "the chip turns the page's chart off again"
+    );
+}

@@ -1,6 +1,7 @@
 # A Panel is an instance of a display, so a display can be on the Window more than once
 
 > **Note, 2026-11-29:** since #222 the Add list offers ten displays (Gamut Warning, Neutrals and Chromaticity came back), listed A to Z.
+> **Note, 2026-12-05:** since #335 it offers eleven, the Vectorscope - White Balance Panel (ADR 0066) among them.
 
 Date: 2026-11-20 (spec #196). See ADR 0013, ADR 0015, ADR 0038.
 

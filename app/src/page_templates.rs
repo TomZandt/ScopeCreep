@@ -5,17 +5,11 @@
 use crate::auto_layout::Item;
 use crate::layout_tree::LayoutTree;
 
-/// The displays the Window registers but only offers by Add panel, so no page template holds them (#222): Gamut
-/// Warning, Neutrals and Chromaticity.
-pub const ADD_ONLY: [&str; 3] = ["Gamut Warning", "Neutrals", "Chromaticity"];
-
 /// A template for a new page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageTemplate {
-    /// Every Panel the Window shows by default, one of each, arranged for the footage. Taken from the display
-    /// registry (see [`PageTemplate::displays_in`]) less the displays that are only offered by Add panel
-    /// ([`ADD_ONLY`]), so a Panel added to the Window is on this page without a list to keep (the Default layout is
-    /// the fixed arrangement of the seven that were there first).
+    /// Every display the Window has, arranged for the footage (the Default layout is the fixed arrangement of the
+    /// seven it is made for). The list comes from the registry, so it stays true when a display is added (#334).
     AllPanels,
     /// The clean picture with the four other picture views.
     PictureViews,
@@ -43,19 +37,19 @@ impl PageTemplate {
         }
     }
 
-    /// The displays the page holds, in reading order, given the `registry` of displays the Window has (their names,
-    /// an instance of a display listed as often as there are instances). All Panels is each display in the registry
-    /// once, in its order, less [`ADD_ONLY`]; the others name theirs.
-    pub fn displays_in(self, registry: &[&str]) -> Vec<String> {
-        let fixed: &[&str] = match self {
+    /// The displays the page holds, in reading order. `registry` is every Panel's display name, in Panel order (a
+    /// display with further instances is named once for each, and held once): All Panels takes each display in it
+    /// once, in registry order, with no list of its own to keep up to date.
+    pub fn displays(self, registry: &[&'static str]) -> Vec<&'static str> {
+        let fixed: &[&'static str] = match self {
             PageTemplate::AllPanels => {
-                let mut once: Vec<String> = Vec::new();
+                let mut all: Vec<&'static str> = Vec::new();
                 for name in registry {
-                    if !once.iter().any(|n| n == name) && !ADD_ONLY.contains(name) {
-                        once.push((*name).to_string());
+                    if !all.contains(name) {
+                        all.push(name);
                     }
                 }
-                return once;
+                return all;
             }
             PageTemplate::PictureViews => &[
                 "Channel Viewer",
@@ -67,7 +61,7 @@ impl PageTemplate {
             PageTemplate::Scopes => &["Channel Viewer", "Waveform", "Vectorscope"],
             PageTemplate::PictureOnly => &["Channel Viewer"],
         };
-        fixed.iter().map(|n| (*n).to_string()).collect()
+        fixed.to_vec()
     }
 
     /// The page's layout for `panels` (the Panel each of [`Self::displays`] is, in order), arranged by Auto layout
