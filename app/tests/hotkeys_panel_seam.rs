@@ -14,6 +14,10 @@ fn plain(name: &str) -> Hotkey {
     Hotkey::new(key(name))
 }
 
+fn bare(name: &str) -> Hotkey {
+    Hotkey::new(key(name))
+}
+
 fn ctrl(name: &str) -> Hotkey {
     Hotkey::ctrl(key(name))
 }
@@ -126,9 +130,9 @@ fn backspace_or_delete_clears() {
 fn a_conflict_names_the_other_command_and_cancel_keeps_both() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     click(&mut panel, &mut hotkeys, "Go to page 1");
-    assert!(!panel.key(ctrl("2"), &mut hotkeys));
+    assert!(!panel.key(bare("2"), &mut hotkeys));
     let menu = panel.menu(&hotkeys);
-    assert!(headings(&menu).contains(&native_shortcut("Ctrl+2 is used by Go to page 2")));
+    assert!(headings(&menu).contains(&native_shortcut("2 is used by Go to page 2")));
     assert!(panel.takes_keys(), "a key now must not run Go to page 2");
     assert!(!click(&mut panel, &mut hotkeys, "Cancel"));
     assert_eq!(hotkeys, Hotkeys::default());
@@ -139,15 +143,12 @@ fn a_conflict_names_the_other_command_and_cancel_keeps_both() {
 fn replace_takes_the_key_from_the_other_command() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     click(&mut panel, &mut hotkeys, "Go to page 1");
-    panel.key(ctrl("2"), &mut hotkeys);
+    panel.key(bare("2"), &mut hotkeys);
     assert!(click(&mut panel, &mut hotkeys, "Replace"));
-    assert_eq!(hotkeys.command_for(ctrl("2")), Some(Command::GoToPage(0)));
+    assert_eq!(hotkeys.command_for(bare("2")), Some(Command::GoToPage(0)));
     assert_eq!(hotkeys.get(Command::GoToPage(1)), None);
     let menu = panel.menu(&hotkeys);
-    assert_eq!(
-        row(&menu, "Go to page 1").1.hotkey,
-        native_shortcut("Ctrl+2")
-    );
+    assert_eq!(row(&menu, "Go to page 1").1.hotkey, native_shortcut("2"));
     assert_eq!(row(&menu, "Go to page 2").1.hotkey, "");
 }
 
@@ -155,7 +156,7 @@ fn replace_takes_the_key_from_the_other_command() {
 fn escape_also_cancels_a_conflict() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     click(&mut panel, &mut hotkeys, "Go to page 1");
-    panel.key(ctrl("2"), &mut hotkeys);
+    panel.key(bare("2"), &mut hotkeys);
     panel.key(plain("Escape"), &mut hotkeys);
     assert_eq!(panel.state, State::Idle);
     assert_eq!(hotkeys, Hotkeys::default());
@@ -179,7 +180,7 @@ fn a_reserved_key_is_refused_with_a_line_and_capture_goes_on() {
 fn pressing_the_key_a_command_already_has_changes_nothing() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     click(&mut panel, &mut hotkeys, "Go to page 3");
-    assert!(!panel.key(ctrl("3"), &mut hotkeys));
+    assert!(!panel.key(bare("3"), &mut hotkeys));
     assert_eq!(panel.state, State::Idle);
 }
 
@@ -209,7 +210,7 @@ fn reset_one_puts_the_captured_command_back() {
     assert!(click(
         &mut panel,
         &mut hotkeys,
-        &native_shortcut("Reset to default (Ctrl+1)")
+        &native_shortcut("Reset to default (1)")
     ));
     assert_eq!(hotkeys, Hotkeys::default());
     assert_eq!(panel.state, State::Idle);
@@ -217,7 +218,7 @@ fn reset_one_puts_the_captured_command_back() {
     click(&mut panel, &mut hotkeys, "Go to page 1");
     let (i, reset) = row(
         &panel.menu(&hotkeys),
-        &native_shortcut("Reset to default (Ctrl+1)"),
+        &native_shortcut("Reset to default (1)"),
     );
     assert!(!reset.enabled);
     assert_eq!(panel.menu(&hotkeys).action(i), None);
@@ -227,7 +228,7 @@ fn reset_one_puts_the_captured_command_back() {
 fn reset_all_puts_every_command_back() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     hotkeys.clear(Command::GoToPage(0));
-    hotkeys.replace(Command::DuplicatePage, ctrl("9")).unwrap();
+    hotkeys.replace(Command::DuplicatePage, bare("9")).unwrap();
     assert!(click(&mut panel, &mut hotkeys, "Reset all to defaults"));
     assert_eq!(hotkeys, Hotkeys::default());
 }
@@ -270,20 +271,20 @@ fn a_command_with_no_hotkey_still_works_from_its_menu() {
 fn a_change_made_in_the_panel_survives_a_restart() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     click(&mut panel, &mut hotkeys, "Go to page 1");
-    panel.key(ctrl("2"), &mut hotkeys);
+    panel.key(bare("2"), &mut hotkeys);
     click(&mut panel, &mut hotkeys, "Replace");
     click(&mut panel, &mut hotkeys, "Default layout");
     panel.key(plain("F12").with_alt(), &mut hotkeys);
     let restarted = Hotkeys::from_text(&hotkeys.to_text());
     assert_eq!(restarted, hotkeys);
-    assert_eq!(restarted.command_for(ctrl("2")), Some(Command::GoToPage(0)));
+    assert_eq!(restarted.command_for(bare("2")), Some(Command::GoToPage(0)));
 }
 
 #[test]
 fn an_idle_panel_takes_no_keys() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
     assert!(!panel.takes_keys());
-    assert!(!panel.key(ctrl("1"), &mut hotkeys));
+    assert!(!panel.key(bare("1"), &mut hotkeys));
     assert_eq!(hotkeys, Hotkeys::default());
 }
 
@@ -292,7 +293,7 @@ fn the_panel_fits_the_default_window_under_the_bar_at_1x_and_2x() {
     let mut panel = HotkeysPanel::default();
     let mut hotkeys = Hotkeys::default();
     click(&mut panel, &mut hotkeys, "Go to page 1");
-    panel.key(ctrl("2"), &mut hotkeys);
+    panel.key(bare("2"), &mut hotkeys);
     for scale in [1.0, 2.0] {
         let window = [1440.0 * scale, 840.0 * scale];
         let title = menu_bar::bar().title_rects(0.0, 0.0, scale)[SETTINGS];

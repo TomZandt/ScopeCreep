@@ -9,10 +9,10 @@ use crate::layout_history::LayoutHistory;
 use crate::layout_tree::LayoutTree;
 use crate::layouts::{Layouts, NAME_LENGTH, SLOTS, clean};
 
-/// The most pages there can be: nine, one for each Ctrl+number that goes to a page, so every page has its hotkey and
+/// The most pages there can be: nine, one for each number key that goes to a page, so every page has its hotkey and
 /// shows its number. The Layout menu lists every page, so the limit is also what the Window's minimum height has room for.
 pub const MAX_PAGES: usize = 9;
-/// How many pages show their number and have a Ctrl+number to go to them.
+/// How many pages show their number and have a number key to go to them.
 pub const NUMBERED: usize = 9;
 /// The first line of the saved pages.
 const HEADER: &str = "pages 1";
@@ -21,6 +21,9 @@ pub const MAIN: &str = "Main";
 
 #[derive(Clone, Debug)]
 struct Page {
+    /// Where the page sits in the saved sequence: set when it is made, never changed by a move, so a restart gives
+    /// each page the same Panels whatever order the tabs are in ([`Pages::own_instances`], #336).
+    seq: usize,
     name: String,
     tree: LayoutTree,
     history: LayoutHistory,
@@ -29,6 +32,7 @@ struct Page {
 impl Page {
     fn new(name: String, tree: LayoutTree) -> Page {
         Page {
+            seq: 0,
             name,
             tree,
             history: LayoutHistory::default(),
@@ -61,7 +65,7 @@ impl Pages {
             if let (Some(name), Some(tree)) =
                 (layouts.name(slot), layouts.recall_readable(slot, names))
             {
-                pages.pages.push(Page::new(name.to_string(), tree));
+                pages.append(Page::new(name.to_string(), tree));
             }
         }
         pages
@@ -114,13 +118,51 @@ impl Pages {
         true
     }
 
+    /// Add `page` at the end, last in the saved sequence.
+    fn append(&mut self, mut page: Page) {
+        page.seq = self.pages.iter().map(|p| p.seq + 1).max().unwrap_or(0);
+        self.pages.push(page);
+    }
+
     fn push(&mut self, page: Page) -> bool {
         if self.pages.len() >= MAX_PAGES {
             return false;
         }
-        self.pages.push(page);
+        self.append(page);
         self.current = self.pages.len() - 1;
         true
+    }
+
+    /// Move page `from` to be at index `to` (its final place, as [`reorder`] reads it): the other pages shift along,
+    /// the shown page stays the shown page, and every page keeps its layout, focus and undo. False (and nothing
+    /// changes) when either is not a page or they are the same.
+    pub fn move_page(&mut self, from: usize, to: usize) -> bool {
+        if from == to || from >= self.pages.len() || to >= self.pages.len() {
+            return false;
+        }
+        reorder(&mut self.pages, from, to);
+        self.current = after_move(self.current, from, to);
+        true
+    }
+
+    /// Whether the shown page has a page to its left to swap with.
+    pub fn can_move_left(&self) -> bool {
+        self.current > 0
+    }
+
+    /// Whether the shown page has a page to its right to swap with.
+    pub fn can_move_right(&self) -> bool {
+        self.current + 1 < self.pages.len()
+    }
+
+    /// Move the shown page one place left. False at the first page.
+    pub fn move_current_left(&mut self) -> bool {
+        self.can_move_left() && self.move_page(self.current, self.current - 1)
+    }
+
+    /// Move the shown page one place right. False at the last page.
+    pub fn move_current_right(&mut self) -> bool {
+        self.can_move_right() && self.move_page(self.current, self.current + 1)
     }
 
     fn next_name(&self) -> String {
@@ -208,7 +250,8 @@ impl Pages {
         self.pages.iter_mut().map(|p| (&mut p.tree, &mut p.history))
     }
 
-    /// Give every page Panels of its own, in page order (Main first): a Panel that an earlier page already holds is
+    /// Give every page Panels of its own, in the saved sequence (the order the pages were made in, Main first, whatever
+    /// order the tabs are in now): a Panel that an earlier page already holds is
     /// swapped for the lowest instance of the same display that no earlier page holds, and `make` (the display's
     /// name, returns the new instance's index) makes one when there is none. So the first page ends up on the first
     /// instances, which are the ones the user's saved settings are kept under, and the next pages on the next, whatever
@@ -218,7 +261,10 @@ impl Pages {
     pub fn own_instances(&mut self, names: &[&str], mut make: impl FnMut(&str) -> usize) {
         let mut names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
         let mut claimed: Vec<usize> = Vec::new();
-        for page in &mut self.pages {
+        let mut sequence: Vec<usize> = (0..self.pages.len()).collect();
+        sequence.sort_by_key(|i| self.pages[*i].seq);
+        for at in sequence {
+            let page = &mut self.pages[at];
             let mut map: Vec<(usize, usize)> = Vec::new();
             for panel in page.tree.panels() {
                 if map.iter().any(|(from, _)| *from == panel) {
@@ -328,11 +374,23 @@ impl Pages {
         page.history.undo(&mut page.tree)
     }
 
-    /// The pages, to remember between sessions (`names` in display order): the shown page's number, then each
-    /// page's name and its layout.
+    /// The pages, to remember between sessions (`names` in display order): the shown page's number, the order of
+    /// the tabs when it is not the order the pages are written in, then each page's name and its layout. The pages
+    /// are written in the sequence they were made in, so a moved tab changes one short line and an older version of
+    /// the app reads the file as it always did (#336).
     pub fn to_text(&self, names: &[&str]) -> String {
-        let mut text = format!("{HEADER}\ncurrent {}\n", self.current + 1);
-        for page in &self.pages {
+        let mut file: Vec<usize> = (0..self.pages.len()).collect();
+        file.sort_by_key(|i| self.pages[*i].seq);
+        let position = |display: usize| file.iter().position(|i| *i == display).unwrap_or(0) + 1;
+        let mut text = format!("{HEADER}\ncurrent {}\n", position(self.current));
+        if file.iter().enumerate().any(|(at, i)| at != *i) {
+            let order: Vec<String> = (0..self.pages.len())
+                .map(|i| position(i).to_string())
+                .collect();
+            text += &format!("order {}\n", order.join(" "));
+        }
+        for i in &file {
+            let page = &self.pages[*i];
             text += &format!("page {}\n{}", page.name, page.tree.to_text(names));
         }
         text
@@ -353,32 +411,90 @@ impl Pages {
             .parse()
             .ok()?;
         let mut raw: Vec<(String, String)> = Vec::new();
+        let mut order: Option<&str> = None;
         for line in lines {
-            if let Some(name) = line.strip_prefix("page ") {
+            if raw.is_empty() && (line == "order" || line.starts_with("order ")) {
+                order = Some(line);
+            } else if let Some(name) = line.strip_prefix("page ") {
                 raw.push((name.to_string(), String::new()));
             } else if let Some((_, tree)) = raw.last_mut() {
                 *tree += line;
                 *tree += "\n";
             }
         }
-        let mut pages = Vec::new();
-        let mut current = 0;
+        let raw_count = raw.len();
+        // Each page that can be read, with its place in the file.
+        let mut kept: Vec<(usize, Page)> = Vec::new();
         for (i, (name, tree)) in raw.into_iter().enumerate() {
             let name = clean(&name);
             let Some(tree) = LayoutTree::parse_text(names, &tree).filter(|_| !name.is_empty())
             else {
                 continue;
             };
-            if i + 1 == shown {
-                current = pages.len();
-            }
-            pages.push(Page::new(name, tree));
-            if pages.len() == MAX_PAGES {
+            let mut page = Page::new(name, tree);
+            page.seq = kept.len();
+            kept.push((i, page));
+            if kept.len() == MAX_PAGES {
                 break;
             }
         }
+        // The tabs' order: a saved one that is every file place exactly once; anything else is the file's order.
+        if let Some(order) = order.and_then(|line| tab_order(line, raw_count)) {
+            kept.sort_by_key(|(i, _)| order.iter().position(|o| o == i));
+        }
+        let current = kept.iter().position(|(i, _)| i + 1 == shown).unwrap_or(0);
+        let pages: Vec<Page> = kept.into_iter().map(|(_, page)| page).collect();
         (!pages.is_empty()).then_some(Pages { pages, current })
     }
+}
+
+/// Take the page at `from` out of `items` and put it back at index `to`, the others shifting along. Nothing happens
+/// when either is out of range or they are equal.
+pub fn reorder<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    if from == to || from >= items.len() || to >= items.len() {
+        return;
+    }
+    let item = items.remove(from);
+    items.insert(to, item);
+}
+
+/// Where page `current` is after the page at `from` was moved to `to` ([`reorder`]): where it moved to if it was the one
+/// moved, else shifted by the one leaving from before it and the one arriving at or before it.
+pub fn after_move(current: usize, from: usize, to: usize) -> usize {
+    if current == from {
+        return to;
+    }
+    let mut at = current;
+    if from < at {
+        at -= 1;
+    }
+    if to <= at {
+        at += 1;
+    }
+    at
+}
+
+/// The index a tab dragged from page `from` ends at when dropped in `slot` (the gap before page `slot`, so `len` is the
+/// gap after the last): dropped where it was, or beside itself, it stays.
+pub fn slot_to_index(from: usize, slot: usize) -> usize {
+    if slot > from { slot - 1 } else { slot }
+}
+
+/// The tab order a saved "order" line holds: each page's 1-based file place, left to right, as 0-based places. `None`
+/// unless every one of the `count` places is there exactly once.
+fn tab_order(line: &str, count: usize) -> Option<Vec<usize>> {
+    let places: Vec<usize> = line
+        .strip_prefix("order")?
+        .split_whitespace()
+        .map(|n| n.parse::<usize>().ok().and_then(|n| n.checked_sub(1)))
+        .collect::<Option<_>>()?;
+    let mut seen = vec![false; count];
+    let whole = places.len() == count
+        && places.iter().all(|p| {
+            seen.get_mut(*p)
+                .is_some_and(|s| !std::mem::replace(s, true))
+        });
+    whole.then_some(places)
 }
 
 /// A page's name being typed in its tab: the tab shows it, with a caret, until it is accepted or dropped. The text is

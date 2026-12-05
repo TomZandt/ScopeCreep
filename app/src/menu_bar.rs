@@ -145,8 +145,9 @@ fn hotkey_text(hotkeys: &Hotkeys, command: Command) -> String {
 
 /// The Layout menu (ADR 0041, #212).
 ///
-/// - Show: every page (the current one marked, the first nine with their Ctrl+number beside them), then New page
-///   from, Duplicate page, Rename page and Delete page (greyed with one page), then Add panel, Close panel,
+/// - Show: every page (the current one marked, the first nine with their number key beside them), then New page
+///   from, Duplicate page, Rename page and Delete page (greyed with one page), Move page left and right (greyed at the
+///   ends), then Add panel, Close panel,
 ///   Undo layout change and Default layout.
 /// - NewFrom: Empty page, Default layout (the 7 Panels), Copy of this page and each page template, then "Back".
 pub fn layout_menu(names: &[String], current: usize, hotkeys: &Hotkeys, mode: LayoutMode) -> Menu {
@@ -208,6 +209,19 @@ pub fn layout_menu_with_undo(
                 ),
                 Some(MenuAction::Run(Command::DeletePage)),
             );
+            for (label, command, enabled) in [
+                ("Move page left", Command::MovePageLeft, current > 0),
+                (
+                    "Move page right",
+                    Command::MovePageRight,
+                    current + 1 < names.len(),
+                ),
+            ] {
+                menu.push(
+                    item(label.to_string(), Some(command), enabled, false),
+                    Some(MenuAction::Run(command)),
+                );
+            }
             menu.push(MenuEntry::Separator, None);
             for (label, command, enabled) in [
                 ("Add panel…", Command::AddPanel, true),

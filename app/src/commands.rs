@@ -17,7 +17,7 @@ use crate::pages::NUMBERED;
 pub enum Command {
     /// Show the default layout on the current page.
     DefaultLayout,
-    /// Go to page 1 to 9 (0 to 8): Ctrl+1 to 9 (ADR 0041, #212).
+    /// Go to page 1 to 9 (0 to 8): the bare keys 1 to 9 (ADR 0041, #212, #336).
     GoToPage(usize),
     /// A new page with no Panel (ADR 0041). No default hotkey; the Page bar's **+** and the Layout menu offer the
     /// other two templates.
@@ -26,6 +26,11 @@ pub enum Command {
     DuplicatePage,
     /// Delete the current page; one page always stays (ADR 0041). No default hotkey.
     DeletePage,
+    /// Move the current page one place left in the Page bar; the numbers are positions, so it renumbers (ADR 0041
+    /// addendum, #336). Ctrl+Shift+Left.
+    MovePageLeft,
+    /// Move the current page one place right in the Page bar (#336). Ctrl+Shift+Right.
+    MovePageRight,
     /// Resize the current page's splits so picture cells match the footage's aspect (ADR 0041, #213). No default hotkey.
     AutoResize,
     /// Re-arrange the current page once: the best cutting of its Panels into splits for the footage and the Window
@@ -72,6 +77,8 @@ impl Command {
         all.push(Command::NewPage);
         all.push(Command::DuplicatePage);
         all.push(Command::DeletePage);
+        all.push(Command::MovePageLeft);
+        all.push(Command::MovePageRight);
         all.push(Command::AutoLayout);
         all.push(Command::AutoResize);
         all.push(Command::ZoomFit);
@@ -99,6 +106,8 @@ impl Command {
             Command::NewPage => "page-new".to_string(),
             Command::DuplicatePage => "page-duplicate".to_string(),
             Command::DeletePage => "page-delete".to_string(),
+            Command::MovePageLeft => "page-move-left".to_string(),
+            Command::MovePageRight => "page-move-right".to_string(),
             Command::AutoLayout => "page-auto-layout".to_string(),
             Command::AutoResize => "page-auto-resize".to_string(),
             Command::ZoomFit => "zoom-fit".to_string(),
@@ -126,6 +135,8 @@ impl Command {
             Command::NewPage => "Page: new".to_string(),
             Command::DuplicatePage => "Page: duplicate".to_string(),
             Command::DeletePage => "Page: delete".to_string(),
+            Command::MovePageLeft => "Page: move left".to_string(),
+            Command::MovePageRight => "Page: move right".to_string(),
             Command::AutoLayout => "Page: auto layout".to_string(),
             Command::AutoResize => "Page: auto resize".to_string(),
             Command::ZoomFit => "Zoom: Fit / last zoom".to_string(),
@@ -173,7 +184,7 @@ impl Command {
         }
     }
 
-    /// The hotkey the command has until the user changes it: Ctrl+1 to 9 to go to a page, Z for the Fit toggle, Ctrl+F to fill the Window with a Panel, Ctrl+Z to undo a layout change. Default layout, the legends,
+    /// The hotkey the command has until the user changes it: the keys 1 to 9 to go to a page, Ctrl+Shift+Left and Right to move the page, Z for the Fit toggle, Ctrl+F to fill the Window with a Panel, Ctrl+Z to undo a layout change. Default layout, the legends,
     /// adding and closing a Panel, the page commands that make or remove a page and the Help links have none.
     pub fn default_hotkey(self) -> Option<Hotkey> {
         let digit = |slot: usize| Key::named(&(slot + 1).to_string());
@@ -195,7 +206,9 @@ impl Command {
             | Command::ReportProblem
             | Command::CheckForUpdates
             | Command::BuyMeACoffee => None,
-            Command::GoToPage(page) => digit(page).map(Hotkey::ctrl),
+            Command::GoToPage(page) => digit(page).map(Hotkey::new),
+            Command::MovePageLeft => Key::named("Left").map(|k| Hotkey::ctrl(k).with_shift()),
+            Command::MovePageRight => Key::named("Right").map(|k| Hotkey::ctrl(k).with_shift()),
             Command::ZoomFit => Key::named("Z").map(Hotkey::new),
             Command::FillWindow => Key::named("F").map(Hotkey::ctrl),
             Command::UndoLayout => Key::named("Z").map(Hotkey::ctrl),
