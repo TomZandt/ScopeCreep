@@ -16,7 +16,7 @@ use crate::measurement::LumaWeights;
 use crate::settings::{PanelSettings, SettingDef, Settings};
 use crate::toolbar::{Toolbar, ToolbarDef};
 use crate::waveform::Waveform;
-use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 
 /// What a display needs to know besides the frame: the Colour Setup and the user's settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -295,10 +295,78 @@ fn add(
 #[derive(Clone, Default)]
 pub struct DisplaySet {
     shared: Arc<RwLock<Shared>>,
-    /// The Window's one Link: picture Panels zoom and pan together while it is on (#168).
+    /// The pages' Link and Chart mode (#334): one of each for every page, shared by the Panels the page holds.
+    scopes: Arc<Mutex<Scopes>>,
+}
+
+/// One page's two switches (#334, ADR 0041, ADR 0065). Link (#168): the page's picture Panels zoom and pan together
+/// while it is on. Chart mode (#328): on or off, which Channel Viewer carries the chart overlay, and the chart's
+/// probe, so each page keeps its own chart in memory. Think of a set of rooms, each with its own light switch: the
+/// lamps in a room all follow the room's switch, and a switch in one room leaves the next room dark.
+struct Scope {
+    id: u64,
     link: crate::zoom::Link,
-    /// The Window's one Chart mode (#328): on or off, and which Channel Viewer carries the chart overlay.
     chart: crate::chart_mode::ChartMode,
+    /// The Panels that follow this page's switches.
+    panels: Vec<PanelId>,
+}
+
+impl Scope {
+    fn new(id: u64) -> Scope {
+        Scope {
+            id,
+            link: crate::zoom::Link::default(),
+            chart: crate::chart_mode::ChartMode::default(),
+            panels: Vec::new(),
+        }
+    }
+}
+
+/// The scope of a Panel that no page holds (closed, or on no page yet): its own switches, never shown, so a closed
+/// Panel's chip cannot switch a page's Chart mode on.
+const ORPHANS: u64 = u64::MAX;
+
+/// The scope of a Window with no pages told to the display set (the tests that make Panels directly): one for all.
+const WHOLE_WINDOW: u64 = 0;
+
+/// The scopes, and which is shown.
+struct Scopes {
+    list: Vec<Scope>,
+    current: u64,
+}
+
+impl Default for Scopes {
+    fn default() -> Scopes {
+        Scopes {
+            list: vec![Scope::new(WHOLE_WINDOW)],
+            current: WHOLE_WINDOW,
+        }
+    }
+}
+
+impl Scopes {
+    fn current(&self) -> &Scope {
+        self.list
+            .iter()
+            .find(|s| s.id == self.current)
+            .unwrap_or(&self.list[0])
+    }
+
+    /// The scope holding Panel `id`: the shown page's for a Panel not told to any (one just made).
+    fn of(&self, id: PanelId) -> &Scope {
+        self.list
+            .iter()
+            .find(|s| s.panels.contains(&id))
+            .unwrap_or_else(|| self.current())
+    }
+}
+
+/// A page as the display set is told of it ([`DisplaySet::bind_pages`]): its id, the Panels (by index) its layout
+/// holds, and whether its Link starts on when it is new to the display set.
+pub struct PageScope {
+    pub id: u64,
+    pub panels: Vec<usize>,
+    pub link: bool,
 }
 
 #[derive(Default)]
@@ -344,13 +412,27 @@ impl DisplaySet {
         }
     }
 
-    /// The Window's Chart mode (#328): the switch, the chosen Channel Viewer and the chart's probe, shared by every
-    /// Channel Viewer and driven by the Vectorscope's chip (#329).
-    pub fn chart_mode(&self) -> &crate::chart_mode::ChartMode {
-        &self.chart
+    fn scopes(&self) -> std::sync::MutexGuard<'_, Scopes> {
+        self.scopes.lock().unwrap()
     }
 
-    /// Choose Panel `index`'s Channel Viewer to carry the chart overlay. Nothing for a Panel that is not one.
+    /// The shown page's Chart mode (#328, #334): the switch, the chosen Channel Viewer and the chart's probe, shared
+    /// by the Channel Viewers of that page and driven by the chips of its Panels (#329). Another page has its own.
+    pub fn chart_mode(&self) -> crate::chart_mode::ChartMode {
+        self.scopes().current().chart.clone()
+    }
+
+    /// The Feed's source is `source`: a chart placed on another clip or timeline is cleared, on every page (a page
+    /// that is not shown keeps no chart of the old clip).
+    pub fn follow_chart(&self, source: &crate::chart_quad::SourceKey) {
+        let modes: Vec<_> = self.scopes().list.iter().map(|s| s.chart.clone()).collect();
+        for mode in modes {
+            mode.follow(source);
+        }
+    }
+
+    /// Choose Panel `index`'s Channel Viewer to carry the chart overlay of its page. Nothing for a Panel that is not
+    /// one.
     pub fn choose_chart_viewer(&self, index: usize) {
         let shared = self.read();
         if shared
@@ -358,24 +440,116 @@ impl DisplaySet {
             .get(index)
             .is_some_and(|d| d.name() == CHART_CARRIER)
         {
-            self.chart.choose(Some(shared.instances[index].id));
+            let id = shared.instances[index].id;
+            self.scopes().of(id).chart.choose(Some(id));
         }
     }
 
-    /// Tell Chart mode which Channel Viewers are shown, in Panel order: the chosen one that is closed or hidden gives
-    /// the chart to the first one shown.
+    /// Tell each page's Chart mode which of its Channel Viewers are shown, in Panel order: the chosen one that is
+    /// closed or hidden gives the chart to the first one shown.
     fn refresh_chart(&self, shared: &Shared) {
-        let shown = shared
-            .displays
+        let scopes = self.scopes();
+        self.refresh_chart_in(shared, &scopes);
+    }
+
+    fn refresh_chart_in(&self, shared: &Shared, scopes: &Scopes) {
+        for scope in &scopes.list {
+            let shown = shared
+                .displays
+                .iter()
+                .zip(&shared.instances)
+                .enumerate()
+                .filter(|(i, (d, instance))| {
+                    d.name() == CHART_CARRIER
+                        && !shared.off.get(*i).copied().unwrap_or(false)
+                        && std::ptr::eq(scopes.of(instance.id), scope)
+                })
+                .map(|(_, (_, instance))| instance.id)
+                .collect();
+            scope.chart.set_shown(shown);
+        }
+    }
+
+    /// Tell the display set the pages (#334): every page's Panels join the page's own Link and Chart mode, and
+    /// `current` is the page shown (which [`DisplaySet::chart_mode`], [`DisplaySet::link_on`] and the like speak
+    /// for). A page that is new here starts with Link as `link` says; a page already here keeps its switches (and its
+    /// chart) whatever place it has in the tab order; a page that is gone loses them. A Panel on no page joins a
+    /// scope of its own that is never shown. Nothing changes when nothing differs.
+    pub fn bind_pages(&self, pages: &[PageScope], current: u64) {
+        let mut shared = self.shared.write().unwrap();
+        let mut scopes = self.scopes();
+        let held = |scope: &Scope| scope.panels.clone();
+        let before: Vec<(u64, Vec<PanelId>)> =
+            scopes.list.iter().map(|s| (s.id, held(s))).collect();
+        let was_current = scopes.current;
+        let prior: Vec<(PanelId, u64, crate::chart_mode::ChartMode)> = scopes
+            .list
             .iter()
-            .zip(&shared.instances)
-            .enumerate()
-            .filter(|(i, (d, _))| {
-                d.name() == CHART_CARRIER && !shared.off.get(*i).copied().unwrap_or(false)
-            })
-            .map(|(_, (_, instance))| instance.id)
+            .flat_map(|s| s.panels.iter().map(|id| (*id, s.id, s.chart.clone())))
             .collect();
-        self.chart.set_shown(shown);
+        let mut old = std::mem::take(&mut scopes.list);
+        let mut take = |id: u64, link: bool| -> Scope {
+            match old.iter().position(|s| s.id == id) {
+                Some(at) => old.remove(at),
+                None => {
+                    let scope = Scope::new(id);
+                    if !link {
+                        scope.link.set(false, None);
+                    }
+                    scope
+                }
+            }
+        };
+        let mut list: Vec<Scope> = pages
+            .iter()
+            .map(|page| {
+                let mut scope = take(page.id, page.link);
+                scope.panels = page
+                    .panels
+                    .iter()
+                    .filter_map(|p| shared.instances.get(*p).map(|i| i.id))
+                    .collect();
+                scope
+            })
+            .collect();
+        let mut orphans = take(ORPHANS, true);
+        orphans.panels = shared
+            .instances
+            .iter()
+            .map(|i| i.id)
+            .filter(|id| !list.iter().any(|s| s.panels.contains(id)))
+            .collect();
+        list.push(orphans);
+        // A Panel that moved to another page's switches leaves its want behind on the old ones.
+        for scope in &list {
+            for id in &scope.panels {
+                if let Some((_, _, chart)) =
+                    prior.iter().find(|(p, s, _)| p == id && *s != scope.id)
+                {
+                    chart.want(*id, false);
+                }
+            }
+        }
+        scopes.list = list;
+        scopes.current = if scopes.list.iter().any(|s| s.id == current) {
+            current
+        } else {
+            WHOLE_WINDOW
+        };
+        let after: Vec<(u64, Vec<PanelId>)> = scopes.list.iter().map(|s| (s.id, held(s))).collect();
+        if before == after && was_current == scopes.current {
+            return;
+        }
+        for scope in &scopes.list {
+            for (display, instance) in shared.displays.iter().zip(&shared.instances) {
+                if scope.panels.contains(&instance.id) {
+                    display.link_to(&scope.link);
+                    display.chart_to(&scope.chart, instance.id);
+                }
+            }
+        }
+        shared.generation += 1;
+        self.refresh_chart_in(&shared, &scopes);
     }
 
     /// Whether Panel `index` is shown (measures and draws).
@@ -552,11 +726,22 @@ impl DisplaySet {
     }
 
     fn push(&self, display: Arc<dyn Display>, make: Option<Maker>) -> PanelId {
-        display.link_to(&self.link);
         let mut shared = self.shared.write().unwrap();
         let id = PanelId(shared.next_id);
         shared.next_id += 1;
-        display.chart_to(&self.chart, id);
+        {
+            // A new Panel follows the shown page's switches until the pages are told ([`DisplaySet::bind_pages`]).
+            let mut scopes = self.scopes();
+            let current = scopes.current;
+            let scope = scopes
+                .list
+                .iter_mut()
+                .find(|s| s.id == current)
+                .expect("the shown scope");
+            scope.panels.push(id);
+            display.link_to(&scope.link);
+            display.chart_to(&scope.chart, id);
+        }
         let key = instance_key(display.name(), &shared.instances);
         shared.instances.push(Instance { id, key, make });
         shared.displays.push(display);
@@ -587,7 +772,13 @@ impl DisplaySet {
     pub fn remove(&self, index: usize) {
         let mut shared = self.shared.write().unwrap();
         shared.displays.remove(index);
-        shared.instances.remove(index);
+        let gone = shared.instances.remove(index);
+        for scope in &mut self.scopes().list {
+            if scope.panels.contains(&gone.id) {
+                scope.chart.want(gone.id, false);
+                scope.panels.retain(|id| *id != gone.id);
+            }
+        }
         if index < shared.off.len() {
             shared.off.remove(index);
         }
@@ -621,18 +812,45 @@ impl DisplaySet {
             .collect()
     }
 
-    /// Whether Link is on.
+    /// Whether the shown page's Link is on.
     pub fn link_on(&self) -> bool {
-        self.link.on()
+        self.scopes().current().link.on()
     }
 
-    /// Switch the Window's Link. Turning it on from Panel `from` brings every picture Panel to that Panel's zoom
-    /// and spot; turning it off leaves each where it is.
+    /// Switch the shown page's Link (#334). Turning it on from Panel `from` brings every picture Panel of the page
+    /// to that Panel's zoom and spot; turning it off leaves each where it is. Other pages are unaffected.
     pub fn set_link(&self, on: bool, from: usize) {
-        self.link.set(
-            on,
-            self.read().displays.get(from).and_then(|d| d.zoom_model()),
-        );
+        let model = self.read().displays.get(from).and_then(|d| d.zoom_model());
+        self.scopes().current().link.set(on, model);
+    }
+
+    /// The keys of the picture Panels (the ones that zoom, so take part in Link) among Panels `panels`, by index:
+    /// what a page's Link is remembered under.
+    pub fn link_keys_of(&self, panels: &[usize]) -> Vec<String> {
+        let shared = self.read();
+        panels
+            .iter()
+            .filter(|p| {
+                shared
+                    .displays
+                    .get(**p)
+                    .is_some_and(|d| d.picture_zoom().is_some())
+            })
+            .map(|p| shared.instances[*p].key.clone())
+            .collect()
+    }
+
+    /// [`DisplaySet::link_keys_of`] for the shown page's Panels.
+    pub fn link_keys(&self) -> Vec<String> {
+        let ids = self.scopes().current().panels.clone();
+        let shared = self.read();
+        shared
+            .instances
+            .iter()
+            .zip(&shared.displays)
+            .filter(|(i, d)| ids.contains(&i.id) && d.picture_zoom().is_some())
+            .map(|(i, _)| i.key.clone())
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -703,7 +921,8 @@ impl DisplaySet {
     /// Hand `frame` to every display.
     pub fn on_frame(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame) {
         // Chart mode reads its windows off the converted picture (nothing with the mode off or no chart placed).
-        self.chart.record(encoder, frame);
+        let chart = self.chart_mode();
+        chart.record(encoder, frame);
         let shared = self.read();
         for (i, display) in shared.displays.iter().enumerate() {
             if !shared.off.get(i).copied().unwrap_or(false) {
@@ -814,14 +1033,14 @@ impl DisplaySet {
 
     /// The view block of Panel `index` with its content in `area` (ADR 0042): every picture Panel has one. It is enabled,
     /// with the Panel's own zoom as a percentage ("62 %"), where the display zooms (a picture with a frame); a
-    /// Scope's, or a picture's before its first frame, is disabled. Link is the Window's one switch.
+    /// Scope's, or a picture's before its first frame, is disabled. Link is its page's one switch.
     pub fn view_block(
         &self,
         index: usize,
         area: [f32; 4],
         scale: f32,
     ) -> crate::view_block::ViewBlock {
-        let link = self.link.on();
+        let link = self.panel_link_on(index);
         match self.zoom(index, area, scale) {
             Some(r) => crate::view_block::ViewBlock {
                 enabled: true,
@@ -830,6 +1049,15 @@ impl DisplaySet {
             },
             None => crate::view_block::ViewBlock::disabled(link),
         }
+    }
+
+    /// Whether Panel `index`'s page has Link on.
+    fn panel_link_on(&self, index: usize) -> bool {
+        let id = self.read().instances.get(index).map(|i| i.id);
+        let scopes = self.scopes();
+        id.map_or_else(|| scopes.current(), |id| scopes.of(id))
+            .link
+            .on()
     }
 
     /// The Fit button of Panel `index`'s block: this Panel back to Fit, and every picture Panel with it while Link
@@ -877,43 +1105,75 @@ impl DisplaySet {
     }
 
     /// Panel `index`'s `key` set to `value` from the popover or a chip, kept in `settings`. Chart mode is one switch
-    /// (#331): the Chart chip set on any Panel is set on every Panel that has one.
+    /// per page (#331, #334): the Chart chip set on any Panel is set on every Panel of its page that has one, and on
+    /// no Panel of another page.
     pub fn choose(&self, index: usize, settings: &mut PanelSettings, key: &str, value: &str) {
         let name = self.key(index);
         let stored = self.stored_value(index, settings, key, value);
         settings.set(&name, key, &stored);
         if key == crate::vectorscope_chart::MODE_SETTING {
-            self.share_chart(settings, stored == "on");
+            let group = self
+                .chart_groups()
+                .into_iter()
+                .find(|group| group.iter().any(|(k, _)| *k == name))
+                .unwrap_or_default();
+            Self::share_chart(settings, &group, stored == "on");
         }
     }
 
-    /// Every Panel's Chart chip set to `on` (the Panels that have none are left alone).
-    fn share_chart(&self, settings: &mut PanelSettings, on: bool) {
-        let value = if on { "on" } else { crate::toolbar::TOGGLE_OFF };
-        for (key, defs) in self.setting_panels() {
-            if defs
+    /// The Chart chips of each page: the keys (and settings) of the Panels that have one, a page at a time. A Panel
+    /// that no page holds is in a group of its own, a Panel just made with the shown page's.
+    fn chart_groups(&self) -> Vec<Vec<(String, &'static [SettingDef])>> {
+        let shared = self.read();
+        let scopes = self.scopes();
+        let mut groups: Vec<Vec<(String, &'static [SettingDef])>> =
+            scopes.list.iter().map(|_| Vec::new()).collect();
+        for (display, instance) in shared.displays.iter().zip(&shared.instances) {
+            let defs = display.setting_defs();
+            if !defs
                 .iter()
                 .any(|d| d.key == crate::vectorscope_chart::MODE_SETTING)
             {
-                settings.set(&key, crate::vectorscope_chart::MODE_SETTING, value);
+                continue;
             }
+            let scope = scopes.of(instance.id);
+            let at = scopes
+                .list
+                .iter()
+                .position(|s| std::ptr::eq(s, scope))
+                .unwrap_or(0);
+            groups[at].push((instance.key.clone(), defs));
+        }
+        groups
+    }
+
+    /// The Chart chip of each Panel of `group` set to `on`.
+    fn share_chart(
+        settings: &mut PanelSettings,
+        group: &[(String, &'static [SettingDef])],
+        on: bool,
+    ) {
+        let value = if on { "on" } else { crate::toolbar::TOGGLE_OFF };
+        for (key, _) in group {
+            settings.set(key, crate::vectorscope_chart::MODE_SETTING, value);
         }
     }
 
-    /// Make every Panel's Chart chip agree with the others: on if any is on. A Panel added or duplicated while
-    /// Chart mode is on, or settings saved with the chips apart, are brought in line. Nothing changes when they
+    /// Make every Panel's Chart chip agree with the others of its page: on if any is on. A Panel added or duplicated
+    /// while its page's Chart mode is on, or settings saved with the chips apart, are brought in line; another page
+    /// is never brought in line with this one, and a page with no chip on stays off. Nothing changes when they
     /// already agree.
     pub fn sync_chart(&self, settings: &mut PanelSettings) {
-        let on = self.setting_panels().iter().any(|(key, defs)| {
-            defs.iter()
-                .any(|d| d.key == crate::vectorscope_chart::MODE_SETTING)
-                && settings
+        for group in self.chart_groups() {
+            let on = group.iter().any(|(key, defs)| {
+                settings
                     .resolve(key, defs)
                     .get(crate::vectorscope_chart::MODE_SETTING)
                     .map(String::as_str)
                     == Some("on")
-        });
-        self.share_chart(settings, on);
+            });
+            Self::share_chart(settings, &group, on);
+        }
     }
 
     /// The settings the display in Panel `index` is using, given everyone's choices.

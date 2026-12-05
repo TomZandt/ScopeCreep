@@ -88,6 +88,10 @@ The user tried +1 stop of Offset in an ACES 2.0 project (ACEScct timeline, Outpu
 - **Where the scene colour cannot be recovered** (no readable grey, a patch clipped at the display's ceiling or floor, no solution) the patch reads the earlier display-light number, which then moves with exposure: only a clipped patch in a very over-exposed chart.
 - **Alternatives not taken:** comparing with the target rendered at the measured exposure (forward only, no inverse) moves up to 3.9 dE even in DaVinci Wide Gamut; delta E on scene-referred Lab would not match the Output-referred boxes and picture; a chroma-only delta E in an exposure-normalised space still carries the Output's rendering.
 
+## Chart mode is per page (2026-12-05, #334)
+
+The shared Chart switch of #331 is one switch for the Window, so turning it on in the Chart page turned it on in every page. It is now one switch per page: the Vectorscope, Waveform and Channel Viewer Panels of a page share it, and another page's Panels are untouched (the master switch of three rooms became one per floor; the three rooms of a floor still move together). Each page also keeps its own chart in memory (its own chart probe, chosen Channel Viewer, edition and stops), which is still never saved. Chart edition, stops and sample window stay per Panel. The Chart chip's saved value is read per page (a page whose Panels were on before stays on, a page with none saved starts off). The reasoning, where it is kept and the rejected alternatives are in [ADR 0041](0041-pages-are-the-layouts-and-auto-layout-is-a-button.md), "Chart mode and Link are per page".
+
 ## Alternatives not taken
 
 - **Only the current edition:** simpler, but a colourist holding a pre-2014 chart (many are still in use; a chart is replaced every two to four years, but not always) would see white off by ΔE00 1.95 and cyan by 1.57 and blame their grade.

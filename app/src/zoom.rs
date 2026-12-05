@@ -18,8 +18,10 @@ pub const WHEEL_RATIO: f32 = 1.25;
 /// setting: every session starts at Fit.
 pub const ZOOM_KEY: &str = "zoom";
 
-/// The key of the link chip's click (#168), and where Link is remembered: Window-wide state beside the Panel
-/// settings (ADR 0015), under the name [`LINK_STATE_PANEL`]. Zoom and pan are never saved; only Link is.
+/// The key of the link chip's click (#168), and where Link is remembered: state beside the Panel settings (ADR 0015),
+/// per page since #334 (under the key of each picture Panel of the page, see [`remember_page_link`]); before, one
+/// Window-wide entry under the name [`LINK_STATE_PANEL`], which [`move_window_link_to_pages`] moves. Zoom and pan are
+/// never saved; only Link is.
 pub const LINK_KEY: &str = "link";
 pub const LINK_STATE_PANEL: &str = "Window";
 
@@ -38,6 +40,52 @@ pub fn remember_link(settings: &mut crate::settings::PanelSettings, on: bool) ->
         LINK_KEY,
         if on { "on" } else { crate::toolbar::TOGGLE_OFF },
     )
+}
+
+/// Whether Link is on for a page whose picture Panels are kept under `keys` (#334): the value saved with the first of
+/// them that has one, and on (as Link opens) for a page that has none.
+pub fn page_link_remembered(settings: &crate::settings::PanelSettings, keys: &[String]) -> bool {
+    keys.iter()
+        .find_map(|key| settings.state_of(key, &[LINK_KEY]).get(LINK_KEY).cloned())
+        .is_none_or(|v| v != crate::toolbar::TOGGLE_OFF)
+}
+
+/// Remember Link as `on` for a page, with each of its picture Panels (`keys`), so a copy of the page copies it.
+/// Whether the saved state changed.
+pub fn remember_page_link(
+    settings: &mut crate::settings::PanelSettings,
+    keys: &[String],
+    on: bool,
+) -> bool {
+    let value = if on { "on" } else { crate::toolbar::TOGGLE_OFF };
+    keys.iter().fold(false, |changed, key| {
+        settings.set_state(key, LINK_KEY, value) | changed
+    })
+}
+
+/// A file saved when Link was one switch for the Window (#334): its value goes to every page whose picture Panels
+/// (`pages`, each page's keys) have none saved, and the Window's entry is dropped, so a page made later starts on.
+pub fn move_window_link_to_pages(
+    settings: &mut crate::settings::PanelSettings,
+    pages: &[Vec<String>],
+) {
+    if !settings
+        .state_of(LINK_STATE_PANEL, &[LINK_KEY])
+        .contains_key(LINK_KEY)
+    {
+        return;
+    }
+    if !link_remembered(settings) {
+        for keys in pages {
+            let saved = keys
+                .iter()
+                .any(|k| settings.state_of(k, &[LINK_KEY]).contains_key(LINK_KEY));
+            if !saved {
+                remember_page_link(settings, keys, false);
+            }
+        }
+    }
+    settings.forget_state(LINK_STATE_PANEL, LINK_KEY);
 }
 
 /// How much of the picture a Panel shows.

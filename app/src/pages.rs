@@ -24,6 +24,9 @@ struct Page {
     /// Where the page sits in the saved sequence: set when it is made, never changed by a move, so a restart gives
     /// each page the same Panels whatever order the tabs are in ([`Pages::own_instances`], #336).
     seq: usize,
+    /// Told apart from every other page for the run of the app (never saved), whatever its place in the tab order:
+    /// what the page's Chart mode and Link are kept under (#334).
+    id: u64,
     name: String,
     tree: LayoutTree,
     history: LayoutHistory,
@@ -31,8 +34,10 @@ struct Page {
 
 impl Page {
     fn new(name: String, tree: LayoutTree) -> Page {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Page {
             seq: 0,
+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             name,
             tree,
             history: LayoutHistory::default(),
@@ -344,6 +349,42 @@ impl Pages {
         let mut live = self.tree().shown_panels();
         live.resize(count, false);
         live
+    }
+
+    /// Every page's id and the Panels its layout holds, in tab order (#334).
+    pub fn scopes(&self) -> Vec<(u64, Vec<usize>)> {
+        self.pages.iter().map(|p| (p.id, p.tree.panels())).collect()
+    }
+
+    /// The shown page's id (see [`Pages::scopes`]).
+    pub fn current_id(&self) -> u64 {
+        self.pages[self.current].id
+    }
+
+    /// Give each page its own Chart mode and Link (#334, ADR 0041, ADR 0065): the Panels of a page join that page's
+    /// two switches, and the displays are told which page is shown. A page keeps its switches while another is shown
+    /// and through a delete or a move of its tab. Link comes from `settings` the first time a page is seen, as it was
+    /// saved with the page's picture Panels; files saved when Link was the Window's one switch are moved to the pages
+    /// here, once. Call it whenever the pages or Panels change, before [`Pages::show_on`].
+    pub fn bind_scopes(
+        &self,
+        displays: &crate::display::DisplaySet,
+        settings: &mut crate::settings::PanelSettings,
+    ) {
+        let keys_of = |panels: &[usize]| displays.link_keys_of(panels);
+        let scopes = self.scopes();
+        let pages: Vec<Vec<String>> = scopes.iter().map(|(_, panels)| keys_of(panels)).collect();
+        crate::zoom::move_window_link_to_pages(settings, &pages);
+        let link: Vec<bool> = pages
+            .iter()
+            .map(|keys| crate::zoom::page_link_remembered(settings, keys))
+            .collect();
+        let pages: Vec<crate::display::PageScope> = scopes
+            .into_iter()
+            .zip(link)
+            .map(|((id, panels), link)| crate::display::PageScope { id, panels, link })
+            .collect();
+        displays.bind_pages(&pages, self.current_id());
     }
 
     /// Tell the displays that only the shown page's shown Panels measure and draw.

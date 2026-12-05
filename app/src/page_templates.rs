@@ -8,8 +8,9 @@ use crate::layout_tree::LayoutTree;
 /// A template for a new page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageTemplate {
-    /// All 7 Panels, arranged for the footage (the Default layout is the fixed arrangement of the same Panels).
-    AllSeven,
+    /// Every display the Window has, arranged for the footage (the Default layout is the fixed arrangement of the
+    /// seven it is made for). The list comes from the registry, so it stays true when a display is added (#334).
+    AllPanels,
     /// The clean picture with the four other picture views.
     PictureViews,
     /// The clean picture with the luma waveform and the Vectorscope.
@@ -20,7 +21,7 @@ pub enum PageTemplate {
 
 impl PageTemplate {
     pub const ALL: [PageTemplate; 4] = [
-        PageTemplate::AllSeven,
+        PageTemplate::AllPanels,
         PageTemplate::PictureViews,
         PageTemplate::Scopes,
         PageTemplate::PictureOnly,
@@ -29,25 +30,27 @@ impl PageTemplate {
     /// The menu entry and the name of a page made from it.
     pub fn name(self) -> &'static str {
         match self {
-            PageTemplate::AllSeven => "All 7 Panels",
+            PageTemplate::AllPanels => "All Panels",
             PageTemplate::PictureViews => "Picture views",
             PageTemplate::Scopes => "Scopes",
             PageTemplate::PictureOnly => "Picture only",
         }
     }
 
-    /// The displays the page holds, in reading order.
-    pub fn displays(self) -> &'static [&'static str] {
-        match self {
-            PageTemplate::AllSeven => &[
-                "Channel Viewer",
-                "Waveform",
-                "False Colour - Arri",
-                "Vectorscope",
-                "Saturation",
-                "Skin Tone",
-                "False Colour - Stops",
-            ],
+    /// The displays the page holds, in reading order. `registry` is every Panel's display name, in Panel order (a
+    /// display with further instances is named once for each, and held once): All Panels takes each display in it
+    /// once, in registry order, with no list of its own to keep up to date.
+    pub fn displays(self, registry: &[&'static str]) -> Vec<&'static str> {
+        let fixed: &[&'static str] = match self {
+            PageTemplate::AllPanels => {
+                let mut all: Vec<&'static str> = Vec::new();
+                for name in registry {
+                    if !all.contains(name) {
+                        all.push(name);
+                    }
+                }
+                return all;
+            }
             PageTemplate::PictureViews => &[
                 "Channel Viewer",
                 "False Colour - Arri",
@@ -57,7 +60,8 @@ impl PageTemplate {
             ],
             PageTemplate::Scopes => &["Channel Viewer", "Waveform", "Vectorscope"],
             PageTemplate::PictureOnly => &["Channel Viewer"],
-        }
+        };
+        fixed.to_vec()
     }
 
     /// The page's layout for `panels` (the Panel each of [`Self::displays`] is, in order), arranged by Auto layout

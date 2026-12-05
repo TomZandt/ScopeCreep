@@ -437,7 +437,7 @@ fn new_page_from_lists_every_template_and_goes_back_at_both_scales() {
             "Empty page",
             "Default layout (7 Panels)",
             "Copy of this page",
-            "All 7 Panels",
+            "All Panels",
             "Picture views",
             "Scopes",
             "Picture only",
