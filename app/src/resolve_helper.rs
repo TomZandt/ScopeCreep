@@ -135,18 +135,18 @@ impl ScriptHelper {
         }
     }
 
-    fn send_read(&mut self) -> bool {
+    fn send_read(&mut self, command: &[u8]) -> bool {
         self.running.as_mut().is_some_and(|r| {
             r.stdin
-                .write_all(b"read\n")
+                .write_all(command)
                 .and_then(|_| r.stdin.flush())
                 .is_ok()
         })
     }
 }
 
-impl ProjectReader for ScriptHelper {
-    fn request(&mut self) {
+impl ScriptHelper {
+    fn send(&mut self, command: &[u8]) {
         for _attempt in 0..2 {
             if self.running.is_none()
                 && let Err(why) = self.start()
@@ -155,7 +155,7 @@ impl ProjectReader for ScriptHelper {
                 self.local.push_back(made_up("unavailable", why));
                 return;
             }
-            if self.send_read() {
+            if self.send_read(command) {
                 return;
             }
             self.stop(); // it had exited: start a fresh one
@@ -164,6 +164,16 @@ impl ProjectReader for ScriptHelper {
             "error",
             "the scripting helper would not take a request".to_string(),
         ));
+    }
+}
+
+impl ProjectReader for ScriptHelper {
+    fn request(&mut self) {
+        self.send(b"read\n");
+    }
+
+    fn request_nudge(&mut self) {
+        self.send(b"nudge\n");
     }
 
     fn take_answer(&mut self) -> Option<Answer> {

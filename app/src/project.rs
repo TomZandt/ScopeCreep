@@ -11,6 +11,11 @@ pub type Answer = Vec<(String, String)>;
 pub trait ProjectReader: Send {
     /// Start one read.
     fn request(&mut self);
+    /// Start one read that also asks Resolve to render the frame it is parked on again (#332): a Sender attached
+    /// after Resolve last rendered has nothing to copy until then. A reader with no such call just reads.
+    fn request_nudge(&mut self) {
+        self.request();
+    }
     /// The answer to the last request, once it has arrived.
     fn take_answer(&mut self) -> Option<Answer>;
     /// The last request has taken too long: give up on it.

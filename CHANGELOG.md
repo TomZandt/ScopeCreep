@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Chart mode is one switch on the Vectorscope, the Waveform and the Channel Viewer (#331): each has the same Chart chip, and turning it on or off on any of them does it on all three. On the Waveform it plots only the six grey patches (19 to 24) of the drawn ColorChecker, each against a fixed target bar at its reference luma in the Waveform's own scale and in the project's Colour Setup, over the columns where that patch sits, so you adjust exposure and contrast until the white and black patches (and the greys between) sit on their bars; the bars never move with the picture and show only while a chart is drawn, and with none drawn the Waveform says how to draw one. While neutral 5 is more than 0.3 stop from its reference the Waveform also says so in plain words ("Exposure about 0.6 stops under"); within that it says nothing. The sample window now defaults to the middle 50 % of each patch (it was 60 %), still adjustable from 20 to 100 % in the Vectorscope's settings.
 
 ### Fixed
+- Starting the app while Resolve is parked on a frame now shows that frame within about a second, without pressing play and stop: the app asks Resolve by script to render the frame it is on (twice at most per Feed, never during playback).
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 
 ### Changed
