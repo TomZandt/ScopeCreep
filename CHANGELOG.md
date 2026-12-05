@@ -17,6 +17,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The Waveform's target label in Chart mode (the reference value beside a target box) can no longer be covered by the trace and follow their box's colour: beside the box, level with its reference tick, in the accent on target and in red when the box is red (they were over or under the box, hidden by the trace of a grey that was off target, and lime when the box was red).
 
 ### Fixed
+- Chart mode's colour numbers no longer move when you change exposure in an ACES 2.0 project (#335): +1 stop of Offset used to move the overall Colour readout from 1.0 to 2.9 ΔE while the exposure read +1.0, because ACES 2.0 compresses colour by lightness. The chart's exposure (the median the greys read) is now undone in scene space before each colour is compared with its target, so a pure exposure change leaves the Colour and Grey cast numbers within about 0.3 ΔE and a real cast still shows. Rec.709, DaVinci Wide Gamut and PQ were already exact and are unchanged; a patch clipped at the display's ceiling, or a chart with no readable grey, reads as before.
 - Starting the app while Resolve is parked on a frame now shows that frame within about a second, without pressing play and stop: the app asks Resolve by script to render the frame it is on (twice at most per Feed, never during playback).
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 

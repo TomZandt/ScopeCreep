@@ -510,3 +510,157 @@ fn a_luminance_beyond_the_outputs_peak_has_no_scene_stops_and_falls_back_to_disp
     let display = targets.stops_in(22, [1.0; 3], Stops::Display).unwrap();
     assert!(!display.fell_back && display.stops > 2.0);
 }
+
+/// Every patch of a chart as the batch API takes it.
+fn some(chart: &[[f64; 3]]) -> Vec<Option<[f64; 3]>> {
+    chart.iter().map(|p| Some(*p)).collect()
+}
+
+/// A patch whose Output colour has a channel at the display's ceiling or floor: a clipped picture holds nothing to
+/// undo an exposure change from.
+fn clipped(rgb: [f64; 3]) -> bool {
+    rgb.iter().any(|c| *c >= 1.0 - 1e-6 || *c <= 1e-6)
+}
+
+fn median_of(mut v: Vec<f64>) -> f64 {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2.0
+}
+
+#[test]
+fn a_pure_exposure_change_moves_no_colour_number_in_any_colour_setup() {
+    // Resolve's Offset or a camera's exposure is a gain on scene light. Undone in scene space (the exposure the
+    // greys read, divided out of the recovered scene colour, then through the same Output Conversion), it leaves
+    // each colour's delta E where it was, tone curve, chroma compression and gamut mapping included. The moved
+    // charts come from the f64 forward maths with the gain applied before it: a different route from the module's
+    // inversion. Stated tolerance: 0.05 dE per patch, 0.3 dE on the median of the 18 colours.
+    for (name, setup, space) in setups() {
+        let weights = weights_of(&setup);
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        // Only through ACES 2.0 is the scene colour recovered, so only there can a clipped patch be lost; every
+        // other Output is a scaling of light and exact.
+        let aces = name.contains("ACES");
+        let cast = [1.1, 1.0, 0.95];
+        let base = targets.colour_delta_es(&some(&measured_chart(&setup, space, 0.0, cast)));
+        assert!(
+            base[..18].iter().flatten().any(|c| *c > 0.5),
+            "{name}: no cast read"
+        );
+        for stops in [-2.0, -1.0, 1.0, 2.0] {
+            let moved_chart = measured_chart(&setup, space, stops, cast);
+            let moved = targets.colour_delta_es(&some(&moved_chart));
+            let mut lost = 0;
+            for n in 0..24 {
+                if aces && clipped(moved_chart[n]) {
+                    lost += 1;
+                    continue;
+                }
+                let (a, b) = (base[n].unwrap(), moved[n].unwrap());
+                assert!(
+                    close(a, b, 0.05),
+                    "{name} at {stops} stops, patch {}: {b:.4} vs {a:.4}",
+                    n + 1
+                );
+            }
+            assert!(lost <= 2, "{name} at {stops}: {lost} clipped patches");
+            let median_before = median_of(base[..18].iter().flatten().copied().collect());
+            let median_after = median_of(moved[..18].iter().flatten().copied().collect());
+            assert!(
+                close(median_before, median_after, 0.3),
+                "{name} at {stops}: median {median_after:.3} vs {median_before:.3}"
+            );
+        }
+    }
+}
+
+#[test]
+fn at_the_nominal_exposure_the_scene_space_numbers_are_the_gain_scaled_ones() {
+    // With no exposure to undo the new reading is the earlier one (the display light scaled until its luminance is
+    // the target's): a cast of a few percent moves the greys' exposure by a few hundredths of a stop, so 0.15 dE.
+    for (name, setup, space) in setups() {
+        let weights = weights_of(&setup);
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        let chart = measured_chart(&setup, space, 0.0, [1.1, 1.0, 0.95]);
+        let now = targets.colour_delta_es(&some(&chart));
+        for n in 0..24 {
+            let before = targets.colour_delta_e(n + 1, chart[n]);
+            assert!(
+                close(now[n].unwrap(), before, 0.15),
+                "{name} patch {}: {:.4} vs {before:.4}",
+                n + 1,
+                now[n].unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_real_cast_reads_the_independent_delta_e_at_any_exposure_in_a_dwg_output() {
+    // DaVinci Wide Gamut to Rec.709, 10 % more red and 5 % less blue in linear light, colour only. Re-derived in an
+    // independent stdlib Python script (own Lab, Bradford, DWG and Rec.709 matrices from their chromaticities and
+    // CIEDE2000, checked on Sharma's published pair); the same numbers at 0, +1 and -2 stops.
+    const EXPECTED: [f64; 24] = [
+        2.3618, 3.0019, 3.4844, 3.2683, 4.4060, 3.5108, 1.9630, 2.6083, 2.5162, 2.5042, 3.6059,
+        3.0231, 1.8834, 2.2836, 2.1137, 3.9111, 2.7034, 1.7740, 8.5859, 7.6837, 6.7821, 5.4278,
+        4.3994, 3.1361,
+    ];
+    let setup = setup_dwg_to("Rec.709 Gamma 2.4");
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights_of(&setup)).unwrap();
+    for stops in [0.0, 1.0, -2.0] {
+        let chart = measured_chart(
+            &setup,
+            TimelineSpace::DavinciIntermediate,
+            stops,
+            [1.1, 1.0, 0.95],
+        );
+        let got = targets.colour_delta_es(&some(&chart));
+        for (n, want) in EXPECTED.iter().enumerate() {
+            assert!(
+                close(got[n].unwrap(), *want, 3e-3),
+                "{stops} stops, patch {}: {:.4} is not {want}",
+                n + 1,
+                got[n].unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn where_the_scene_colour_cannot_be_recovered_the_gain_scaled_number_is_given() {
+    // A patch that is not there reads nothing; a chart with no readable grey has no exposure to undo, so every
+    // colour is the earlier gain-scaled number; a clipped patch is too.
+    let (_, setup, space) = setups()
+        .into_iter()
+        .find(|(n, _, _)| *n == "ACES 2.0 to Rec.709")
+        .unwrap();
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights_of(&setup)).unwrap();
+    let chart = measured_chart(&setup, space, 2.0, [1.1, 1.0, 0.95]);
+    let mut readings = some(&chart);
+    readings[3] = None;
+    assert!(targets.colour_delta_es(&readings)[3].is_none());
+    for r in readings.iter_mut().skip(18) {
+        *r = None;
+    }
+    let got = targets.colour_delta_es(&readings);
+    for n in 0..18 {
+        if n != 3 {
+            assert!(
+                close(
+                    got[n].unwrap(),
+                    targets.colour_delta_e(n + 1, chart[n]),
+                    1e-9
+                ),
+                "patch {}",
+                n + 1
+            );
+        }
+    }
+    // Orange at +2 stops has its red at the ceiling of Rec.709: the earlier number, not an invented one.
+    let full = targets.colour_delta_es(&some(&chart));
+    assert!(clipped(chart[6]));
+    assert!(close(
+        full[6].unwrap(),
+        targets.colour_delta_e(7, chart[6]),
+        1e-9
+    ));
+}

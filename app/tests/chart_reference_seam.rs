@@ -225,6 +225,54 @@ fn a_chart_reads_delta_e_about_zero_from_aces_2_to_rec2100_pq() {
 }
 
 #[test]
+fn a_stop_of_exposure_in_an_aces_2_project_leaves_the_colour_numbers_where_they_were() {
+    // The user's run (#335): ACES 2.0, ACEScct timeline, Output Rec.709, +1 stop of Offset moved the overall Colour
+    // readout from 1.0 to 2.9 while the scene stops read +1.0. Here the GPU's picture of a chart with a small cast
+    // at -1, 0 and +1 stops: every colour number within 0.3 delta E of its value at 0 stops (the GPU's f32
+    // conversion against the f64 maths), and the median of the 18 colours too.
+    let read = |stops: f64| -> (Vec<Option<f64>>, ChartTargets) {
+        let mut b = Bench::new("cr-aces-exposure", ACES_REC709);
+        let cast = [1.03, 1.0, 0.985];
+        let gain = 2f64.powf(stops);
+        let lights: Vec<V3> = reference_patches(Edition::Classic)
+            .iter()
+            .map(|p| {
+                let l = p.linear(&AP1);
+                [0, 1, 2].map(|c| l[c] * gain * cast[c])
+            })
+            .collect();
+        b.play(&chart_frame(&lights, transfer::acescct_encode));
+        let (setup, weights) = b.setup_and_weights();
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        let measured: Vec<Option<V3>> = b.measured_patches().into_iter().map(Some).collect();
+        (targets.colour_delta_es(&measured), targets)
+    };
+    let median = |v: &[Option<f64>]| {
+        let mut m: Vec<f64> = v[..18].iter().flatten().copied().collect();
+        m.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        (m[8] + m[9]) / 2.0
+    };
+    let (base, _) = read(0.0);
+    for stops in [-1.0, 1.0] {
+        let (moved, _) = read(stops);
+        for n in 0..24 {
+            let (a, c) = (base[n].unwrap(), moved[n].unwrap());
+            assert!(
+                (a - c).abs() < 0.3,
+                "{stops} stops, patch {}: {c:.3} vs {a:.3}",
+                n + 1
+            );
+        }
+        assert!(
+            (median(&base) - median(&moved)).abs() < 0.3,
+            "{stops} stops: median {:.3} vs {:.3}",
+            median(&moved),
+            median(&base)
+        );
+    }
+}
+
+#[test]
 fn a_tone_mapped_davinci_setup_gets_targets_too() {
     assert_on_target(
         "cr-tone",
