@@ -20,6 +20,7 @@ use crate::toolbar::{
     CHANNEL_DEF, CHANNEL_SETTING, CHANNEL_TOOLBAR, LOUPE_DEF, LOUPE_TOOLBAR, ToolbarDef, channel_of,
 };
 use crate::vectorscope_chart::{Cache, ChartConfig, ChartState, Inputs};
+use crate::white_balance::{self, PickerHub};
 use crate::zoom::{PanelZoom, PictureZoom};
 use std::sync::{Arc, Mutex};
 
@@ -78,6 +79,12 @@ pub struct PictureView {
     seat: Arc<Mutex<Option<(ChartMode, PanelId)>>>,
     /// The pointer's hold on the chart while a drag is going.
     editor: Arc<Mutex<ChartEditor>>,
+    /// The Window's colour picker and this Panel's id, once the display set has registered it (#335).
+    picker: Arc<Mutex<Option<(PickerHub, PanelId)>>>,
+    /// The picker box's lines, apart from the chart's so both can draw in one pass.
+    picker_flat: Arc<Mutex<FlatRects>>,
+    /// While the picker box is dragged: where the pointer took hold, relative to the box's middle (device pixels).
+    grab: Arc<Mutex<Option<[f32; 2]>>>,
     /// The project's Colour Setup (the chart's targets are made in it) and the targets last made.
     setup: Arc<Mutex<Option<ColourSetup>>>,
     chart_cache: Arc<Mutex<Cache>>,
@@ -116,6 +123,9 @@ impl PictureView {
             flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
             seat: Arc::new(Mutex::new(None)),
             editor: Arc::new(Mutex::new(ChartEditor::default())),
+            picker: Arc::new(Mutex::new(None)),
+            picker_flat: Arc::new(Mutex::new(FlatRects::new(device, queue, target))),
+            grab: Arc::new(Mutex::new(None)),
             setup: Arc::new(Mutex::new(None)),
             chart_cache: Arc::new(Mutex::new(Cache::default())),
             label_tail: Arc::new(Mutex::new(String::new())),
@@ -135,6 +145,182 @@ impl PictureView {
     /// the Feed thread.
     pub fn show(&self, encoder: &mut wgpu::CommandEncoder, frame: &GpuFrame) {
         self.stage.show(encoder, frame);
+        self.read_picker(
+            encoder,
+            &frame.texture,
+            [frame.width, frame.height],
+            frame.bottom_up,
+        );
+    }
+
+    /// The picker box's size while a Vectorscope - White Balance Panel plots it from this Channel Viewer.
+    fn picker_size(&self) -> Option<white_balance::BoxSize> {
+        let (hub, id) = self.picker.lock().unwrap().clone()?;
+        hub.picker(id)
+    }
+
+    /// Read the picker box's pixels out of the converted picture, as the cloud its Panel plots; when the GPU has
+    /// finished (no waiting here). Nothing, and the cloud let go, while no Panel plots the picker.
+    fn read_picker(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+        size: [u32; 2],
+        bottom_up: bool,
+    ) {
+        let Some((hub, id)) = self.picker.lock().unwrap().clone() else {
+            return;
+        };
+        let Some(box_size) = hub.picker(id) else {
+            hub.clear(id);
+            return;
+        };
+        let weights = self.look.lock().unwrap().weights.map(f64::from);
+        let region = white_balance::region(size, box_size, hub.centre(id));
+        let epoch = hub.epoch(id);
+        white_balance::read_region(
+            &self.device,
+            encoder,
+            texture,
+            size,
+            bottom_up,
+            region,
+            move |floats, row_floats| {
+                white_balance::box_cloud(floats, row_floats, region[2], region[3], weights)
+            },
+            move |cloud| hub.deliver(id, epoch, cloud),
+        );
+    }
+
+    /// The picker box on screen (`[x, y, w, h]`, device pixels) in a Panel of content `area`, `None` while no Panel
+    /// plots it, before a frame, or when it is not wholly on the part of the picture the Panel shows.
+    pub fn picker_box(&self, area: [f32; 4], scale: f32) -> Option<[f32; 4]> {
+        let box_size = self.picker_size()?;
+        let (hub, id) = self.picker.lock().unwrap().clone()?;
+        let size = self.stage.size()?;
+        let mapping = self.chart_mapping(area, scale)?;
+        let [x, y, w, h] = white_balance::region(size, box_size, hub.centre(id));
+        let (a, b) = (
+            mapping.to_screen([x as f64, y as f64]),
+            mapping.to_screen([(x + w) as f64, (y + h) as f64]),
+        );
+        let slack = 0.01;
+        let [vl, vt, vw, vh] = mapping.visible();
+        (a[0] >= vl - slack
+            && a[1] >= vt - slack
+            && b[0] <= vl + vw + slack
+            && b[1] <= vt + vh + slack
+            && b[0] > a[0]
+            && b[1] > a[1])
+            .then_some([a[0], a[1], b[0] - a[0], b[1] - a[1]])
+    }
+
+    /// Put the box's middle under `point` (device pixels) and read it now, from the picture on show: the box moves
+    /// with no new frame, so the cloud does not wait for one.
+    fn move_picker(&self, mapping: &Mapping, size: [u32; 2], point: [f32; 2]) {
+        let Some((hub, id)) = self.picker.lock().unwrap().clone() else {
+            return;
+        };
+        let Some(box_size) = hub.picker(id) else {
+            return;
+        };
+        let at = mapping.to_source(point);
+        let centre = [at[0] as f32 / size[0] as f32, at[1] as f32 / size[1] as f32];
+        hub.set_centre(id, white_balance::clamp_centre(size, box_size, centre));
+        let Some(shown) = self.stage.shown() else {
+            return;
+        };
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("picker box"),
+            });
+        self.read_picker(&mut encoder, &shown.texture, shown.size, shown.bottom_up);
+        self.queue.submit([encoder.finish()]);
+    }
+
+    /// The picker box's share of the pointer: a press on the box takes hold of it (a press elsewhere on the picture
+    /// puts it there, unless this Channel Viewer carries the chart, which takes that press), a drag moves it, a
+    /// release lets go. Nothing is saved. `None` for anything it does not use, and always while no Panel plots the
+    /// picker.
+    fn picker_pointer(&self, area: [f32; 4], scale: f32, event: Pointer) -> Option<PointerResult> {
+        if self.picker_size().is_none() {
+            self.grab.lock().unwrap().take();
+            return None;
+        }
+        let used = || {
+            Some(PointerResult {
+                used: true,
+                remember: Vec::new(),
+            })
+        };
+        let size = self.stage.size()?;
+        let mapping = self.chart_mapping(area, scale)?;
+        match event {
+            Pointer::Down(at) => {
+                if !mapping.shows(at) {
+                    return None;
+                }
+                let on_box = self.picker_box(area, scale).filter(|b| {
+                    at[0] >= b[0] && at[0] < b[0] + b[2] && at[1] >= b[1] && at[1] < b[1] + b[3]
+                });
+                let grab = match on_box {
+                    Some(b) => [at[0] - (b[0] + b[2] / 2.0), at[1] - (b[1] + b[3] / 2.0)],
+                    None if self.chart().is_some() => return None,
+                    None => {
+                        self.move_picker(&mapping, size, at);
+                        [0.0, 0.0]
+                    }
+                };
+                *self.grab.lock().unwrap() = Some(grab);
+                used()
+            }
+            Pointer::Move(at) => {
+                let grab = (*self.grab.lock().unwrap())?;
+                self.move_picker(&mapping, size, [at[0] - grab[0], at[1] - grab[1]]);
+                used()
+            }
+            Pointer::Up => self.grab.lock().unwrap().take().and_then(|_| used()),
+            _ => None,
+        }
+    }
+
+    /// The picker box over the picture: a light outline with a dark one inside it, so it shows on any picture,
+    /// clipped to the part of the picture the Panel shows.
+    fn draw_picker(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        area: [f32; 4],
+        surface: [f32; 2],
+        scale: f32,
+    ) {
+        let Some(b) = self.picker_box(area, scale) else {
+            return;
+        };
+        let weight = (crate::style::LINE_WEIGHT * scale).round().max(1.0);
+        let mut rects: Vec<([f32; 4], [f32; 4])> = Vec::new();
+        for (ring, colour) in [
+            (0.0, crate::style::STATE_ON),
+            (weight, crate::style::SURFACE_WINDOW),
+        ] {
+            let (l, t, w, h) = (
+                b[0] - weight + ring,
+                b[1] - weight + ring,
+                b[2] + 2.0 * (weight - ring),
+                b[3] + 2.0 * (weight - ring),
+            );
+            for edge in [
+                [l, t, w, weight],
+                [l, t + h - weight, w, weight],
+                [l, t + weight, weight, h - 2.0 * weight],
+                [l + w - weight, t + weight, weight, h - 2.0 * weight],
+            ] {
+                rects.push((edge, crate::style::rgba(colour)));
+            }
+        }
+        let mut flat = self.picker_flat.lock().unwrap();
+        flat.set(surface, &rects);
+        flat.draw(pass);
     }
 
     /// What was done to the picture, and how far it can be trusted (ticket #17): never more than is proven.
@@ -391,6 +577,10 @@ impl Display for PictureView {
         self.show(encoder, frame);
     }
 
+    fn picker_to(&self, hub: &PickerHub, id: PanelId) {
+        *self.picker.lock().unwrap() = Some((hub.clone(), id));
+    }
+
     fn chart_to(&self, mode: &ChartMode, id: PanelId) {
         *self.seat.lock().unwrap() = Some((mode.clone(), id));
         // Every Channel Viewer holds the one probe, made here for the device the pictures are on.
@@ -486,6 +676,11 @@ impl Display for PictureView {
                 return result;
             }
         }
+        // The picker box takes a press on itself, and the moves and release that follow; with no chart carried here it
+        // takes any other press on the picture too. The chart takes the rest.
+        if let Some(result) = self.picker_pointer(area, scale, event) {
+            return result;
+        }
         self.chart_pointer(area, scale, event).unwrap_or_default()
     }
 
@@ -509,6 +704,7 @@ impl Display for PictureView {
         self.stage
             .draw_zoomed(pass, area, surface, &values, None, &self.zoom.model());
         self.draw_chart(pass, area, surface, scale);
+        self.draw_picker(pass, area, surface, scale);
         if look.loupe
             && area[2] >= 1.0
             && area[3] >= 1.0

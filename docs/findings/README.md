@@ -133,6 +133,7 @@ What we learned by testing, kept in the repo so it isn't lost when an issue thre
 | [334](334-chart-and-link-per-page.md) | Chart mode and Link per page: before, one handle each for the Window; now one pair per page bound to the page's Panels (the other page's Vectorscope still plots the whole picture, each page keeps its own chart, a copy of a page copies both), saved with the page's Panels, old files load as they were; and the All Panels page that adds every display of the registry |
 | [335](335-colour-exposure-invariance.md) | Chart mode's colour delta E moved 1.0 to 2.9 under +1 stop in ACES 2.0 (up to 7.5 dE per patch) because ACES compresses chroma by lightness; undoing the exposure in scene space holds it to 0.001 dE per patch, and rendering the target at the measured exposure instead does not work |
 | [332](332-attach-on-launch.md) | Why an app started with Resolve parked on a frame shows nothing, and the scripting nudge that fixes it |
+| [335](335-vectorscope-white-balance.md) | The Vectorscope - White Balance Panel: grey on the cross, casts where the Vectorscope puts them, the chart's six clouds, and what only a person can check |
 | [review-milestone-2](review-milestone-2.md) | Milestone 2 code review: what the review found in the integration branch, what was fixed and what was left, with the tests that pin it |
 | [336](336-reorder-pages.md) | Can pages be reordered by drag or Move page left and right, kept across a restart without swapping Panel settings, and do the bare keys 1 to 9 go to pages? |
 

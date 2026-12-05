@@ -188,6 +188,10 @@ pub trait Display: Send + Sync {
     /// Join the Window's Chart mode (#328): the display set hands every display the one [`crate::chart_mode::ChartMode`]
     /// and the display's own id on registering. Only the Channel Viewer carries the chart overlay; nothing by default.
     fn chart_to(&self, _mode: &crate::chart_mode::ChartMode, _id: PanelId) {}
+    /// Join the Window's colour picker (#335): the display set hands every display the one [`PickerHub`] and the
+    /// display's own id on registering. The Channel Viewer holds the picker's box, and the Vectorscope - White Balance
+    /// Panel plots it; nothing by default.
+    fn picker_to(&self, _hub: &crate::white_balance::PickerHub, _id: PanelId) {}
     /// The view of a picture Panel now (what Link takes when it is turned on from this Panel); `None` for a display
     /// that does not zoom.
     fn zoom_model(&self) -> Option<crate::zoom::ZoomModel> {
@@ -297,6 +301,9 @@ pub struct DisplaySet {
     shared: Arc<RwLock<Shared>>,
     /// The pages' Link and Chart mode (#334): one of each for every page, shared by the Panels the page holds.
     scopes: Arc<Mutex<Scopes>>,
+    /// The Window's one colour picker (#335): which Channel Viewer each Vectorscope - White Balance Panel reads, where
+    /// each viewer's box is, and what it read. Only the pages' shown Panels take part, so it is not per page.
+    picker: crate::white_balance::PickerHub,
 }
 
 /// One page's two switches (#334, ADR 0041, ADR 0065). Link (#168): the page's picture Panels zoom and pan together
@@ -422,6 +429,11 @@ impl DisplaySet {
         self.scopes().current().chart.clone()
     }
 
+    /// The Window's colour picker (#335), shared by every Channel Viewer and every Vectorscope - White Balance Panel.
+    pub fn picker_hub(&self) -> &crate::white_balance::PickerHub {
+        &self.picker
+    }
+
     /// The Feed's source is `source`: a chart placed on another clip or timeline is cleared, on every page (a page
     /// that is not shown keeps no chart of the old clip).
     pub fn follow_chart(&self, source: &crate::chart_quad::SourceKey) {
@@ -468,6 +480,27 @@ impl DisplaySet {
                 .collect();
             scope.chart.set_shown(shown);
         }
+        // The picker follows the pages in view too: the Channel Viewers shown (with their keys) and the Vectorscope -
+        // White Balance Panels shown.
+        let shown_where = |name: &str| {
+            shared
+                .displays
+                .iter()
+                .zip(&shared.instances)
+                .enumerate()
+                .filter(|(i, (d, _))| {
+                    d.name() == name && !shared.off.get(*i).copied().unwrap_or(false)
+                })
+                .map(|(_, (_, instance))| (instance.id, instance.key.clone()))
+                .collect::<Vec<_>>()
+        };
+        self.picker.set_shown(
+            shown_where(CHART_CARRIER),
+            shown_where(crate::vectorscope_white_balance::NAME)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+        );
     }
 
     /// Tell the display set the pages (#334): every page's Panels join the page's own Link and Chart mode, and
@@ -662,6 +695,16 @@ impl DisplaySet {
             device,
             queue,
             Box::new(move |d, q| {
+                Arc::new(
+                    crate::vectorscope_white_balance::VectorscopeWhiteBalance::new(d, q, target),
+                )
+            }),
+        );
+        add(
+            &mut set,
+            device,
+            queue,
+            Box::new(move |d, q| {
                 Arc::new(crate::saturation_heatmap::SaturationHeatmap::new(
                     d, q, target,
                 ))
@@ -742,6 +785,7 @@ impl DisplaySet {
             display.link_to(&scope.link);
             display.chart_to(&scope.chart, id);
         }
+        display.picker_to(&self.picker, id);
         let key = instance_key(display.name(), &shared.instances);
         shared.instances.push(Instance { id, key, make });
         shared.displays.push(display);

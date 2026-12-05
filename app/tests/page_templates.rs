@@ -16,14 +16,15 @@ const NAMES: [&str; 7] = [
     "Skin Tone",
     "False Colour - Stops",
 ];
-/// Every display the Window registers (`DisplaySet::standard`), in registry order: ten now, more later.
-const REGISTRY: [&str; 10] = [
+/// Every display the Window registers (`DisplaySet::standard`), in registry order: eleven now, more later.
+const REGISTRY: [&str; 11] = [
     "Channel Viewer",
     "Waveform",
     "Gamut Warning",
     "Neutrals",
     "False Colour - Arri",
     "Vectorscope",
+    "Vectorscope - White Balance",
     "Saturation",
     "Skin Tone",
     "False Colour - Stops",
@@ -138,7 +139,7 @@ fn a_window_too_small_for_the_template_still_gets_a_page_holding_every_panel() {
 
 #[test]
 fn the_all_panels_template_adds_every_display_of_the_registry_whatever_their_number() {
-    // Today's ten, each once, in registry order.
+    // Today's eleven (the Vectorscope - White Balance Panel among them, #335), each once, in registry order.
     assert_eq!(
         PageTemplate::AllPanels.displays(&REGISTRY),
         REGISTRY.to_vec()
@@ -169,7 +170,7 @@ fn the_all_panels_label_never_says_how_many() {
 }
 
 #[test]
-fn the_all_panels_page_holds_all_ten_arranged_to_fit_their_minimums() {
+fn the_all_panels_page_holds_all_eleven_arranged_to_fit_their_minimums() {
     let items: Vec<Item> = REGISTRY.iter().map(|n| auto_layout::item_of(n)).collect();
     let panels: Vec<usize> = (0..REGISTRY.len()).collect();
     let area = [0.0, 0.0, 2400.0, 1300.0];

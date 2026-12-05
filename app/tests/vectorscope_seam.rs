@@ -160,7 +160,7 @@ fn there_is_one_vectorscope_panel() {
         b.set
             .names()
             .iter()
-            .filter(|n| n.starts_with("Vectorscope"))
+            .filter(|n| **n == "Vectorscope")
             .count(),
         1
     );

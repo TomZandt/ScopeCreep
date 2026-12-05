@@ -31,6 +31,21 @@ const SEVEN: [&str; 7] = [
     "False Colour - Stops",
 ];
 const NEW: [&str; 3] = ["Gamut Warning", "Neutrals", "Chromaticity"];
+/// The displays as the Window registers them now: the ten and the Vectorscope - White Balance Panel (#335) after the
+/// Vectorscope.
+const REGISTRY: [&str; 11] = [
+    "Channel Viewer",
+    "Waveform",
+    "Gamut Warning",
+    "Neutrals",
+    "False Colour - Arri",
+    "Vectorscope",
+    "Vectorscope - White Balance",
+    "Saturation",
+    "Skin Tone",
+    "False Colour - Stops",
+    "Chromaticity",
+];
 const AREA: [f32; 4] = [8.0, 8.0, 1424.0, 738.0];
 const GAP: f32 = 8.0;
 
@@ -58,7 +73,13 @@ fn the_default_layout_is_the_exact_arrangement_of_the_seven_with_the_three_close
 #[test]
 fn only_the_all_panels_template_holds_the_three() {
     for template in PageTemplate::ALL {
-        let held = template.displays(&TEN);
+        let held = template.displays(&REGISTRY);
+        assert_eq!(
+            held.contains(&"Vectorscope - White Balance"),
+            template == PageTemplate::AllPanels,
+            "{} and the Vectorscope - White Balance Panel",
+            template.name()
+        );
         for name in NEW {
             let holds = held.contains(&name);
             assert_eq!(
