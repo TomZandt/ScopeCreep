@@ -49,6 +49,7 @@ use scopecreep::monitor::Monitor;
 use scopecreep::output_conversion::OutputConversion;
 use scopecreep::page_bar::{self, BarPart, PageBar, PageDrag};
 use scopecreep::page_edit::{self, Room};
+use scopecreep::page_templates;
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
 use scopecreep::report_preview::{ReportHit, ReportPreview};
@@ -1289,16 +1290,11 @@ impl AppWindow {
         }
         let made = match template {
             Template::Empty => self.pages.new_empty(self.displays.len()),
-            Template::Default => {
-                let tree = self.default_tree();
-                self.pages.new_with(tree)
-            }
-            Template::From(t) => {
+            Template::AllPanels => {
                 // Each Panel its own: the display's first instance unless another page holds it, then a new one.
                 let keys = self.displays.keys();
                 let names = self.displays.names();
-                let panels: Vec<usize> = t
-                    .displays(&names)
+                let panels: Vec<usize> = page_templates::all_panels_displays(&names)
                     .iter()
                     .filter_map(|d| {
                         let first = (0..keys.len()).find(|&i| keys[i] == *d && names[i] == *d)?;
@@ -1312,13 +1308,16 @@ impl AppWindow {
                 let items = self.displays.items();
                 let aspect = auto_resize::aspect_of(self.texts.lock().unwrap().frame);
                 let (area, gap, scale) = (self.grid_area, self.grid_gap, self.scale);
-                let tree = t.tree(&panels, &items, aspect, area, gap, scale);
-                self.pages.new_named(t.name(), tree)
+                let tree =
+                    page_templates::all_panels_tree(&panels, &items, aspect, area, gap, scale);
+                self.pages.new_named(page_templates::ALL_PANELS, tree)
             }
-            Template::Copy => {
+            Template::Page(page) => {
+                // The Duplicate page operation on page `page`: each Panel and its settings copied (Chart mode
+                // and Link are remembered per Panel, so they come with them).
                 let mut settings = self.settings.lock().unwrap();
                 let displays = &self.displays;
-                self.pages.copy_current(|panel| {
+                self.pages.copy_page(page, |panel| {
                     let Some(copy) = displays.duplicate(panel) else {
                         return panel;
                     };
@@ -1873,7 +1872,7 @@ impl AppWindow {
                 return;
             }
             Command::DuplicatePage => {
-                self.new_page(Template::Copy);
+                self.new_page(Template::Page(self.pages.current()));
                 return;
             }
             Command::DeletePage => {

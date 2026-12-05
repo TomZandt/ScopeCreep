@@ -422,39 +422,29 @@ fn undo_is_greyed_when_there_is_nothing_to_undo() {
 }
 
 #[test]
-fn new_page_from_lists_every_template_and_goes_back_at_both_scales() {
-    use scopecreep::page_templates::PageTemplate;
+fn the_new_page_menu_lists_empty_all_panels_then_every_page_in_tab_order_and_goes_back() {
     let menu = layout_menu(
-        &pages(&["Main"]),
-        0,
+        &pages(&["Main", "Grade", "Look 2"]),
+        1,
         &Hotkeys::default(),
         LayoutMode::NewFrom,
     );
     let labels: Vec<String> = items(&menu).into_iter().map(|(_, i)| i.label).collect();
     assert_eq!(
         labels,
-        [
-            "Empty page",
-            "Default layout (7 Panels)",
-            "Copy of this page",
-            "All Panels",
-            "Picture views",
-            "Scopes",
-            "Picture only",
-            "Back"
-        ]
+        ["Empty", "All Panels", "Main", "Grade", "Look 2", "Back"],
+        "no built-in preset but All Panels; the pages as named, in tab order"
     );
     for (label, template) in [
-        ("Empty page", Template::Empty),
-        ("Default layout (7 Panels)", Template::Default),
-        ("Copy of this page", Template::Copy),
+        ("Empty", Template::Empty),
+        ("All Panels", Template::AllPanels),
+        ("Main", Template::Page(0)),
+        ("Grade", Template::Page(1)),
+        ("Look 2", Template::Page(2)),
     ] {
-        let (i, _) = item(&menu, label);
+        let (i, entry) = item(&menu, label);
+        assert!(entry.enabled, "{label}");
         assert_eq!(menu.action(i), Some(MenuAction::NewPage(template)));
-    }
-    for t in PageTemplate::ALL {
-        let (i, _) = item(&menu, t.name());
-        assert_eq!(menu.action(i), Some(MenuAction::NewPage(Template::From(t))));
     }
     let (i, _) = item(&menu, "Back");
     assert_eq!(menu.action(i), Some(MenuAction::Mode(LayoutMode::Show)));
@@ -468,6 +458,78 @@ fn new_page_from_lists_every_template_and_goes_back_at_both_scales() {
         let window = [min_w * scale, min_h * scale];
         let r = menu.drop.rect(title, window, scale);
         assert!(r[1] + r[3] <= window[1] + 0.01, "fits at {scale}x");
+    }
+}
+
+#[test]
+fn the_new_page_menu_follows_pages_added_deleted_renamed_and_reordered() {
+    let hk = Hotkeys::default();
+    let labels = |names: &[&str]| -> Vec<String> {
+        let menu = layout_menu(&pages(names), 0, &hk, LayoutMode::NewFrom);
+        items(&menu).into_iter().map(|(_, i)| i.label).collect()
+    };
+    // Built from the pages each time it opens: a rename, a move and a delete show at once.
+    assert_eq!(labels(&["Main"]), ["Empty", "All Panels", "Main", "Back"]);
+    assert_eq!(
+        labels(&["Main", "Grade"]),
+        ["Empty", "All Panels", "Main", "Grade", "Back"]
+    );
+    assert_eq!(
+        labels(&["Look", "Main"]),
+        ["Empty", "All Panels", "Look", "Main", "Back"]
+    );
+    assert_eq!(
+        labels(&["Main", "Grade 2"]),
+        ["Empty", "All Panels", "Main", "Grade 2", "Back"]
+    );
+    assert_eq!(labels(&["Main"]), ["Empty", "All Panels", "Main", "Back"]);
+}
+
+#[test]
+fn the_new_page_menu_greys_every_way_to_make_a_page_at_the_limit_but_not_back() {
+    let names: Vec<String> = (1..=scopecreep::pages::MAX_PAGES)
+        .map(|i| format!("Page {i}"))
+        .collect();
+    let menu = layout_menu(&names, 0, &Hotkeys::default(), LayoutMode::NewFrom);
+    for (i, entry) in items(&menu) {
+        if entry.label == "Back" {
+            assert!(entry.enabled);
+            assert!(menu.action(i).is_some());
+        } else {
+            assert!(!entry.enabled, "{} is greyed", entry.label);
+            assert_eq!(menu.action(i), None, "{} does nothing", entry.label);
+        }
+    }
+    // One short of the limit, everything is on offer.
+    let menu = layout_menu(
+        &names[..names.len() - 1],
+        0,
+        &Hotkeys::default(),
+        LayoutMode::NewFrom,
+    );
+    assert!(items(&menu).iter().all(|(_, e)| e.enabled));
+}
+
+#[test]
+fn the_new_page_menu_has_no_built_in_preset_but_empty_and_all_panels() {
+    let menu = layout_menu(
+        &pages(&["Main"]),
+        0,
+        &Hotkeys::default(),
+        LayoutMode::NewFrom,
+    );
+    for gone in [
+        "Picture views",
+        "Scopes",
+        "Picture only",
+        "Default layout (7 Panels)",
+        "Copy of this page",
+        "Empty page",
+    ] {
+        assert!(
+            !items(&menu).iter().any(|(_, e)| e.label == gone),
+            "{gone} is gone"
+        );
     }
 }
 
@@ -501,9 +563,8 @@ fn every_entry_runs_the_command_its_shown_hotkey_runs() {
                     Some(MenuAction::Run(command)) => command,
                     // A page entry goes to its page: the same as Go to page n.
                     Some(MenuAction::Page(page)) if page < 9 => Command::GoToPage(page),
-                    // New page from: Empty and Copy are the commands of those names.
+                    // New page: Empty is the command of that name.
                     Some(MenuAction::NewPage(Template::Empty)) => Command::NewPage,
-                    Some(MenuAction::NewPage(Template::Copy)) => Command::DuplicatePage,
                     // A greyed entry (Move page left on the first page) runs nothing while it is greyed.
                     _ if !entry.enabled => continue,
                     _ => {

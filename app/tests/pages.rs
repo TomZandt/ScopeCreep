@@ -102,6 +102,48 @@ fn a_copy_of_the_page_copies_the_tree_and_asks_for_each_panel_a_copy_to_hold() {
 }
 
 #[test]
+fn a_copy_of_any_page_is_the_new_page_menu_s_preset_and_leaves_the_pages_as_they_were() {
+    // Main is arranged, page 1 is the default layout; the shown page is Main.
+    let mut pages = Pages::new(arranged());
+    pages.new_with(default_tree());
+    assert!(pages.rename(1, "Grade"));
+    pages.go(0);
+    let mut asked = Vec::new();
+    assert!(pages.copy_page(1, |panel| {
+        asked.push(panel);
+        panel + 10
+    }));
+    asked.sort_unstable();
+    assert_eq!(
+        asked,
+        (0..7).collect::<Vec<_>>(),
+        "each Panel of page 1 once"
+    );
+    assert_eq!(names(&pages), ["Main", "Grade", "Copy of Grade"]);
+    assert_eq!(pages.current(), 2, "the copy is shown");
+    let mut panels = pages.tree().panels();
+    panels.sort_unstable();
+    assert_eq!(panels, (10..17).collect::<Vec<_>>());
+    // Both pages it came from are untouched.
+    pages.go(0);
+    assert_eq!(*pages.tree(), arranged());
+    pages.go(1);
+    assert_eq!(*pages.tree(), default_tree());
+}
+
+#[test]
+fn a_copy_of_a_page_that_is_not_there_or_past_the_limit_makes_nothing_and_asks_for_nothing() {
+    let mut pages = Pages::new(default_tree());
+    assert!(!pages.copy_page(1, |_| panic!("no page to copy")));
+    assert_eq!(pages.len(), 1);
+    while pages.len() < MAX_PAGES {
+        pages.new_empty(7);
+    }
+    assert!(!pages.copy_page(0, |_| panic!("no room")));
+    assert_eq!(pages.len(), MAX_PAGES);
+}
+
+#[test]
 fn a_copy_keeps_the_focus_on_the_same_panel_and_starts_with_nothing_to_undo() {
     let mut pages = Pages::new(default_tree());
     pages.tree_mut().set_focus(3);
