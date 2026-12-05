@@ -199,6 +199,8 @@ pub struct ChartTargets {
     pub plan: Plan,
     pub patches: Vec<ChartTarget>,
     render: Render,
+    /// For each of the six greys, the Output's luminance at a range of scene gains (see [`Self::scene_stops`]).
+    scene: Vec<Vec<(f64, f64)>>,
     /// The Output's primaries, to take an Output colour to Lab for delta E.
     output_primaries: Chromaticities,
 }
@@ -299,13 +301,18 @@ impl ChartTargets {
                 }
             })
             .collect();
-        Ok(ChartTargets {
+        let mut made = ChartTargets {
             edition,
             plan,
             patches: targets,
             render,
+            scene: Vec::new(),
             output_primaries,
-        })
+        };
+        made.scene = (FIRST_GREY..=24)
+            .map(|number| made.scene_table(lights[number - 1]))
+            .collect();
+        Ok(made)
     }
 
     /// CIE L*a*b* of an Output colour (code values): decoded to display light (1.0 = 100 nit reference white),
@@ -341,6 +348,82 @@ impl ChartTargets {
             self.lab(measured),
             self.lab(self.patches[number - 1].output),
         )
+    }
+}
+
+/// What a grey's stops mean (ADR 0065, "Scene and display stops").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Stops {
+    /// The exposure change in stops that, put through the Output Conversion, gives the measured luminance: what
+    /// one would dial in as Resolve's Offset or a camera's exposure. The default.
+    #[default]
+    Scene,
+    /// Stops of the light on the screen after the Output Conversion's tone curve.
+    Display,
+}
+
+/// A grey's exposure error, and whether the scene meaning was asked for but is not available for it (the display
+/// value is given then).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopsRead {
+    pub stops: f64,
+    pub fell_back: bool,
+}
+
+/// Scene gains the table runs over, in stops either side of the nominal exposure, and its step.
+const SCENE_RANGE: (f64, f64) = (-14.0, 10.0);
+const SCENE_STEP: f64 = 1.0 / 16.0;
+
+impl ChartTargets {
+    /// The Output's luminance of a patch of scene `light` at each scene gain of the table, as (log2 luminance, stops
+    /// of gain), keeping only points where the luminance rises (a tone curve flat at its peak, or below its black,
+    /// cannot be inverted there).
+    fn scene_table(&self, light: V3) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        let steps = ((SCENE_RANGE.1 - SCENE_RANGE.0) / SCENE_STEP).round() as usize;
+        for i in 0..=steps {
+            let stops = SCENE_RANGE.0 + i as f64 * SCENE_STEP;
+            let gain = 2f64.powf(stops);
+            let y = self.luminance(self.render.output(light.map(|l| l * gain)));
+            if y.is_finite() && y > 0.0 {
+                let y = y.log2();
+                if out.last().is_none_or(|(last, _)| y > *last + 1e-9) {
+                    out.push((y, stops));
+                }
+            }
+        }
+        out
+    }
+
+    /// Exposure error of grey `number` (19 to 24) in the meaning asked for. Scene: the gain on the scene light that
+    /// the Output Conversion turns into the measured luminance, found by inverting the (monotonic) luminance
+    /// against gain, so it holds for any Colour Setup whose forward maths the app runs, tone curve included.
+    /// `None` when there is nothing to read; the display value, flagged, when the scene one cannot be found (the
+    /// measured luminance is beyond what the Output can show or below what it keeps).
+    pub fn stops_in(&self, number: usize, measured: V3, meaning: Stops) -> Option<StopsRead> {
+        let display = self.stops(number, measured)?;
+        if meaning == Stops::Display || number < FIRST_GREY {
+            return Some(StopsRead {
+                stops: display,
+                fell_back: false,
+            });
+        }
+        let table = &self.scene[number - FIRST_GREY];
+        let y = self.luminance(measured).log2();
+        let scene = table.windows(2).find_map(|w| {
+            let ((y0, s0), (y1, s1)) = (w[0], w[1]);
+            (y >= y0 && y <= y1).then(|| s0 + (s1 - s0) * (y - y0) / (y1 - y0))
+        });
+        Some(match scene {
+            Some(stops) => StopsRead {
+                stops,
+                fell_back: false,
+            },
+            None => StopsRead {
+                stops: display,
+                fell_back: true,
+            },
+        })
     }
 }
 

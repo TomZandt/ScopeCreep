@@ -1047,9 +1047,9 @@ impl Waveform {
         }
     }
 
-    /// Neutral 5's exposure against its fixed reference in stops (negative under), while Chart mode is on with a
-    /// chart drawn and read.
-    pub fn chart_stops(&self) -> Option<f64> {
+    /// The overall exposure (the median of the six greys' stops against their fixed references, negative under),
+    /// while Chart mode is on with a chart drawn and read.
+    pub fn chart_stops(&self) -> Option<crate::chart_reference::StopsRead> {
         let ChartView::Chart(drawn) = self.chart_view() else {
             return None;
         };

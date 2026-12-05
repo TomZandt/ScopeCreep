@@ -319,7 +319,8 @@ fn the_waveform_offers_luma_weights_and_the_first_is_from_primaries() {
             "colorise",
             "scale_units",
             "reference_low",
-            "reference_high"
+            "reference_high",
+            "chart"
         ]
     );
     assert_eq!(
@@ -342,7 +343,7 @@ fn the_waveform_offers_luma_weights_and_the_first_is_from_primaries() {
             .iter()
             .map(|d| d.key)
             .collect::<Vec<_>>(),
-        ["channel", "loupe", "size"]
+        ["channel", "loupe", "size", "chart"]
     );
     assert_eq!(
         b.set

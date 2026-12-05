@@ -196,7 +196,7 @@ pub const MONO_SETTING: &str = "mono";
 /// Which tonal range is plotted: all (the default), shadows, mids or highlights (#124).
 pub const TONAL_SETTING: &str = "tonal";
 
-pub const SETTINGS: [SettingDef; 12] = [
+pub const SETTINGS: [SettingDef; 13] = [
     SettingDef {
         key: BRIGHTNESS_SETTING,
         label: "Trace brightness",
@@ -312,6 +312,12 @@ pub const SETTINGS: [SettingDef; 12] = [
         label: "Chart",
         amount: None,
         choices: &EDITION_CHOICES,
+    },
+    SettingDef {
+        key: crate::vectorscope_chart::STOPS_SETTING,
+        label: "Stops",
+        amount: None,
+        choices: &crate::vectorscope_chart::STOPS_CHOICES,
     },
     SettingDef {
         key: CHART_WINDOW_SETTING,
@@ -1205,6 +1211,7 @@ impl Display for Vectorscope {
             mode.want(*id, chart.on);
             if chart.on {
                 mode.set_edition(chart.edition);
+                mode.set_stops(chart.stops);
                 let probe = mode.probe(&self.device);
                 if (probe.window_share() - chart.share).abs() > 1e-9 {
                     probe.set_window_share(chart.share);
@@ -1250,7 +1257,9 @@ impl Display for Vectorscope {
         SETTINGS
             .iter()
             .filter(|d| match d.key {
-                CHART_EDITION_SETTING | CHART_WINDOW_SETTING => on,
+                CHART_EDITION_SETTING
+                | CHART_WINDOW_SETTING
+                | crate::vectorscope_chart::STOPS_SETTING => on,
                 TARGETS_SETTING => !on,
                 _ => true,
             })

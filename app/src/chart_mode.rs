@@ -10,7 +10,7 @@
 //! window's [`crate::display::DisplaySet`] holds the one handle and keeps the list of Channel Viewers that are
 //! shown up to date, so the chosen one that is closed or on another page hands the chart to the first one shown.
 use crate::chart_quad::{ChartProbe, SourceKey};
-use crate::chart_reference::Edition;
+use crate::chart_reference::{Edition, Stops};
 use crate::display::PanelId;
 use std::sync::{Arc, Mutex};
 
@@ -29,6 +29,8 @@ struct State {
     probe: Option<ChartProbe>,
     /// The chart edition the Vectorscope chose, which the Channel Viewer reads the targets of.
     edition: Edition,
+    /// What a grey's stops mean (the Vectorscope's choice, read by every Panel that shows them).
+    stops: Stops,
 }
 
 impl Default for State {
@@ -40,6 +42,7 @@ impl Default for State {
             shown: Vec::new(),
             probe: None,
             edition: Edition::Classic,
+            stops: Stops::Scene,
         }
     }
 }
@@ -84,6 +87,15 @@ impl ChartMode {
 
     pub fn set_edition(&self, edition: Edition) {
         self.0.lock().unwrap().edition = edition;
+    }
+
+    /// What a grey's stops mean (the Vectorscope's own choice).
+    pub fn stops(&self) -> Stops {
+        self.0.lock().unwrap().stops
+    }
+
+    pub fn set_stops(&self, stops: Stops) {
+        self.0.lock().unwrap().stops = stops;
     }
 
     /// The Channel Viewer the user chose, if any.

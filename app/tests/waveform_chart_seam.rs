@@ -463,3 +463,81 @@ fn the_exposure_note_names_neutral_5s_stops_and_is_silent_within_the_tolerance()
     b.play(&nominal);
     assert_eq!(b.scopes.luma_waveform.chart_targets(W), lines);
 }
+
+/// Paint patch `number` (1 to 24) of the chart over its whole cell with `rgb`: a glare, a stain, a chip.
+fn spoil(pixels: &mut [f32], number: usize, rgb: V3) {
+    let layout: Frame = ColorChecker::new(TimelineSpace::AcesCg).frame(W, H);
+    let r = layout.patch_rect(number);
+    for y in r.y0..r.y1 {
+        let row = H - 1 - y;
+        for x in r.x0..r.x1 {
+            let at = ((row * W + x) * 4) as usize;
+            for c in 0..3 {
+                pixels[at + c] = rgb[c] as f32;
+            }
+        }
+    }
+}
+
+#[test]
+fn the_exposure_line_is_the_median_of_the_greys_so_one_spoilt_patch_does_not_move_it() {
+    let mut b = Bench::new("wf-median");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    let (mut pixels, _) = chart(-0.6);
+    b.play(&pixels);
+    let clean = b.scopes.luma_waveform.chart_stops().unwrap().stops;
+    assert!((clean + 0.6).abs() < 0.01, "{clean}");
+    // A glare on one grey: the median of five at -0.6 and one wild is still -0.6 (a mean would be near zero).
+    spoil(&mut pixels, 23, [1.0; 3]);
+    b.play(&pixels);
+    let one = b.scopes.luma_waveform.chart_stops().unwrap().stops;
+    assert!((one + 0.6).abs() < 0.01, "{one}");
+    assert_eq!(
+        b.scopes.luma_waveform.exposure_note().as_deref(),
+        Some("Exposure about 0.6 stops under")
+    );
+    // A patch that read nothing (a window that is black) is left out, not counted as a wild number.
+    spoil(&mut pixels, 20, [0.0; 3]);
+    b.play(&pixels);
+    let two = b.scopes.luma_waveform.chart_stops().unwrap().stops;
+    assert!(two < 0.0 && (two + 0.6).abs() < 0.8, "{two}");
+}
+
+#[test]
+fn the_stops_choice_is_one_setting_every_panel_reads_and_it_is_saved() {
+    use scopecreep::chart_reference::Stops;
+    let mut b = Bench::new("wf-stops-choice");
+    b.choose(WAVEFORM, "chart", "on");
+    b.draw_chart();
+    let (pixels, _) = chart(-1.0);
+    b.play(&pixels);
+    // Scene is the default; the Vectorscope's popover is where it is chosen (the others read it from the mode).
+    assert_eq!(b.set.chart_mode().stops(), Stops::Scene);
+    let vs = b.set.settings_of(b.index(VECTORSCOPE), &b.settings);
+    assert_eq!(vs["chart-stops"], "scene");
+    let scene = b.scopes.luma_waveform.chart_stops().unwrap();
+    b.choose(VECTORSCOPE, "chart-stops", "display");
+    b.play(&pixels);
+    assert_eq!(b.set.chart_mode().stops(), Stops::Display);
+    let display = b.scopes.luma_waveform.chart_stops().unwrap();
+    // Rec.709 as sent has no tone curve: the two meanings are the same number, and it is the exposure applied.
+    assert!(
+        (scene.stops + 1.0).abs() < 0.01 && !scene.fell_back,
+        "{scene:?}"
+    );
+    assert!(
+        (display.stops + 1.0).abs() < 1e-3 && !display.fell_back,
+        "{display:?}"
+    );
+    let back = PanelSettings::from_text(&b.settings.to_text());
+    let own = back.resolve(VECTORSCOPE, b.set.setting_defs(b.index(VECTORSCOPE)));
+    assert_eq!(own["chart-stops"], "display");
+    // Anything else saved is Scene.
+    let mut s = PanelSettings::default();
+    s.set(VECTORSCOPE, "chart-stops", "rubbish");
+    assert_eq!(
+        s.resolve(VECTORSCOPE, b.set.setting_defs(b.index(VECTORSCOPE)))["chart-stops"],
+        "scene"
+    );
+}

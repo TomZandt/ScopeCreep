@@ -446,3 +446,67 @@ fn a_target_box_reaches_about_two_delta_e_and_is_never_tighter_than_the_editions
         assert!(tolerance >= 2.0);
     }
 }
+
+#[test]
+fn scene_stops_are_the_exposure_change_and_display_stops_are_not_through_a_tone_curve() {
+    use scopecreep::chart_reference::Stops;
+    for (name, setup, space) in setups() {
+        let weights = weights_of(&setup);
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        // The others scale the light at these levels: the two meanings agree. ACES applies a tone scale and compresses.
+        let scales_light = !name.contains("ACES");
+        for applied in [-2.0, -1.0, -0.5, 0.5, 1.0] {
+            let picture = measured_chart(&setup, space, applied, [1.0; 3]);
+            let mut checked = 0;
+            let mut apart = 0.0f64;
+            for number in 19..=24 {
+                let rgb = picture[number - 1];
+                let scene = targets.stops_in(number, rgb, Stops::Scene).unwrap();
+                let display = targets.stops_in(number, rgb, Stops::Display).unwrap();
+                assert!(!display.fell_back, "{name}");
+                if scene.fell_back {
+                    // Nothing to invert (a white pushed past the Output's peak): the display value, said so.
+                    assert_eq!(scene.stops, display.stops, "{name} patch {number}");
+                    continue;
+                }
+                checked += 1;
+                assert!(
+                    close(scene.stops, applied, 0.01),
+                    "{name} patch {number}, {applied} applied: scene {}",
+                    scene.stops
+                );
+                if scales_light {
+                    assert!(close(display.stops, applied, 1e-6), "{name} patch {number}");
+                } else if applied.abs() >= 1.0 {
+                    apart = apart.max((display.stops - applied).abs());
+                }
+            }
+            assert!(checked >= 3, "{name}, {applied}: {checked} greys inverted");
+            if !scales_light && applied.abs() >= 1.0 {
+                // The display value is not the exposure change anywhere along the greys: that is why Scene is the default.
+                assert!(
+                    apart > 0.1,
+                    "{name}, {applied}: display within {apart} of the scene"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_luminance_beyond_the_outputs_peak_has_no_scene_stops_and_falls_back_to_display() {
+    use scopecreep::chart_reference::Stops;
+    let setup = setup(
+        Science::Aces,
+        "ACEScct",
+        "Rec.709 BT.1886",
+        None,
+        Some("2.0"),
+    );
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights_of(&setup)).unwrap();
+    // Display white is above the peak the tone curve gives a scene gain within the table.
+    let read = targets.stops_in(22, [1.0; 3], Stops::Scene).unwrap();
+    assert!(read.fell_back || read.stops > 3.0, "{read:?}");
+    let display = targets.stops_in(22, [1.0; 3], Stops::Display).unwrap();
+    assert!(!display.fell_back && display.stops > 2.0);
+}

@@ -54,9 +54,6 @@ impl Bench {
             OutputConversion::new(&rig.device, &rig.queue),
         );
         rig.step(&mut feed);
-        // These tests lay the overlay out for windows of the middle 60 % of a patch (the default was 60 % until #331,
-        // now 50 %): the same chart then leaves the same room for the swatch and the number.
-        set.chart_mode().probe(&rig.device).set_window_share(0.6);
         Bench {
             rig,
             feed,
@@ -222,7 +219,7 @@ fn a_diagonal_drag_either_way_draws_the_chart_and_the_picture_keeps_its_colours(
     b.chart(false);
     let plain = b.render();
     b.chart(true);
-    for (x, y) in [(40, 40), (580, 400), (300, 40), (40, 300)] {
+    for (x, y) in [(40, 110), (580, 400), (300, 110), (40, 300)] {
         assert_eq!(px(&with_chart, x, y), px(&plain, x, y), "{x},{y}");
     }
     // A press and release with no drag draws nothing and keeps the chart.
@@ -633,7 +630,8 @@ fn with_chart_mode_on_and_no_chart_the_channel_viewer_asks_for_one_and_stops_onc
     b.drag(BIG.0, BIG.1);
     assert!(!b.views[0].awaiting_chart());
     assert!(texts(&b, 0).iter().all(|t| !t.text.contains("Drag across")));
-    assert_ne!(px(&b.render(), 30, 30), band);
+    // What is left of the band is the overall readout, not the request.
+    assert!(texts(&b, 0)[0].text.starts_with("Exposure"));
     // Off again with the chart kept: nothing. Cleared and on again: the prompt returns.
     b.chart(false);
     assert!(texts(&b, 0).is_empty());
@@ -664,20 +662,22 @@ fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta
         PATCHES,
         "a swatch and a number in every window"
     );
+    let share = b.probe().window_share();
     for cell in &cells {
         let swatch = cell.swatch.expect("room for the swatch");
         let number = cell.number.as_ref().expect("room for the number");
         let window = &drawn.boxes[cell.index];
         assert!(inside(swatch, window), "patch {} swatch", cell.index + 1);
+        // The number is outside the window: in the margin of the patch's cell, under it, and never wider than the
+        // cell (so never into a neighbour's).
+        let bottom = window[2][1];
         assert!(
-            inside(number.backing, window),
-            "patch {} number",
+            number.backing[1] >= bottom,
+            "patch {} number starts under its window",
             cell.index + 1
         );
-        assert!(
-            swatch[1] + swatch[3] <= number.backing[1],
-            "the swatch is above the number"
-        );
+        let cell_w = (window[1][0] - window[0][0]) / share as f32;
+        assert!(number.backing[2] <= cell_w, "patch {}", cell.index + 1);
         // The window read the grey card: that is the measured colour, whatever the patch.
         for c in cell.measured.unwrap() {
             assert!((c - 0.4).abs() < 0.01, "{:?}", cell.measured);
@@ -707,26 +707,39 @@ fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta
             cell.index + 1
         );
     }
-    // The numbers are scale texts inside the windows: colour delta E for the top 18; for each of the six greys
-    // the signed stops (larger) and its colour delta E (smaller) beside it.
+    // The numbers are scale texts in the cells' margins: first the overall line across the chart, then for each patch
+    // its number (the stops for a grey, delta E for a colour) and, where the margin has room for a second line, a
+    // grey's colour delta E under it.
     let numbers = texts(&b, 0);
-    assert_eq!(numbers.len(), PATCHES + 6);
-    let mut at = 0;
+    let overall = &numbers[0];
+    assert!(overall.text.starts_with("Exposure "), "{}", overall.text);
+    // Each of its three numbers has its unit.
+    let parts: Vec<&str> = overall.text.split("  ·  ").collect();
+    assert_eq!(parts.len(), 3, "{}", overall.text);
+    assert!(parts[0].contains(" stops"), "{}", overall.text);
+    assert!(parts[1].starts_with("Colour ") && parts[1].ends_with(" ΔE"));
+    assert!(parts[2].starts_with("Grey cast ") && parts[2].ends_with(" ΔE"));
+    let mut at = 1;
     for cell in &cells {
         let number = cell.number.as_ref().unwrap();
         assert_eq!(numbers[at].text, number.text);
-        assert!(numbers[at].text.parse::<f64>().is_ok(), "{}", number.text);
+        let (value, unit) = number.text.split_once(' ').expect("a value and its unit");
+        assert!(value.parse::<f64>().is_ok(), "{}", number.text);
+        assert_eq!(unit, if cell.index >= 18 { "stops" } else { "ΔE" });
         assert!(!numbers[at].small);
         at += 1;
         if cell.index >= 18 {
             assert!(number.text.starts_with(['+', '-']), "stops are signed");
-            assert_eq!(numbers[at].text, *number.colour.as_ref().unwrap());
-            assert!(numbers[at].small);
-            at += 1;
         } else {
             assert!(number.colour.is_none() && !number.text.starts_with(['+', '-']));
         }
+        if let Some(second) = &number.colour {
+            assert_eq!(numbers[at].text, *second);
+            assert!(numbers[at].small && numbers[at].top > numbers[at - 1].top);
+            at += 1;
+        }
     }
+    assert_eq!(at, numbers.len());
 }
 
 #[test]
@@ -749,7 +762,14 @@ fn the_flagged_patches_are_in_the_warning_colour() {
         "{flagged:?}"
     );
     for cell in cells.iter().filter(|c| c.index >= 18) {
-        let stops: f64 = cell.number.as_ref().unwrap().text.parse().unwrap();
+        let stops: f64 = cell
+            .number
+            .as_ref()
+            .unwrap()
+            .text
+            .trim_end_matches(" stops")
+            .parse()
+            .unwrap();
         // A neutral card has no colour error on a neutral patch: a grey is flagged by its stops alone.
         // (The text is rounded to a tenth, so only the clear cases either side of 0.3 are checked.)
         if stops.abs() >= 0.4 {
@@ -767,14 +787,19 @@ fn the_flagged_patches_are_in_the_warning_colour() {
         }
     }
     let numbers = texts(&b, 0);
-    let mut shown = numbers.iter();
+    // The overall line comes first.
+    let mut shown = numbers.iter().skip(1);
     for cell in &cells {
         let want = if cell.flagged {
             scopecreep::style::STATUS_WARNING_TEXT
         } else {
             scopecreep::style::TEXT_HIGH
         };
-        for _ in 0..(if cell.index >= 18 { 2 } else { 1 }) {
+        for _ in 0..(if cell.number.as_ref().unwrap().colour.is_some() {
+            2
+        } else {
+            1
+        }) {
             assert_eq!(
                 shown.next().unwrap().colour,
                 Some(want),
@@ -799,28 +824,24 @@ fn the_flagged_patches_are_in_the_warning_colour() {
 }
 
 #[test]
-fn small_windows_drop_the_swatch_then_the_number() {
+fn small_windows_drop_the_number_then_the_swatch() {
     let mut b = Bench::new("chart-small");
     b.play(PW, PH, &grey());
     b.chart(true);
     b.drag(MEDIUM.0, MEDIUM.1);
+    // The numbers live in the cell's margin under the window, which is the first thing to run out: the swatch stays.
     let cells = b.views[0].chart_cells(AREA, 1.0);
     assert_eq!(cells.len(), PATCHES);
     assert!(
         cells
             .iter()
-            .all(|c| c.swatch.is_none() && c.number.is_some()),
-        "number only"
+            .all(|c| c.swatch.is_some() && c.number.is_none()),
+        "swatch only"
     );
     assert_eq!(
         texts(&b, 0).len(),
-        PATCHES,
-        "the greys keep their stops and drop the smaller number"
-    );
-    assert!(
-        cells
-            .iter()
-            .all(|c| c.number.as_ref().unwrap().colour.is_none())
+        1,
+        "only the overall line is left of the words"
     );
     b.probe().set_quad(None);
     b.drag(TINY.0, TINY.1);
@@ -828,9 +849,144 @@ fn small_windows_drop_the_swatch_then_the_number() {
         b.views[0].chart_cells(AREA, 1.0).is_empty(),
         "too small for either"
     );
-    assert!(texts(&b, 0).is_empty());
     // The boxes themselves are still drawn.
     assert!(b.drawn(0).is_some());
+}
+
+/// Whether two rectangles (left, top, width, height) share any area.
+fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+#[test]
+fn numbers_never_overlap_each_other_or_a_swatch_or_leave_the_panel_at_typical_sizes() {
+    // A 1920 x 1080 picture at 100 %, the chart over most of it (a typical shot): room for two lines on a grey.
+    let (pw, ph) = (1920u32, 1080u32);
+    let panel = [0.0f32, 0.0, 1920.0, 1080.0];
+    let mut b = Bench::new("chart-layout");
+    b.play(pw, ph, &solid(pw, ph, [0.4, 0.4, 0.4]));
+    b.chart(true);
+    let glyph = scopecreep::style::TYPE_SCALE * 0.6;
+    for (what, from, to, two_lines) in [
+        ("a large chart", [360.0, 160.0], [1560.0, 920.0], true),
+        ("a medium chart", [660.0, 300.0], [1260.0, 700.0], false),
+    ] {
+        b.probe().set_quad(None);
+        // Pointer events carry the Panel's area, which is not the bench's usual one here.
+        let at = |e| b.set.pointer(0, panel, 1.0, e);
+        at(Pointer::Down(from));
+        at(Pointer::Move(midway(from, to)));
+        at(Pointer::Move(to));
+        at(Pointer::Up);
+        b.rig
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let cells = b.views[0].chart_cells(panel, 1.0);
+        assert_eq!(cells.len(), PATCHES, "{what}");
+        let numbers: Vec<_> = cells.iter().filter_map(|c| c.number.as_ref()).collect();
+        assert_eq!(numbers.len(), PATCHES, "{what}: a number for every patch");
+        for (i, n) in numbers.iter().enumerate() {
+            let a = n.backing;
+            for other in &numbers[i + 1..] {
+                assert!(
+                    !overlap(a, other.backing),
+                    "{what}: {a:?} and {:?}",
+                    other.backing
+                );
+            }
+            for cell in &cells {
+                if let Some(swatch) = cell.swatch {
+                    assert!(!overlap(a, swatch), "{what}: {a:?} on swatch {swatch:?}");
+                }
+            }
+            assert!(
+                a[0] >= panel[0]
+                    && a[1] >= panel[1]
+                    && a[0] + a[2] <= panel[0] + panel[2]
+                    && a[1] + a[3] <= panel[1] + panel[3],
+                "{what}: label {a:?} leaves the Panel"
+            );
+            // The text fits its label: the monospaced glyph is 0.6 em wide.
+            // (counted in characters: the delta E sign is two bytes).
+            assert!(
+                n.text.chars().count() as f32 * glyph <= a[2],
+                "{what}: {n:?}"
+            );
+            // Every number carries its unit, and the full word where it fits.
+            assert!(
+                n.text.ends_with(" stops") || n.text.ends_with(" ΔE"),
+                "{what}: {n:?}"
+            );
+            if let Some(second) = &n.colour {
+                assert!(second.ends_with(" ΔE"), "{what}: {second:?}");
+                assert!(
+                    second.chars().count() as f32 * glyph * 10.0 / scopecreep::style::TYPE_SCALE
+                        <= a[2],
+                    "{what}: {second:?}"
+                );
+            }
+        }
+        // The greys read the stops, then the colour delta E on a second line, where there is room.
+        for cell in cells.iter().filter(|c| c.index >= 18) {
+            let n = cell.number.as_ref().unwrap();
+            assert_eq!(
+                n.colour.is_some(),
+                two_lines,
+                "{what} patch {}",
+                cell.index + 1
+            );
+        }
+        assert!(
+            cells.iter().filter(|c| c.index < 18).all(|c| c
+                .number
+                .as_ref()
+                .unwrap()
+                .colour
+                .is_none())
+        );
+    }
+}
+
+#[test]
+fn a_label_too_narrow_for_the_word_shortens_stops_to_st_and_then_drops_the_number() {
+    let (pw, ph) = (1920u32, 1080u32);
+    let panel = [0.0f32, 0.0, 1920.0, 1080.0];
+    let mut b = Bench::new("chart-st");
+    b.play(pw, ph, &solid(pw, ph, [0.4, 0.4, 0.4]));
+    b.chart(true);
+    // The monospaced glyph is 0.6 em wide: "-0.4 stops" is ten of them, "-0.4 st" seven, "1.3 ΔE" six.
+    let glyph = scopecreep::style::TYPE_SCALE * 0.6;
+    for (what, width, grey_ends, colours) in [
+        ("room for the word", 600.0f32, " stops", true),
+        ("only for the short unit", 420.0, " st", true),
+        ("for neither", 300.0, "", false),
+    ] {
+        b.probe().set_quad(None);
+        let (from, to) = ([700.0f32, 300.0], [700.0 + width, 300.0 + width]);
+        let at = |e| b.set.pointer(0, panel, 1.0, e);
+        at(Pointer::Down(from));
+        at(Pointer::Move(midway(from, to)));
+        at(Pointer::Move(to));
+        at(Pointer::Up);
+        b.rig
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let cells = b.views[0].chart_cells(panel, 1.0);
+        for cell in &cells {
+            let grey = cell.index >= 18;
+            match (&cell.number, grey, colours) {
+                (Some(n), true, _) => {
+                    assert!(n.text.ends_with(grey_ends), "{what}: {n:?}");
+                    assert!(n.text.chars().count() as f32 * glyph <= n.backing[2]);
+                }
+                (Some(n), false, true) => assert!(n.text.ends_with(" ΔE"), "{what}: {n:?}"),
+                (None, _, false) | (None, true, true) if grey_ends.is_empty() => {}
+                (n, ..) => panic!("{what}: patch {} has {n:?}", cell.index + 1),
+            }
+        }
+    }
 }
 
 #[test]

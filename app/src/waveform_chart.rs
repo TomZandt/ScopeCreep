@@ -9,16 +9,15 @@
 //! the colourist knows which way to move before the lines are close enough to read.
 use crate::chart_mode::ChartMode;
 use crate::chart_quad::{ChartProbe, Quad, window_corners};
-use crate::chart_reference::{ChartError, ChartTargets, Edition, FIRST_GREY, STOPS_TOLERANCE};
+use crate::chart_reference::{
+    ChartError, ChartTargets, Edition, FIRST_GREY, STOPS_TOLERANCE, Stops, StopsRead,
+};
 use crate::colour_setup::{ColourSetup, Levels};
 use crate::display::PanelId;
 use crate::vectorscope_chart::{ChartState, MODE_SETTING};
 
 /// The grey patches the Waveform plots: 19 to 24, the chart's bottom row.
 pub const GREYS: std::ops::RangeInclusive<usize> = FIRST_GREY..=crate::chart_quad::PATCHES;
-
-/// Neutral 5, the patch whose exposure the note reports (middle grey on the chart).
-pub const NEUTRAL_FIVE: usize = 22;
 
 /// Whether a Panel's settings have the Chart chip on.
 pub fn is_on(settings: &crate::settings::Settings) -> bool {
@@ -53,6 +52,8 @@ pub struct Drawn {
     pub targets: ChartTargets,
     pub quad: Quad,
     pub share: f64,
+    /// What the greys' stops mean.
+    pub meaning: Stops,
 }
 
 /// The targets of one set of inputs are kept: they depend only on the chart edition, the Colour Setup and the
@@ -109,6 +110,7 @@ impl Seat {
                 targets: targets.clone(),
                 quad,
                 share,
+                meaning: mode.stops(),
             })),
             Err(ChartError::Unsupported(why)) => {
                 View::Message(ChartState::Unsupported(why.clone()).message())
@@ -140,23 +142,36 @@ impl Drawn {
             .collect()
     }
 
-    /// Exposure of neutral 5 against its fixed reference, in stops (negative under), from what the chart probe
-    /// last read. `None` until it has read the patch.
-    pub fn stops(&self, probe: &ChartProbe) -> Option<f64> {
-        let measured = probe.readings()?[NEUTRAL_FIVE - 1]?.rgb;
-        self.targets.stops(NEUTRAL_FIVE, measured)
+    /// The overall exposure against the fixed references: the median of the six greys' stops (negative under) in
+    /// the meaning chosen, from what the chart probe last read, and whether any grey fell back to display stops.
+    /// A median, so one glared or damaged patch cannot move it; a patch that read nothing is left out. `None`
+    /// until a grey has been read.
+    pub fn stops(&self, probe: &ChartProbe) -> Option<StopsRead> {
+        let readings = probe.readings()?;
+        let reads: Vec<StopsRead> = GREYS
+            .filter_map(|n| {
+                let rgb = readings[n - 1]?.rgb;
+                self.targets.stops_in(n, rgb, self.meaning)
+            })
+            .collect();
+        Some(StopsRead {
+            stops: crate::vectorscope_chart::median(reads.iter().map(|r| r.stops))?,
+            fell_back: reads.iter().any(|r| r.fell_back),
+        })
     }
 }
 
-/// The plain words for an exposure `stops` off (negative under): nothing within the tolerance.
-pub fn exposure_note(stops: f64) -> Option<String> {
+/// The plain words for an exposure `read` off (negative under): nothing within the tolerance.
+pub fn exposure_note(read: StopsRead) -> Option<String> {
+    let stops = read.stops;
     if !stops.is_finite() || stops.abs() <= STOPS_TOLERANCE {
         return None;
     }
     Some(format!(
-        "Exposure about {:.1} stops {}",
+        "Exposure about {:.1} stops {}{}",
         stops.abs(),
-        if stops < 0.0 { "under" } else { "over" }
+        if stops < 0.0 { "under" } else { "over" },
+        if read.fell_back { " (screen)" } else { "" }
     ))
 }
 
@@ -166,17 +181,18 @@ mod tests {
 
     #[test]
     fn the_note_is_silent_within_the_tolerance_and_plain_beyond_it() {
-        assert_eq!(exposure_note(0.0), None);
-        assert_eq!(exposure_note(0.3), None);
-        assert_eq!(exposure_note(-0.29), None);
+        let read = |stops, fell_back| StopsRead { stops, fell_back };
+        assert_eq!(exposure_note(read(0.0, false)), None);
+        assert_eq!(exposure_note(read(0.3, false)), None);
+        assert_eq!(exposure_note(read(-0.29, false)), None);
         assert_eq!(
-            exposure_note(-0.6).as_deref(),
+            exposure_note(read(-0.6, false)).as_deref(),
             Some("Exposure about 0.6 stops under")
         );
         assert_eq!(
-            exposure_note(1.04).as_deref(),
-            Some("Exposure about 1.0 stops over")
+            exposure_note(read(1.04, true)).as_deref(),
+            Some("Exposure about 1.0 stops over (screen)")
         );
-        assert_eq!(exposure_note(f64::NAN), None);
+        assert_eq!(exposure_note(read(f64::NAN, false)), None);
     }
 }

@@ -191,11 +191,12 @@ impl PictureView {
 
     /// The 24 patches as the Vectorscope's Chart mode reads them (the targets of the chosen edition in the Colour
     /// Setup, what each window measured, delta E and the flagged worst), `None` until they are ready.
-    fn chart_shown(&self) -> Option<Vec<PatchShown>> {
+    fn chart_ready(&self) -> Option<Box<crate::vectorscope_chart::Ready>> {
         let (mode, probe) = self.chart()?;
         let config = ChartConfig {
             on: true,
             edition: mode.edition(),
+            stops: mode.stops(),
             share: probe.window_share(),
             setup: self.setup.lock().unwrap().clone(),
         };
@@ -210,6 +211,11 @@ impl PictureView {
         else {
             return None;
         };
+        Some(ready)
+    }
+
+    fn chart_shown(&self) -> Option<Vec<PatchShown>> {
+        let ready = self.chart_ready()?;
         Some(
             (0..crate::chart_quad::PATCHES)
                 .map(|i| PatchShown {
@@ -233,7 +239,15 @@ impl PictureView {
         ) else {
             return Vec::new();
         };
-        chart_overlay::cells(&chart, &shown, &mapping, scale)
+        let share = self.chart().map_or(0.5, |(_, probe)| probe.window_share());
+        chart_overlay::cells(&chart, &shown, &mapping, share, scale)
+    }
+
+    /// The overall readout on the chart: the median exposure of the greys, the median colour delta E of the
+    /// colours and the median grey cast, in one line. `None` while there is no chart, no reading, or Chart mode is
+    /// off here.
+    pub fn chart_overall(&self) -> Option<String> {
+        self.chart_ready()?.overall_text()
     }
 
     /// Chart mode is on here and no chart is drawn yet: the Panel says to draw one.
@@ -282,6 +296,16 @@ impl PictureView {
         let mut flat = self.flat.lock().unwrap();
         // The swatches go under the chart's lines, so the boxes stay clear on top of them.
         let mut shapes = chart_overlay::cell_shapes(&self.chart_cells(area, scale), scale);
+        if self.chart_overall().is_some() {
+            let [l, t, w, h] = chart_overlay::prompt_band(area, scale);
+            shapes.insert(
+                0,
+                (
+                    [[l, t], [l + w, t], [l + w, t + h], [l, t + h]],
+                    crate::style::rgba(crate::style::SURFACE_WINDOW),
+                ),
+            );
+        }
         shapes.extend(chart_overlay::shapes(&chart, scale));
         flat.set_shapes(surface, &shapes);
         let [l, t, w, h] = mapping.visible();
@@ -378,7 +402,17 @@ impl Display for PictureView {
         if self.awaiting_chart() {
             return vec![chart_overlay::prompt_text(area, scale)];
         }
-        chart_overlay::cell_texts(&self.chart_cells(area, scale))
+        let mut texts = Vec::new();
+        if let Some(overall) = self.chart_overall() {
+            let mut line = chart_overlay::prompt_text(area, scale);
+            line.text = overall;
+            texts.push(line);
+        }
+        texts.extend(chart_overlay::cell_texts(
+            &self.chart_cells(area, scale),
+            scale,
+        ));
+        texts
     }
 
     fn configure(&self, context: &DisplayContext) {

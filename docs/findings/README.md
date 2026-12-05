@@ -128,6 +128,7 @@ What we learned by testing, kept in the repo so it isn't lost when an issue thre
 | [303](303-two-gpus-and-the-sender.md) | Why did the Sender fail on a PC with two NVIDIA cards, and what fixed it? |
 | [313](313-white-balance-readout.md) | Should ScopeCreep have a white balance readout with a picker, and what should it show? |
 | [325](325-neutrals-cast.md) | Does Neutrals' Cast mode show which way the darks and highlights lean, and what amplification reads well? (also #324: zoom, pan and Link on Neutrals) |
+| [331](331-waveform-chart-mode.md) | Waveform Chart mode and the shared Chart chip: scene and display stops are not a bigger and a smaller number (ACES 2.0 both compresses and expands), table inversion recovers the exposure change to 0.01 stop, medians shrug off a glared patch, and the label sizes at which numbers fit |
 | [332](332-attach-on-launch.md) | Why an app started with Resolve parked on a frame shows nothing, and the scripting nudge that fixes it |
 | [review-milestone-2](review-milestone-2.md) | Milestone 2 code review: what the review found in the integration branch, what was fixed and what was left, with the tests that pin it |
 

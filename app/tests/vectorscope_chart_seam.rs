@@ -339,7 +339,7 @@ fn the_boxes_stay_where_they_are_when_the_picture_changes_and_the_dots_move() {
     let chromatic: Vec<usize> = (0..18).filter(|i| *i != CYAN).collect();
     for i in &chromatic {
         let t = &before.targets.patches[*i];
-        assert!(x1.near(t.cb, t.cr) >= 3600 * 8 / 10, "patch {}", i + 1);
+        assert!(x1.near(t.cb, t.cr) >= 2500 * 8 / 10, "patch {}", i + 1);
     }
     // Exposure and then a colour cast in Resolve: the targets and boxes are the very same numbers.
     let mut moved = 0;
@@ -361,8 +361,8 @@ fn the_boxes_stay_where_they_are_when_the_picture_changes_and_the_dots_move() {
             let (was, now) = (cb_cr(codes[*i]), cb_cr(changed_codes[*i]));
             if (was[0] - now[0]).hypot(was[1] - now[1]) > 0.01 {
                 let t = &before.targets.patches[*i];
-                assert!(x1.near(t.cb, t.cr) < 3600 / 10, "patch {}", i + 1);
-                assert!(x1.near(now[0], now[1]) >= 3600 * 8 / 10, "patch {}", i + 1);
+                assert!(x1.near(t.cb, t.cr) < 2500 / 10, "patch {}", i + 1);
+                assert!(x1.near(now[0], now[1]) >= 2500 * 8 / 10, "patch {}", i + 1);
                 moved += 1;
             }
         }

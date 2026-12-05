@@ -9,7 +9,9 @@
 //! until they drop into the holes.
 use crate::chart_mode::ChartMode;
 use crate::chart_quad::{ChartProbe, PATCHES};
-use crate::chart_reference::{ChartError, ChartTargets, Edition, FIRST_GREY, STOPS_TOLERANCE};
+use crate::chart_reference::{
+    ChartError, ChartTargets, Edition, FIRST_GREY, STOPS_TOLERANCE, Stops,
+};
 use crate::colour_setup::ColourSetup;
 use crate::display::PanelId;
 use crate::settings::{Amount, Choice, SettingDef};
@@ -19,6 +21,43 @@ use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
 pub const MODE_SETTING: &str = "chart";
 pub const EDITION_SETTING: &str = "chart-edition";
 pub const WINDOW_SETTING: &str = "chart-window";
+pub const STOPS_SETTING: &str = "chart-stops";
+
+/// What a grey's stops mean, in few words: the first is the default (ADR 0065).
+pub const STOPS_CHOICES: [Choice; 2] = [
+    Choice {
+        value: "scene",
+        text: "Scene: the exposure to dial in",
+    },
+    Choice {
+        value: "display",
+        text: "Display: the light on the screen",
+    },
+];
+
+/// The stops a setting's stored value means; anything else is Scene.
+pub fn stops_from(value: Option<&str>) -> Stops {
+    match value {
+        Some("display") => Stops::Display,
+        _ => Stops::Scene,
+    }
+}
+
+/// The middle value of `values` (the mean of the two middle ones for an even count); `None` for none. A median, not
+/// a mean, so one glared or damaged patch cannot move it.
+pub fn median(values: impl IntoIterator<Item = f64>) -> Option<f64> {
+    let mut v: Vec<f64> = values.into_iter().filter(|x| x.is_finite()).collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = v.len();
+    Some(if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    })
+}
 
 /// The Chart chip's setting, the same on the Vectorscope, the Waveform and the Channel Viewer (#331): Chart mode is
 /// one switch, so a choice made on any of the three is made on all of them ([`crate::display::DisplaySet::choose`]).
@@ -98,6 +137,8 @@ pub const FLAGGED: usize = 3;
 pub struct ChartConfig {
     pub on: bool,
     pub edition: Edition,
+    /// What the greys' stops mean.
+    pub stops: Stops,
     /// The share (0 to 1) of each patch that is sampled.
     pub share: f64,
     /// The project's Colour Setup (`None`: not known, so as-sent Rec.709 is assumed, as every display assumes).
@@ -109,6 +150,7 @@ impl Default for ChartConfig {
         ChartConfig {
             on: false,
             edition: Edition::Classic,
+            stops: Stops::Scene,
             share: WINDOW_AMOUNT.default as f64 / 100.0,
             setup: None,
         }
@@ -120,6 +162,7 @@ impl ChartConfig {
         ChartConfig {
             on: get(MODE_SETTING).as_deref() == Some("on"),
             edition: edition_from(get(EDITION_SETTING).as_deref()),
+            stops: stops_from(get(STOPS_SETTING).as_deref()),
             share: WINDOW_AMOUNT.read(get(WINDOW_SETTING).as_deref()) as f64 / 100.0,
             setup,
         }
@@ -153,6 +196,15 @@ pub struct Ready {
     /// Exposure error in stops of the greys (patches 19 to 24); `None` for the colours and unread windows. A grey
     /// carries this and its colour delta E.
     pub stops: [Option<f64>; PATCHES],
+    /// A grey's scene stops could not be found (the light is beyond what the Output shows or below what it
+    /// keeps): its display stops are given, and the readout says so.
+    pub stops_fell_back: bool,
+    /// The overall readouts: the median of the greys' stops, of the 18 colours' colour-only delta E and of the
+    /// greys' colour delta E (the cast). A median, so one glared or damaged patch cannot move it; a patch that
+    /// read nothing is left out.
+    pub median_stops: Option<f64>,
+    pub median_colour: Option<f64>,
+    pub median_cast: Option<f64>,
     /// Half the side of each patch's target box, in Cb/Cr.
     pub box_half: [f64; PATCHES],
     /// The worst few that are beyond their tolerance.
@@ -161,6 +213,36 @@ pub struct Ready {
     pub measured: [Option<[f64; 3]>; PATCHES],
     /// Pixels in the windows that were read, for the trace's brightness.
     pub window_pixels: u32,
+}
+
+impl Ready {
+    /// The overall readout on the chart in the Channel Viewer: one line, the median exposure of the greys in stops
+    /// (signed), the median colour delta E of the colours and the median cast of the greys. `None` when no patch
+    /// read anything.
+    pub fn overall_text(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(s) = self.median_stops {
+            let tail = if self.stops_fell_back {
+                " (screen)"
+            } else {
+                ""
+            };
+            parts.push(format!(
+                "Exposure {} stops{tail}",
+                crate::chart_overlay::signed_tenths(s)
+            ));
+        }
+        if let Some(c) = self.median_colour {
+            parts.push(format!("Colour {}", crate::chart_overlay::delta_e_text(c)));
+        }
+        if let Some(c) = self.median_cast {
+            parts.push(format!(
+                "Grey cast {}",
+                crate::chart_overlay::delta_e_text(c)
+            ));
+        }
+        (!parts.is_empty()).then(|| parts.join("  ·  "))
+    }
 }
 
 /// The targets of one set of inputs are kept: they depend only on the chart edition, the Colour Setup and the
@@ -227,11 +309,17 @@ impl ChartState {
         let grey = |i: usize| i + 1 >= FIRST_GREY;
         let delta_e: [Option<f64>; PATCHES] =
             std::array::from_fn(|i| measured[i].map(|m| targets.colour_delta_e(i + 1, m)));
-        let stops: [Option<f64>; PATCHES] = std::array::from_fn(|i| {
-            measured[i]
-                .filter(|_| grey(i))
-                .and_then(|m| targets.stops(i + 1, m))
-        });
+        let reads: [Option<crate::chart_reference::StopsRead>; PATCHES] =
+            std::array::from_fn(|i| {
+                measured[i]
+                    .filter(|_| grey(i))
+                    .and_then(|m| targets.stops_in(i + 1, m, inputs.config.stops))
+            });
+        let stops: [Option<f64>; PATCHES] = std::array::from_fn(|i| reads[i].map(|r| r.stops));
+        let stops_fell_back = reads.iter().flatten().any(|r| r.fell_back);
+        let median_stops = median(stops.iter().flatten().copied());
+        let median_colour = median((0..FIRST_GREY - 1).filter_map(|i| delta_e[i]));
+        let median_cast = median((FIRST_GREY - 1..PATCHES).filter_map(|i| delta_e[i]));
         let mut worst: Vec<usize> = (0..PATCHES)
             .filter(|i| delta_e[*i].is_some_and(|d| d > targets.tolerance(i + 1)))
             .collect();
@@ -250,6 +338,10 @@ impl ChartState {
             targets,
             delta_e,
             stops,
+            stops_fell_back,
+            median_stops,
+            median_colour,
+            median_cast,
             box_half,
             flagged,
             measured,
@@ -275,3 +367,31 @@ impl ChartState {
 
 /// Names the Vectorscope's seat in Chart mode: the shared switch and its own Panel id.
 pub type Seat = Option<(ChartMode, PanelId)>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_median_ignores_one_wild_value_where_the_mean_does_not() {
+        // Odd count: the middle one. Even count: the mean of the middle two. Sorted by hand: 1, 2, 3, 4, 100.
+        assert_eq!(median([3.0, 100.0, 1.0, 2.0, 4.0]), Some(3.0));
+        assert_eq!(median([4.0, 1.0, 3.0, 2.0]), Some(2.5));
+        // One glared patch among six greys: the median of 0.1 x5 and 5.0 is 0.1, the mean would be 0.92.
+        assert_eq!(median([0.1, 0.1, 5.0, 0.1, 0.1, 0.1]), Some(0.1));
+        assert_eq!(median([]), None);
+        assert_eq!(
+            median([f64::NAN]),
+            None,
+            "a number that is not one is left out"
+        );
+        assert_eq!(median([-0.4]), Some(-0.4));
+    }
+
+    #[test]
+    fn stops_default_to_scene_and_anything_else_is_scene() {
+        assert_eq!(stops_from(None), Stops::Scene);
+        assert_eq!(stops_from(Some("display")), Stops::Display);
+        assert_eq!(stops_from(Some("rubbish")), Stops::Scene);
+    }
+}
