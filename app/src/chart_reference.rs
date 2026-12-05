@@ -134,6 +134,7 @@ enum Render {
     /// through the Output Conversion's own maths.
     Converted {
         encode: fn(f64) -> f64,
+        decode: fn(f64) -> f64,
         pipeline: Pipeline,
     },
     /// The Feed already is the Output Colour Space: light in the Output's primaries, encoded the way the Output is.
@@ -202,6 +203,9 @@ pub struct ChartTargets {
     /// The scene light of each of the six greys, in the working primaries (for the band either side of a grey's
     /// target).
     grey_lights: Vec<V3>,
+    /// The scene light of all 24 patches in the working primaries, where the recovery of a measured patch's scene
+    /// colour starts from.
+    lights: Vec<V3>,
     /// For each of the six greys, the Output's luminance at a range of scene gains (see [`Self::scene_stops`]).
     scene: Vec<Vec<(f64, f64)>>,
     /// The Output's primaries, to take an Output colour to Lab for delta E.
@@ -271,6 +275,7 @@ impl ChartTargets {
                     Method::FromDwg(_) => (
                         Render::Converted {
                             encode: transfer::di_encode,
+                            decode: transfer::di_decode,
                             pipeline: method.reference(),
                         },
                         output,
@@ -279,6 +284,7 @@ impl ChartTargets {
                     Method::FromAcescct(_) => (
                         Render::Converted {
                             encode: transfer::acescct_encode,
+                            decode: transfer::acescct_decode,
                             pipeline: method.reference(),
                         },
                         output,
@@ -310,6 +316,7 @@ impl ChartTargets {
             patches: targets,
             render,
             grey_lights: (FIRST_GREY..=24).map(|n| lights[n - 1]).collect(),
+            lights: lights.clone(),
             scene: Vec::new(),
             output_primaries,
         };
@@ -445,6 +452,10 @@ impl ChartTargets {
     /// three channels, as an exposure change would) until its luminance is the target's, so only hue and saturation
     /// differ and an exposure change in Resolve leaves it unchanged. Exposure error is the greys' stops
     /// ([`Self::stops`]). A patch with no luminance to scale is compared as it is.
+    ///
+    /// This is exact for an Output that is a scaling of light (a power law or PQ after a matrix: Rec.709, DaVinci
+    /// Wide Gamut, P3, Rec.2020, PQ). Through ACES 2.0 it is not, so [`Self::colour_delta_es`] undoes the exposure
+    /// in scene space first; this is what it falls back to.
     pub fn colour_delta_e(&self, number: usize, measured: V3) -> f64 {
         let target = self.patches[number - 1].output;
         let light = measured.map(|c| self.render.decode(c));
@@ -507,6 +518,133 @@ impl ChartTargets {
     }
 }
 
+/// Newton's method gives up after this many steps, and a patch whose Output code is this close to the display's
+/// ceiling or floor is taken as clipped.
+const INVERSE_STEPS: usize = 60;
+const CLIP_MARGIN: f64 = 1e-6;
+
+fn det3(m: [[f64; 3]; 3]) -> f64 {
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+}
+
+/// `a * x = b` by Cramer's rule, `None` when `a` is singular.
+fn solve3(a: [[f64; 3]; 3], b: V3) -> Option<V3> {
+    let det = det3(a);
+    if det.abs() < 1e-14 {
+        return None;
+    }
+    Some(std::array::from_fn(|k| {
+        let mut m = a;
+        for (row, value) in m.iter_mut().zip(b) {
+            row[k] = value;
+        }
+        det3(m) / det
+    }))
+}
+
+impl ChartTargets {
+    /// The exposure of the chart in scene stops: the median of the greys' scene stops (a median, so a glared or
+    /// damaged grey cannot move it). `None` when no grey has a scene reading, which the screen stops it falls back
+    /// to are not (those are not what Resolve's Offset dials).
+    pub fn chart_exposure(&self, measured: &[Option<V3>]) -> Option<f64> {
+        crate::vectorscope_chart::median(
+            (FIRST_GREY..=24)
+                .filter_map(|n| measured.get(n - 1).copied().flatten().map(|m| (n, m)))
+                .filter_map(|(n, m)| self.stops_in(n, m, Stops::Scene))
+                .filter(|read| !read.fell_back)
+                .map(|read| read.stops),
+        )
+    }
+
+    /// The colour delta E 2000 of all 24 patches (`None` for a patch that was not measured), each on colour alone and
+    /// unmoved by the chart's exposure (ADR 0065, "Colour does not move with exposure").
+    ///
+    /// Through ACES 2.0 a stop of exposure is not a scaling of the Output's light: its tone scale acts on lightness,
+    /// its chroma compression and gamut mapping depend on lightness, so the same colour comes out less saturated
+    /// brighter. Scaling the display light until its luminance matches therefore leaves the colour moving. So the
+    /// exposure is undone where it was applied: the one gain on scene light the greys read
+    /// ([`Self::chart_exposure`]) is divided out of each measured patch's recovered scene colour, the result goes
+    /// forward through the same Output Conversion, and that is compared with the fixed target (luminance matched as
+    /// before, so it stays colour only). A pure exposure change then leaves every number where it was, and a real
+    /// cast still shows. Where the scene colour cannot be recovered (a patch clipped at the display's ceiling or
+    /// floor, no solution found, or no grey to read the exposure from) the patch is [`Self::colour_delta_e`], the
+    /// scaling of display light, which is exact for every Output that is a scaling of light.
+    pub fn colour_delta_es(&self, measured: &[Option<V3>]) -> Vec<Option<f64>> {
+        let exposure = self.chart_exposure(measured);
+        (1..=24)
+            .map(|n| {
+                let m = measured.get(n - 1).copied().flatten()?;
+                Some(self.colour_delta_e_at(n, m, exposure))
+            })
+            .collect()
+    }
+
+    /// [`Self::colour_delta_e`], with the chart's exposure (scene stops) undone in scene space first when it is known
+    /// and the Output Conversion is not a scaling of light.
+    pub fn colour_delta_e_at(&self, number: usize, measured: V3, exposure: Option<f64>) -> f64 {
+        match exposure.and_then(|stops| self.undo_exposure(number, measured, stops)) {
+            Some(undone) => self.colour_delta_e(number, undone),
+            None => self.colour_delta_e(number, measured),
+        }
+    }
+
+    /// The Output colour patch `number` would have if the chart were `stops` lower in scene exposure: the scene colour
+    /// that gives `measured` through the Output Conversion (found by Newton's method on the forward maths, from the
+    /// patch's own scene colour at that exposure, so no per-transform inverse is needed), divided by the gain, and
+    /// forward again. `None` unless the Output is ACES 2.0 and the colour was recovered cleanly.
+    fn undo_exposure(&self, number: usize, measured: V3, stops: f64) -> Option<V3> {
+        let Render::Converted {
+            encode,
+            decode,
+            pipeline: pipeline @ Pipeline::Aces2(_),
+        } = &self.render
+        else {
+            return None;
+        };
+        if measured
+            .iter()
+            .any(|c| !c.is_finite() || *c >= 1.0 - CLIP_MARGIN || *c <= CLIP_MARGIN)
+        {
+            return None;
+        }
+        let gain = 2f64.powf(stops);
+        let mut x = self.lights[number - 1].map(|l| encode(l * gain));
+        for _ in 0..INVERSE_STEPS {
+            let at = pipeline.apply(x);
+            let residual = [
+                at[0] - measured[0],
+                at[1] - measured[1],
+                at[2] - measured[2],
+            ];
+            if residual.iter().all(|r| r.abs() < 1e-9) {
+                let scene = x.map(decode);
+                return Some(pipeline.apply(scene.map(|l| encode(l / gain))));
+            }
+            let mut jacobian = [[0.0; 3]; 3];
+            for k in 0..3 {
+                let h = 1e-5;
+                let (mut up, mut down) = (x, x);
+                up[k] += h;
+                down[k] -= h;
+                let (fu, fd) = (pipeline.apply(up), pipeline.apply(down));
+                for j in 0..3 {
+                    jacobian[j][k] = (fu[j] - fd[j]) / (2.0 * h);
+                }
+            }
+            let step = solve3(jacobian, residual)?;
+            for k in 0..3 {
+                x[k] -= step[k];
+            }
+            if x.iter().any(|v| !v.is_finite()) {
+                return None;
+            }
+        }
+        None
+    }
+}
+
 /// How far apart X-Rite's two editions put patch `number` (1 to 24), in delta E 2000: the doubt in the reference
 /// itself, which a target box is never drawn tighter than.
 pub fn edition_doubt(number: usize) -> f64 {
@@ -565,7 +703,9 @@ impl Render {
     /// Output code values of linear light in the working primaries.
     fn output(&self, light: V3) -> V3 {
         match self {
-            Render::Converted { encode, pipeline } => pipeline.apply(light.map(encode)),
+            Render::Converted {
+                encode, pipeline, ..
+            } => pipeline.apply(light.map(encode)),
             Render::AsSent { encoding } => light.map(|l| encoding.encode(l)),
         }
     }

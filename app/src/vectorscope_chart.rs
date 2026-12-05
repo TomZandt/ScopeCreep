@@ -322,8 +322,8 @@ impl ChartState {
         let measured: [Option<[f64; 3]>; PATCHES] =
             std::array::from_fn(|i| readings[i].map(|r| r.rgb));
         let grey = |i: usize| i + 1 >= FIRST_GREY;
-        let delta_e: [Option<f64>; PATCHES] =
-            std::array::from_fn(|i| measured[i].map(|m| targets.colour_delta_e(i + 1, m)));
+        let colour = targets.colour_delta_es(&measured);
+        let delta_e: [Option<f64>; PATCHES] = std::array::from_fn(|i| colour[i]);
         let reads: [Option<crate::chart_reference::StopsRead>; PATCHES] =
             std::array::from_fn(|i| {
                 measured[i]

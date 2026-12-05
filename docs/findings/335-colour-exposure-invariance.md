@@ -1,0 +1,10 @@
+# #335: colour delta E and exposure in ACES 2.0
+
+Found by test on 2026-12-05 (the app's f64 maths on a synthetic ColorChecker, and the GPU's Output Conversion at the Feed seam; nothing here was measured in Resolve). Full reasoning and sources: [research note](../research/colour-delta-e-exposure-invariance.md), decision: [ADR 0065](../adr/0065-the-vectorscope-chart-mode-uses-x-rites-published-colorchecker-classic-and-legacy-values.md), "Colour does not move with exposure, in ACES too".
+
+- **The earlier colour number (display light scaled to the target's luminance) was not exposure-invariant through ACES 2.0 at all.** A chart with a small cast (median 0.64 dE at nominal) read 2.39, 1.72, 0.64, 2.48 and 6.08 dE at -2, -1, 0, +1 and +2 stops (ACES 2.0 to Rec.709), the worst single patch moving 7.5 dE; to P3-D65 up to 7.5 and to Rec.2100 PQ 1000 nit up to 4.5. The user's real run (1.0 to 2.9 under +1 stop) is that. The cause is ACES 2.0's lightness-dependent chroma and gamut compression; the earlier "shifts slightly by design" was wrong.
+- **Undoing the exposure in scene space fixes it.** The same chart reads 0.65 dE at every exposure from -2 to +2 stops (per patch under 0.001 dE for unclipped patches; the 18-colour median within 0.14 dE even with a clipped patch), to P3-D65 and PQ 1000 nit too. DaVinci Wide Gamut and Rec.709 were already exact and are unchanged.
+- **Rendering the target at the measured exposure instead does not work**: it moves up to 3.9 dE even in DaVinci Wide Gamut, because the delta E of a cast is not the same at every lightness.
+- **A patch at the display's ceiling cannot be undone**: orange (patch 7) at +2 stops through ACES 2.0 to Rec.709 has its red at 1.0, which carries no information about the scene; it reads the earlier number.
+- **The app's "DaVinci Wide Gamut with tone mapping" is the same maths as without** (the Colour Setup is labelled approximated: tone mapping not applied), so it is exact.
+- **Only a person in Resolve can say** whether a real chart's Colour readout stays within about 0.3 dE under a +1 stop CDL offset on the node.
