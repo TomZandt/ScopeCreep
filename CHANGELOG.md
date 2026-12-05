@@ -12,6 +12,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Neutrals and Gamut Warning zoom, pan and Link like the other picture Panels (#324): the wheel zooms from Fit to 400 %, a middle-drag pans, and the view block at the right of the title bar shows the zoom and Link, so Neutrals can follow the Channel Viewer when it is zoomed in on a card. Zoom is not saved; Link is remembered as for the others.
 
 ### Fixed
+- Starting the app while Resolve is parked on a frame now shows that frame within about a second, without pressing play and stop: the app asks Resolve by script to render the frame it is on (twice at most per Feed, never during playback).
 - With the playhead paused on one frame, dragging a grading control in Resolve (Temp, Offset) now updates the picture and scopes while you drag, not only when you stop.
 
 ### Changed
