@@ -1090,8 +1090,11 @@ impl Waveform {
     }
 
     /// The two labels Chart mode puts by its target boxes: the white point (grey 19) and the black point (grey 24),
-    /// each over its box in the scale's own unit. A label that would leave the plot, or be wider than its patch's
-    /// column, is left out.
+    /// each beside its box in the scale's own unit, at the height of the reference tick. The trace of a grey can be
+    /// anywhere in its own columns, so a label over or under the box is covered the moment the grey is off target:
+    /// it goes in the clear space at the side of its box instead (outside the chart's greys when there is room,
+    /// else in the gap towards its neighbour), and only with no such room over or under the box, as before. The
+    /// label wears its box's colour: the accent on target, the warning colour beyond the tolerance.
     fn target_labels(
         &self,
         plot: &PlotLayout,
@@ -1105,38 +1108,99 @@ impl Waveform {
         let lines = self.chart_targets(columns);
         let last = *waveform_chart::GREYS.end();
         let first = *waveform_chart::GREYS.start();
+        let margin = crate::style::CHART_BOX_MARGIN * scale;
+        let pad = crate::style::SPACE_CHART_CELL_PAD * scale;
+        // Where each grey's box sits across the plot, margin included.
+        let spans: Vec<(usize, f32, f32)> = lines
+            .iter()
+            .map(|l| {
+                (
+                    l.patch,
+                    left + l.left * width - margin,
+                    left + l.right * width + margin,
+                )
+            })
+            .collect();
         lines
             .iter()
             .filter(|l| l.patch == first || l.patch == last)
             .filter_map(|l| {
                 let text = unit.value_text(l.code as f64, measurement.levels, measurement.space);
                 let half_min = crate::style::CHART_BOX_MIN_HEIGHT * scale / 2.0;
-                let [_, plot_top, _, plot_height] = plot.plot();
+                let [_, plot_top, plot_width, plot_height] = plot.plot();
                 let y_of =
                     |code: f32| plot_top + plot_height - (code + 0.5) / CODES as f32 * plot_height;
                 let box_top = y_of(l.high).min(y_of(l.code) - half_min);
                 let box_bottom = y_of(l.low).max(y_of(l.code) + half_min);
-                let gap = line / 2.0 + crate::style::SPACE_CHART_CELL_PAD * scale;
-                // Under the box (a grey that is over its target sits above it); over it where there is no room below.
-                let middle = if box_bottom + gap + line / 2.0 <= plot_top + plot_height {
-                    box_bottom + gap
+                // The advance is the scale font's, with the room a monospaced face needs.
+                let wanted = text.chars().count() as f32 * crate::style::SPACE_CHAR_WIDTH * scale;
+                let colour = Some(if l.flagged {
+                    crate::style::STATUS_ERROR_TEXT
                 } else {
-                    box_top - gap
+                    crate::accent::current().text()
+                });
+                let (own_left, own_right) =
+                    spans.iter().find(|s| s.0 == l.patch).map(|s| (s.1, s.2))?;
+                // The clear room each side: out to the nearest other box or the plot's edge.
+                let room_left = own_left
+                    - spans
+                        .iter()
+                        .filter(|s| s.0 != l.patch && s.2 <= own_left + 0.5)
+                        .map(|s| s.2)
+                        .fold(left, f32::max);
+                let room_right = spans
+                    .iter()
+                    .filter(|s| s.0 != l.patch && s.1 >= own_right - 0.5)
+                    .map(|s| s.1)
+                    .fold(left + plot_width, f32::min)
+                    - own_right;
+                let side = if room_left >= room_right {
+                    (room_left >= wanted + 2.0 * pad).then_some(own_left - pad - wanted)
+                } else {
+                    (room_right >= wanted + 2.0 * pad).then_some(own_right + pad)
                 };
-                let column =
-                    (l.right - l.left) * width + 2.0 * crate::style::CHART_BOX_MARGIN * scale;
-                let wanted = text.chars().count() as f32 * SCALE_SIZE * scale * 0.6;
+                if let Some(from) = side {
+                    // Level with the reference tick, kept whole inside the plot.
+                    let middle = y_of(l.code)
+                        .max(plot_top + line / 2.0)
+                        .min(plot_top + plot_height - line / 2.0);
+                    return Some(crate::display::ScaleText {
+                        text,
+                        left: from,
+                        top: middle,
+                        width: wanted,
+                        right_aligned: false,
+                        centred: true,
+                        colour,
+                        small: true,
+                    });
+                }
+                // No clear side: over or under the box, on the side the grey's trace is not (a grey that read under
+                // its target has its trace below the box, so the label goes above; one that read over, below), and
+                // on the other side where there is no room. Only when it is no wider than its patch's column.
+                let gap = line / 2.0 + pad;
+                let below = box_bottom + gap;
+                let above = box_top - gap;
+                let fits_below = below + line / 2.0 <= plot_top + plot_height;
+                let fits_above = above - line / 2.0 >= top;
+                let middle = match l.stops {
+                    Some(s) if s < 0.0 && fits_above => above,
+                    Some(s) if s > 0.0 && fits_below => below,
+                    _ if fits_below => below,
+                    _ => above,
+                };
+                let column = own_right - own_left;
                 (middle - line / 2.0 >= top
                     && middle + line / 2.0 <= plot_top + plot_height
                     && wanted <= column)
-                    .then(|| crate::display::ScaleText {
+                    .then_some(crate::display::ScaleText {
                         text,
-                        left: left + l.left * width - crate::style::CHART_BOX_MARGIN * scale,
+                        left: own_left,
                         top: middle,
                         width: column,
                         right_aligned: false,
                         centred: true,
-                        colour: Some(crate::accent::current().text()),
+                        colour,
                         small: true,
                     })
             })

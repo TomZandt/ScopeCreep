@@ -277,8 +277,8 @@ pub const SPACE_TOOLTIP_GAP: f32 = 6.0;
 /// The chart overlay on the Channel Viewer (#328): the corner handle's square,
 /// how near a press must be to take a handle (a radius), the shortest drag that draws a chart, the weight of the
 /// chart's outline, and the dark halo either side of every line so it reads on a bright patch and a dark one.
-pub const SPACE_CHART_HANDLE: f32 = 10.0;
-pub const SPACE_CHART_HIT: f32 = 12.0;
+pub const SPACE_CHART_HANDLE: f32 = 12.0;
+pub const SPACE_CHART_HIT: f32 = 16.0;
 pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
 pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
 pub const CHART_HALO: f32 = 1.0;
@@ -297,6 +297,9 @@ pub const CHART_TRACE_THICKEN: f32 = 1.0;
 pub const SPACE_CHART_CELL_PAD: f32 = 2.0;
 pub const SPACE_CHART_SWATCH_MIN: f32 = 12.0;
 pub const SPACE_CHART_FLAG_BAR: f32 = 2.0;
+/// A chart label's row is this many times its type size tall (tighter than a line of running text, so two rows fit
+/// the margin of a patch about 110 px across, the size a small chart has when the user zooms in on it, #333).
+pub const CHART_LABEL_LINE: f32 = 1.15;
 pub const SPACE_CHART_PROMPT_PAD: f32 = 8.0;
 /// The smallest half side a target box is drawn with, so a tight tolerance on a small plot is still a box.
 pub const SPACE_CHART_MIN_BOX: f32 = 2.5;

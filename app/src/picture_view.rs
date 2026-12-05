@@ -403,13 +403,16 @@ impl Display for PictureView {
             return vec![chart_overlay::prompt_text(area, scale)];
         }
         let mut texts = Vec::new();
-        if let Some(overall) = self.chart_overall() {
-            let mut line = chart_overlay::prompt_text(area, scale);
-            line.text = overall;
-            if self.chart_ready().is_some_and(|r| r.overall_out()) {
-                line.colour = Some(crate::style::STATUS_ERROR_TEXT);
+        if let Some(ready) = self.chart_ready() {
+            let parts = ready.overall_parts();
+            if !parts.is_empty() {
+                let mut line = chart_overlay::prompt_text(area, scale);
+                line.text = chart_overlay::fit_parts(&parts, line.width, scale);
+                if ready.overall_out() {
+                    line.colour = Some(crate::style::STATUS_ERROR_TEXT);
+                }
+                texts.push(line);
             }
-            texts.push(line);
         }
         texts.extend(chart_overlay::cell_texts(
             &self.chart_cells(area, scale),

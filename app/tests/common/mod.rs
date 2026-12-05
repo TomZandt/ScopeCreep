@@ -256,6 +256,96 @@ pub fn layouts(count: usize, width: u32, height: u32, scale: f32) -> Vec<PanelLa
     cells.iter().map(|c| PanelLayout::new(*c, scale)).collect()
 }
 
+/// A frame (RGBA, bottom row first, as the Feed carries it) with a ColorChecker Classic photographed into the
+/// picture: the chart's four corners at `corners` (picture pixels, top left first and clockwise, so a tilted or
+/// perspective chart is just four points), a warm `wall` behind it, the chart's black frame round its patches, and
+/// a thumb (a skin-coloured ellipse) holding the chart's top edge when `thumb`. `stops` exposes the chart (not the
+/// wall) by that many stops. Returns the pixels and the Output code values of the 24 patches at `stops`, which
+/// are what the chart's windows should read.
+pub fn chart_card(
+    width: u32,
+    height: u32,
+    corners: [[f64; 2]; 4],
+    wall: [f32; 3],
+    stops: f64,
+    thumb: bool,
+) -> (Vec<f32>, Vec<[f64; 3]>) {
+    use scopecreep::chart_quad::{COLUMNS, Quad, ROWS, window_rect};
+    // Kept just inside 0 and 1: a window with clipped pixels reads nothing (cyan is outside Rec.709), and these
+    // cards are about layout, not clipping.
+    let encode = |l: f64| l.clamp(0.002, 0.995).powf(1.0 / 2.4);
+    let gain = 2f64.powf(stops);
+    let codes: Vec<[f64; 3]> = scopecreep::chart_reference::reference_patches(
+        scopecreep::chart_reference::Edition::Classic,
+    )
+    .iter()
+    .map(|p| {
+        let l = p.linear(&scopecreep_accuracy::colour::REC709);
+        [0, 1, 2].map(|c| encode(l[c] * gain))
+    })
+    .collect();
+    let quad = Quad { corners };
+    let homography = quad.homography().expect("a chart quad");
+    let mut pixels = vec![0.0f32; (width * height * 4) as usize];
+    // The thumb: an ellipse across the top edge, reaching just onto the chart's frame.
+    let top = [
+        (corners[0][0] + corners[1][0]) / 2.0,
+        (corners[0][1] + corners[1][1]) / 2.0,
+    ];
+    let span =
+        ((corners[1][0] - corners[0][0]).powi(2) + (corners[1][1] - corners[0][1]).powi(2)).sqrt();
+    let thumb_at = [top[0] + span * 0.12, top[1] - span * 0.145];
+    let thumb_radius = [span * 0.10, span * 0.16];
+    for y in 0..height {
+        for x in 0..width {
+            let p = [x as f64 + 0.5, y as f64 + 0.5];
+            let mut rgb = wall.map(|c| encode(c as f64));
+            if let Some(uv) = homography
+                .unmap(p)
+                .filter(|uv| (0.0..1.0).contains(&uv[0]) && (0.0..1.0).contains(&uv[1]))
+            {
+                // The chart's black frame, then each patch inside its cell (a thin gutter between patches).
+                rgb = [0.03, 0.03, 0.03];
+                for index in 0..COLUMNS * ROWS {
+                    let [l, t, r, b] = window_rect(index, 0.94);
+                    if uv[0] >= l && uv[0] < r && uv[1] >= t && uv[1] < b {
+                        rgb = codes[index];
+                        break;
+                    }
+                }
+            }
+            if thumb {
+                let d = ((p[0] - thumb_at[0]) / thumb_radius[0]).powi(2)
+                    + ((p[1] - thumb_at[1]) / thumb_radius[1]).powi(2);
+                if d < 1.0 {
+                    rgb = [0.80, 0.55, 0.45];
+                }
+            }
+            let at = (((height - 1 - y) * width + x) * 4) as usize;
+            for c in 0..3 {
+                pixels[at + c] = rgb[c] as f32;
+            }
+            pixels[at + 3] = 1.0;
+        }
+    }
+    (pixels, codes)
+}
+
+/// The corners of a chart `size` wide (the chart is 3:2), its middle at `at`, turned by `degrees` and seen with a
+/// little perspective (`squeeze` is how much shorter its right edge is than its left, 0 for none), top left first
+/// and clockwise.
+pub fn chart_corners(at: [f64; 2], size: f64, degrees: f64, squeeze: f64) -> [[f64; 2]; 4] {
+    let (w, h) = (size, size * 2.0 / 3.0);
+    let (s, c) = degrees.to_radians().sin_cos();
+    [
+        [-w / 2.0, -h / 2.0],
+        [w / 2.0, -h / 2.0 * (1.0 - squeeze)],
+        [w / 2.0, h / 2.0 * (1.0 - squeeze)],
+        [-w / 2.0, h / 2.0],
+    ]
+    .map(|p| [at[0] + p[0] * c - p[1] * s, at[1] + p[0] * s + p[1] * c])
+}
+
 /// A frame of one colour (RGBA, as the Feed carries it).
 pub fn solid(width: u32, height: u32, rgb: [f32; 3]) -> Vec<f32> {
     (0..width * height)
