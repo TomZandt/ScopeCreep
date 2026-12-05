@@ -1089,8 +1089,8 @@ impl Waveform {
         }
     }
 
-    /// The two labels Chart mode puts by its target boxes: the white point (grey 19) and the black point (grey 24),
-    /// each beside its box in the scale's own unit, at the height of the reference tick. The trace of a grey can be
+    /// The one label Chart mode puts by a target box: middle grey (neutral 5, patch 22), its fixed target level in
+    /// the scale's own unit, level with the reference tick (the white and black points carry none, #334). The trace of a grey can be
     /// anywhere in its own columns, so a label over or under the box is covered the moment the grey is off target:
     /// it goes in the clear space at the side of its box instead (outside the chart's greys when there is room,
     /// else in the gap towards its neighbour), and only with no such room over or under the box, as before. The
@@ -1106,10 +1106,9 @@ impl Waveform {
         let [left, top, width, _] = plot.plot();
         let line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE;
         let lines = self.chart_targets(columns);
-        let last = *waveform_chart::GREYS.end();
-        let first = *waveform_chart::GREYS.start();
         let margin = crate::style::CHART_BOX_MARGIN * scale;
-        let pad = crate::style::SPACE_CHART_CELL_PAD * scale;
+        let pad =
+            (crate::style::SPACE_CHART_CELL_PAD + crate::style::SPACE_CHART_LABEL_GAP) * scale;
         // Where each grey's box sits across the plot, margin included.
         let spans: Vec<(usize, f32, f32)> = lines
             .iter()
@@ -1123,7 +1122,7 @@ impl Waveform {
             .collect();
         lines
             .iter()
-            .filter(|l| l.patch == first || l.patch == last)
+            .filter(|l| l.patch == waveform_chart::MID_GREY)
             .filter_map(|l| {
                 let text = unit.value_text(l.code as f64, measurement.levels, measurement.space);
                 let half_min = crate::style::CHART_BOX_MIN_HEIGHT * scale / 2.0;
@@ -1177,32 +1176,67 @@ impl Waveform {
                 }
                 // No clear side: over or under the box, on the side the grey's trace is not (a grey that read under
                 // its target has its trace below the box, so the label goes above; one that read over, below), and
-                // on the other side where there is no room. Only when it is no wider than its patch's column.
+                // on the other side where there is no room. Wider than the box's columns when it must be, as long
+                // as it then touches no other box and no trace (each is placed from what its window read).
                 let gap = line / 2.0 + pad;
                 let below = box_bottom + gap;
                 let above = box_top - gap;
-                let fits_below = below + line / 2.0 <= plot_top + plot_height;
-                let fits_above = above - line / 2.0 >= top;
-                let middle = match l.stops {
-                    Some(s) if s < 0.0 && fits_above => above,
-                    Some(s) if s > 0.0 && fits_below => below,
-                    _ if fits_below => below,
-                    _ => above,
+                let order = match l.stops {
+                    Some(s) if s < 0.0 => [above, below],
+                    Some(s) if s > 0.0 => [below, above],
+                    _ => [below, above],
                 };
-                let column = own_right - own_left;
-                (middle - line / 2.0 >= top
-                    && middle + line / 2.0 <= plot_top + plot_height
-                    && wanted <= column)
-                    .then_some(crate::display::ScaleText {
-                        text,
-                        left: own_left,
+                let thick = crate::style::CHART_TRACE_THICKEN * scale + 1.0;
+                // What the glyphs cover (the label's own small size), centred over the box and kept inside the plot.
+                let drawn = text.chars().count() as f32
+                    * crate::style::TYPE_SCALE_SMALL
+                    * crate::style::CHART_GLYPH_ADVANCE
+                    * scale;
+                let middle_x = ((own_left + own_right) / 2.0)
+                    .max(left + drawn / 2.0)
+                    .min(left + plot_width - drawn / 2.0);
+                let across = (middle_x - drawn / 2.0, middle_x + drawn / 2.0);
+                let from = middle_x - wanted / 2.0;
+                order.into_iter().find_map(|middle| {
+                    let (top_edge, bottom_edge) = (middle - line / 2.0, middle + line / 2.0);
+                    let inside = top_edge >= top && bottom_edge <= plot_top + plot_height;
+                    let clear = lines.iter().all(|o| {
+                        let (ol, or) = spans
+                            .iter()
+                            .find(|s| s.0 == o.patch)
+                            .map_or((0.0, 0.0), |s| (s.1, s.2));
+                        let apart = across.1 <= ol || across.0 >= or;
+                        if apart {
+                            return true;
+                        }
+                        let (bt, bb) = if o.patch == l.patch {
+                            (box_top, box_bottom)
+                        } else {
+                            let half = half_min;
+                            (
+                                y_of(o.high).min(y_of(o.code) - half),
+                                y_of(o.low).max(y_of(o.code) + half),
+                            )
+                        };
+                        let off_box = bottom_edge <= bt || top_edge >= bb;
+                        let off_trace = o.read.is_none_or(|r| {
+                            let at = y_of(r);
+                            let reach = half_min + thick;
+                            bottom_edge <= at - reach || top_edge >= at + reach
+                        });
+                        off_box && off_trace
+                    });
+                    (inside && clear).then(|| crate::display::ScaleText {
+                        text: text.clone(),
+                        left: from,
                         top: middle,
-                        width: column,
+                        width: wanted,
                         right_aligned: false,
                         centred: true,
                         colour,
                         small: true,
                     })
+                })
             })
             .collect()
     }

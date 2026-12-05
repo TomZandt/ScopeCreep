@@ -19,6 +19,9 @@ use crate::vectorscope_chart::{ChartState, MODE_SETTING};
 /// The grey patches the Waveform plots: 19 to 24, the chart's bottom row.
 pub const GREYS: std::ops::RangeInclusive<usize> = FIRST_GREY..=crate::chart_quad::PATCHES;
 
+/// Neutral 5, the patch of middle grey (about 18 % reflectance): the one target box that carries a label (#334).
+pub const MID_GREY: usize = 22;
+
 /// Whether a Panel's settings have the Chart chip on.
 pub fn is_on(settings: &crate::settings::Settings) -> bool {
     settings.get(MODE_SETTING).map(String::as_str) == Some("on")
@@ -43,6 +46,9 @@ pub struct TargetLine {
     /// Which way the grey read from its target, when it was read: negative under (its trace is below the box),
     /// positive over (above it). A label that must go over or under its box goes on the side the trace is not.
     pub stops: Option<f32>,
+    /// Where the grey's trace sits (the luma code of what its window read), when it was read: what a label must
+    /// keep clear of in the grey's own columns and in its neighbours'.
+    pub read: Option<f32>,
 }
 
 /// What the Waveform's Chart mode shows now.
@@ -160,6 +166,9 @@ impl Drawn {
                     .and_then(|r| r[number - 1])
                     .and_then(|r| self.targets.stops_in(number, r.rgb, self.meaning))
                     .map(|s| s.stops);
+                let read_code = readings
+                    .and_then(|r| r[number - 1])
+                    .map(|r| code_of(r.rgb) as f32);
                 let flagged = read.is_some_and(|s| s.abs() > STOPS_TOLERANCE);
                 Some(TargetLine {
                     patch: number,
@@ -170,6 +179,7 @@ impl Drawn {
                     high: at(STOPS_TOLERANCE) as f32,
                     flagged,
                     stops: read.map(|s| s as f32),
+                    read: read_code,
                 })
             })
             .collect()
