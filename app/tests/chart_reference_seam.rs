@@ -226,7 +226,7 @@ fn a_chart_reads_delta_e_about_zero_from_aces_2_to_rec2100_pq() {
 
 #[test]
 fn a_stop_of_exposure_in_an_aces_2_project_leaves_the_colour_numbers_where_they_were() {
-    // The user's run (#335): ACES 2.0, ACEScct timeline, Output Rec.709, +1 stop of Offset moved the overall Colour
+    // The user's run (#338): ACES 2.0, ACEScct timeline, Output Rec.709, +1 stop of Offset moved the overall Colour
     // readout from 1.0 to 2.9 while the scene stops read +1.0. Here the GPU's picture of a chart with a small cast
     // at -1, 0 and +1 stops: every colour number within 0.3 delta E of its value at 0 stops (the GPU's f32
     // conversion against the f64 maths), and the median of the 18 colours too.

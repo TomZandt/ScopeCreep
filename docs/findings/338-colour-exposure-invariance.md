@@ -1,4 +1,4 @@
-# #335: colour delta E and exposure in ACES 2.0
+# #338: colour delta E and exposure in ACES 2.0
 
 Found by test on 2026-12-05 (the app's f64 maths on a synthetic ColorChecker, and the GPU's Output Conversion at the Feed seam; nothing here was measured in Resolve). Full reasoning and sources: [research note](../research/colour-delta-e-exposure-invariance.md), decision: [ADR 0065](../adr/0065-the-vectorscope-chart-mode-uses-x-rites-published-colorchecker-classic-and-legacy-values.md), "Colour does not move with exposure, in ACES too".
 

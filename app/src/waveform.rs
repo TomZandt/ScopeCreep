@@ -1090,7 +1090,7 @@ impl Waveform {
     }
 
     /// The one label Chart mode puts by a target box: middle grey (neutral 5, patch 22), its fixed target level in
-    /// the scale's own unit, level with the reference tick (the white and black points carry none, #334). The trace of a grey can be
+    /// the scale's own unit, level with the reference tick (the white and black points carry none, #337). The trace of a grey can be
     /// anywhere in its own columns, so a label over or under the box is covered the moment the grey is off target:
     /// it goes in the clear space at the side of its box instead (outside the chart's greys when there is room,
     /// else in the gap towards its neighbour), and only with no such room over or under the box, as before. The

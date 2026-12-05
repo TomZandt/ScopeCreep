@@ -19,7 +19,7 @@ use crate::vectorscope_chart::{ChartState, MODE_SETTING};
 /// The grey patches the Waveform plots: 19 to 24, the chart's bottom row.
 pub const GREYS: std::ops::RangeInclusive<usize> = FIRST_GREY..=crate::chart_quad::PATCHES;
 
-/// Neutral 5, the patch of middle grey (about 18 % reflectance): the one target box that carries a label (#334).
+/// Neutral 5, the patch of middle grey (about 18 % reflectance): the one target box that carries a label (#337).
 pub const MID_GREY: usize = 22;
 
 /// Whether a Panel's settings have the Chart chip on.

@@ -1,6 +1,6 @@
 # Chart mode: why colour delta E moved with exposure in ACES 2.0, and a metric that does not
 
-Research and numerical comparison for #335 (spec #322), done on 2026-12-05, extending [chart-exposure-colour-and-medians](chart-exposure-colour-and-medians.md) section 2 and [ADR 0065](../adr/0065-the-vectorscope-chart-mode-uses-x-rites-published-colorchecker-classic-and-legacy-values.md). Claims marked *inferred* are not stated by a source; *not found* means no primary source was located and none is asserted. The numbers in section 3 are from the app's own f64 maths on a synthetic chart, not from Resolve.
+Research and numerical comparison for #338 (spec #322), done on 2026-12-05, extending [chart-exposure-colour-and-medians](chart-exposure-colour-and-medians.md) section 2 and [ADR 0065](../adr/0065-the-vectorscope-chart-mode-uses-x-rites-published-colorchecker-classic-and-legacy-values.md). Claims marked *inferred* are not stated by a source; *not found* means no primary source was located and none is asserted. The numbers in section 3 are from the app's own f64 maths on a synthetic chart, not from Resolve.
 
 ## 1. The problem, as the user measured it
 
