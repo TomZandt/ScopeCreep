@@ -125,6 +125,8 @@ impl ScaleBar<'_> {
             width: w,
             right_aligned: false,
             centred: true,
+            colour: None,
+            small: false,
         };
         let end_width = text_width(&end);
         let end_left = left + width - end_width;
@@ -186,6 +188,8 @@ impl ScaleBar<'_> {
                 width: w,
                 right_aligned: false,
                 centred: true,
+                colour: None,
+                small: false,
             });
         }
         kept.sort_by(|a, b| a.left.total_cmp(&b.left));

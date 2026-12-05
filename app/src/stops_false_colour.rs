@@ -316,6 +316,8 @@ impl Geometry {
             width: cell,
             right_aligned: false,
             centred: true,
+            colour: None,
+            small: false,
         };
         if mode == Mode::GreyAndPlusOne {
             return if text_width("18 % grey") + 2.0 * char_width <= cell {
@@ -377,6 +379,8 @@ impl Geometry {
                 width: w,
                 right_aligned: false,
                 centred: true,
+                colour: None,
+                small: false,
             });
         }
         texts
@@ -1012,6 +1016,8 @@ impl Display for StopsFalseColour {
                     width: area[2],
                     right_aligned: false,
                     centred: true,
+                    colour: None,
+                    small: false,
                 })
                 .collect();
         }

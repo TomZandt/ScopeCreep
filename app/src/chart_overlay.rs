@@ -11,8 +11,10 @@
 //! print can be slid and magnified under it without the pins losing their pixels, because the pins are fixed to
 //! the print, not to the glass.
 use crate::chart_quad::{ChartProbe, PATCHES, Point, Quad, window_corners};
+use crate::display::ScaleText;
 use crate::style;
 use crate::zoom::View;
+use scopecreep_accuracy::colour::V3;
 
 /// Where the picture sits on screen: its rectangle in device pixels (running past the Panel when zoomed) and its
 /// size in source pixels.
@@ -292,4 +294,234 @@ fn segment(a: [f32; 2], b: [f32; 2], weight: f32) -> [[f32; 2]; 4] {
         [b[0] - nx, b[1] - ny],
         [a[0] - nx, a[1] - ny],
     ]
+}
+
+/// What the Vectorscope's Chart mode reads for one patch: the colour a perfect patch has (its target), the colour
+/// the window measured, and how far apart they are: delta E on colour alone for a colour patch, exposure in stops
+/// for a grey one. Both colours are Output code values, as the picture shows them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PatchShown {
+    pub reference: V3,
+    pub measured: Option<V3>,
+    pub delta_e: Option<f64>,
+    pub stops: Option<f64>,
+    pub flagged: bool,
+}
+
+impl PatchShown {
+    /// The number written in the patch's window: a signed stops value ("-0.4") for a grey, delta E ("1.3") for a
+    /// colour; `None` when the window read nothing.
+    pub fn text(&self) -> Option<String> {
+        if let Some(stops) = self.stops {
+            // + 0.0 turns a rounded -0.0 into 0.0, so a hair under reads "+0.0".
+            let tenths = (stops * 10.0).round() / 10.0 + 0.0;
+            return Some(format!("{tenths:+.1}"));
+        }
+        self.delta_e.map(|d| format!("{d:.1}"))
+    }
+
+    /// The smaller number beside a grey's stops: its colour delta E (the white-balance cast check).
+    pub fn colour_text(&self) -> Option<String> {
+        self.stops.and(self.delta_e).map(|d| format!("{d:.1}"))
+    }
+}
+
+/// The words on the Channel Viewer while Chart mode is on and no chart is drawn, and the Vectorscope's own for the
+/// same state: one instruction, said the same way in both.
+pub const CHANNEL_VIEWER_PROMPT: &str = "Drag across the chart, corner to corner, to place it";
+pub const VECTORSCOPE_PROMPT: [&str; 2] = [
+    "Drag across the chart in the Channel Viewer,",
+    "corner to corner, to place it",
+];
+
+/// A patch's number: the text, and the dark backing it is read on (left, top, width, height). A grey's has the
+/// stops as `text` and, while the window is wide enough, its colour delta E in `colour` beside it, smaller.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumberDrawn {
+    pub text: String,
+    pub colour: Option<String>,
+    pub backing: [f32; 4],
+}
+
+/// What the overlay puts inside one sample window, in device pixels. Either part is left out when the window is too
+/// small for it to read: the number is kept before the swatch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellDrawn {
+    /// The patch, 0 to 23.
+    pub index: usize,
+    /// The split swatch (left, top, width, height): the reference colour over the measured one.
+    pub swatch: Option<[f32; 4]>,
+    pub reference: V3,
+    pub measured: Option<V3>,
+    pub number: Option<NumberDrawn>,
+    /// A bar along the bottom of a flagged patch's cell (left, top, width, height).
+    pub flag_bar: Option<[f32; 4]>,
+    pub flagged: bool,
+}
+
+/// The size of a sample window on screen: its mean width and height (an edge of the four, either way).
+fn window_size(corners: &[[f32; 2]; 4]) -> [f32; 2] {
+    let length = |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    [
+        (length(corners[0], corners[1]) + length(corners[3], corners[2])) / 2.0,
+        (length(corners[0], corners[3]) + length(corners[1], corners[2])) / 2.0,
+    ]
+}
+
+/// The swatch and delta E number of each of the chart's windows that is on the Panel, at `scale` device pixels per
+/// logical pixel. `shown` is the 24 patches in chart order.
+pub fn cells(
+    chart: &ChartDrawn,
+    shown: &[PatchShown],
+    mapping: &Mapping,
+    scale: f32,
+) -> Vec<CellDrawn> {
+    let pad = style::SPACE_CHART_CELL_PAD * scale;
+    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let text_width = style::SPACE_CHART_TEXT_MIN_WIDTH * scale;
+    let swatch_least = style::SPACE_CHART_SWATCH_MIN * scale;
+    let two_width = style::SPACE_CHART_TWO_NUMBERS_MIN_WIDTH * scale;
+    let bar = (style::SPACE_CHART_FLAG_BAR * scale).round().max(1.0);
+    let mut out = Vec::new();
+    for (index, (corners, patch)) in chart.boxes.iter().zip(shown).enumerate() {
+        let centre = [
+            corners.iter().map(|c| c[0]).sum::<f32>() / 4.0,
+            corners.iter().map(|c| c[1]).sum::<f32>() / 4.0,
+        ];
+        if !mapping.shows(centre) {
+            continue;
+        }
+        let [w, h] = window_size(corners);
+        let (inner_w, inner_h) = (w - 2.0 * pad, h - 2.0 * pad);
+        let left = (centre[0] - inner_w / 2.0).round();
+        let top = (centre[1] - inner_h / 2.0).round();
+        let (inner_w, inner_h) = (inner_w.round(), inner_h.round());
+        let text = patch
+            .text()
+            .filter(|_| inner_w >= text_width && inner_h >= line);
+        let mut swatch = None;
+        let mut number = None;
+        let mut flag_at = top + inner_h;
+        if let Some(text) = text {
+            let room = inner_h - line - pad;
+            let band = if room >= swatch_least && inner_w >= swatch_least {
+                swatch = Some([left, top, inner_w, room.floor()]);
+                [left, top + inner_h - line, inner_w, line]
+            } else {
+                [left, (top + (inner_h - line) / 2.0).round(), inner_w, line]
+            };
+            flag_at = band[1] + band[3];
+            let colour = patch.colour_text().filter(|_| inner_w >= two_width);
+            number = Some(NumberDrawn {
+                text,
+                colour,
+                backing: band,
+            });
+        } else if inner_w >= swatch_least && inner_h >= swatch_least {
+            swatch = Some([left, top, inner_w, inner_h]);
+        }
+        if swatch.is_none() && number.is_none() {
+            continue;
+        }
+        out.push(CellDrawn {
+            index,
+            swatch,
+            reference: patch.reference,
+            measured: patch.measured,
+            number,
+            flag_bar: patch.flagged.then_some([left, flag_at - bar, inner_w, bar]),
+            flagged: patch.flagged,
+        });
+    }
+    out
+}
+
+/// The cells' flat shapes, back to front: a dark halo round each swatch, its two halves, the dark backing of each
+/// number and the flag bar. Drawn under the chart's lines. The numbers themselves are text ([`cell_texts`]).
+pub fn cell_shapes(cells: &[CellDrawn], scale: f32) -> Vec<Shape> {
+    let halo = (style::CHART_HALO * scale).round().max(1.0);
+    let rect = |[l, t, w, h]: [f32; 4]| [[l, t], [l + w, t], [l + w, t + h], [l, t + h]];
+    let dark = style::rgba(style::SURFACE_WINDOW);
+    let shown = |c: V3| {
+        let c = c.map(|v| (v as f32).clamp(0.0, 1.0));
+        [c[0], c[1], c[2], 1.0]
+    };
+    let mut out = Vec::new();
+    for cell in cells {
+        if let Some([l, t, w, h]) = cell.swatch {
+            out.push((
+                rect([l - halo, t - halo, w + 2.0 * halo, h + 2.0 * halo]),
+                dark,
+            ));
+            let half = (h / 2.0).floor();
+            out.push((rect([l, t, w, half]), shown(cell.reference)));
+            let below = cell.measured.map_or(dark, shown);
+            out.push((rect([l, t + half, w, h - half]), below));
+        }
+        if let Some(number) = &cell.number {
+            out.push((rect(number.backing), dark));
+        }
+        if let Some(bar) = cell.flag_bar {
+            out.push((rect(bar), style::rgba(style::STATUS_WARNING)));
+        }
+    }
+    out
+}
+
+/// The numbers of `cells` as scale texts, in the warning colour for a flagged patch. A grey's two numbers share its
+/// band: the stops, larger, in the left three fifths and the colour delta E, smaller, in the rest.
+pub fn cell_texts(cells: &[CellDrawn]) -> Vec<ScaleText> {
+    let mut out = Vec::new();
+    for cell in cells {
+        let Some(number) = cell.number.as_ref() else {
+            continue;
+        };
+        let [left, top, width, height] = number.backing;
+        let colour = Some(if cell.flagged {
+            style::STATUS_WARNING_TEXT
+        } else {
+            style::TEXT_HIGH
+        });
+        let text = |text: &str, left: f32, width: f32, small: bool| ScaleText {
+            text: text.to_string(),
+            left,
+            top: top + height / 2.0,
+            width,
+            right_aligned: false,
+            centred: true,
+            colour,
+            small,
+        };
+        match &number.colour {
+            Some(second) => {
+                let main = (width * 0.6).round();
+                out.push(text(&number.text, left, main, false));
+                out.push(text(second, left + main, width - main, true));
+            }
+            None => out.push(text(&number.text, left, width, false)),
+        }
+    }
+    out
+}
+
+/// The prompt's band across the top of a Panel of content `area` (left, top, width, height, device pixels).
+pub fn prompt_band(area: [f32; 4], scale: f32) -> [f32; 4] {
+    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let pad = style::SPACE_CHART_PROMPT_PAD * scale;
+    [area[0], area[1], area[2], (line + 2.0 * pad).round()]
+}
+
+/// The prompt as a scale text, centred in its band.
+pub fn prompt_text(area: [f32; 4], scale: f32) -> ScaleText {
+    let [left, top, width, height] = prompt_band(area, scale);
+    ScaleText {
+        text: CHANNEL_VIEWER_PROMPT.into(),
+        left,
+        top: top + height / 2.0,
+        width,
+        right_aligned: false,
+        centred: true,
+        colour: Some(style::TEXT_HIGH),
+        small: false,
+    }
 }

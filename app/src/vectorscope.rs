@@ -18,9 +18,9 @@ use crate::skin_tone::SKIN_TONE_LINE_DEGREES;
 use crate::style;
 use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
 use crate::vectorscope_chart::{
-    Cache, ChartConfig, ChartLayout, ChartState, EDITION_CHOICES,
-    EDITION_SETTING as CHART_EDITION_SETTING, Inputs, MODE_SETTING as CHART_SETTING, Seat,
-    WINDOW_AMOUNT, WINDOW_SETTING as CHART_WINDOW_SETTING,
+    Cache, ChartConfig, ChartState, EDITION_CHOICES, EDITION_SETTING as CHART_EDITION_SETTING,
+    Inputs, MODE_SETTING as CHART_SETTING, Seat, WINDOW_AMOUNT,
+    WINDOW_SETTING as CHART_WINDOW_SETTING,
 };
 use std::sync::{Arc, Mutex};
 
@@ -660,7 +660,7 @@ fn measure(@builtin(global_invocation_id) id: vec3<u32>) {
 /// Hue-angle bins for clipping, after the plot's bins.
 const CLIP_BINS: u32 = 720;
 const PARAMS_BYTES: u64 = 128;
-const CHART_UNIFORM_BYTES: u64 = 1184;
+const CHART_UNIFORM_BYTES: u64 = 400;
 const DRAW_UNIFORM_BYTES: u64 = 240;
 
 const DRAW_SHADER: &str = r#"
@@ -674,18 +674,14 @@ struct Placement {
     weights: vec4<f32>,   // luma weights for R, G, B, to turn a position back into a colour, the graticule gain
     join: vec4<f32>,      // the joined pair's divider: 1 on the right edge, -1 on the left, 0 none
     hue_vectors: vec4<f32>, // x: the hue-vector spokes on (1) or off (0)
-    chart: vec4<f32>,     // Chart mode: x on (the bar targets go), y this draw also draws the strip of numbers, z the smallest box half side in device pixels
+    chart: vec4<f32>,     // Chart mode: x on (the bar targets go), z the smallest box half side in device pixels
 };
-// Chart mode's 24 patches: x, y the target's Cb/Cr, z half the box side (Cb/Cr), w 0 none, 1 drawn, 2 drawn and flagged;
-// the reference colour and the measured colour (code values) with 1 in w when there is one.
+// Chart mode's 24 patches: x, y the target's Cb/Cr, z half the box side (Cb/Cr), w 0 none, 1 drawn, 2 drawn and flagged.
 struct Patch {
     pos: vec4<f32>,
-    reference: vec4<f32>,
-    measured: vec4<f32>,
 };
 struct Chart {
-    grid: vec4<f32>,      // the strip's left, top and one cell's width and height in device pixels (width 0: no strip)
-    flag: vec4<f32>,      // the flag colour, the padding round a swatch in device pixels
+    flag: vec4<f32>,      // the flag colour
     patches: array<Patch, 24>,
 };
 @group(0) @binding(0) var<uniform> placement: Placement;
@@ -766,43 +762,9 @@ fn soft_density(p: vec2<f32>) -> f32 {
     return sum;
 }
 
-// One cell of Chart mode's strip: the patch's reference over its measured colour as a split swatch (the delta E
-// beside it is text), and a bar under a flagged patch's cell. `rel` is from the strip's top left.
-fn strip_cell(rel: vec2<f32>, g: vec4<f32>) -> vec3<f32> {
-    let column = min(u32(rel.x / g.z), 5u);
-    let row = min(u32(rel.y / g.w), 3u);
-    let cell = chart_data.patches[row * 6u + column];
-    let local = rel - vec2<f32>(f32(column) * g.z, f32(row) * g.w);
-    let pad = chart_data.flag.w;
-    let side = g.w - 2.0 * pad;
-    var colour = PLOT;
-    if (local.x >= pad && local.x < pad + side && local.y >= pad && local.y < pad + side) {
-        if (local.y < pad + side * 0.5) {
-            if (cell.reference.w > 0.5) {
-                colour = clamp(cell.reference.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-            }
-        } else if (cell.measured.w > 0.5) {
-            colour = clamp(cell.measured.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-        } else {
-            colour = graticule(GRID, placement.weights.w);
-        }
-    }
-    if (cell.pos.w > 1.5 && local.y >= g.w - pad) {
-        colour = chart_data.flag.rgb;
-    }
-    return colour;
-}
-
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = floor(position.xy);
-    if (placement.chart.y > 0.5) {
-        let g = chart_data.grid;
-        let rel = p - g.xy;
-        if (g.z > 0.0 && rel.x >= 0.0 && rel.y >= 0.0 && rel.x < 6.0 * g.z && rel.y < 4.0 * g.w) {
-            return vec4<f32>(strip_cell(rel, g), 1.0);
-        }
-    }
     let plot = placement.plot;
     if (p.x < plot.x || p.y < plot.y || p.x >= plot.x + plot.z || p.y >= plot.y + plot.w) {
         discard;
@@ -1124,14 +1086,8 @@ impl Vectorscope {
         };
         let chart = self.chart.lock().unwrap().clone();
         let mut label = if chart.on {
-            let exposure = match self.chart_readout() {
-                ChartState::Ready(ready) => {
-                    format!(" ({:+.1} stops)", ready.targets.exposure_stops)
-                }
-                _ => String::new(),
-            };
             format!(
-                "Vectorscope {shown}  ·  Cb/Cr  ·  {space}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B {}  ·  Chart: {}, middle {} % of each patch  ·  targets in this Colour Setup at an exposure fitted on neutral 5{exposure}, boxes about ±{} delta E 2000",
+                "Vectorscope {shown}  ·  Cb/Cr  ·  {space}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B {}  ·  Chart: {}, middle {} % of each patch  ·  targets fixed in this Colour Setup at true reflectance, boxes about ±{} delta E 2000",
                 m.weights_how(),
                 crate::vectorscope_chart::edition_name(chart.edition),
                 (chart.share * 100.0).round(),
@@ -1272,6 +1228,7 @@ impl Display for Vectorscope {
         if let Some((mode, id)) = &*self.seat.lock().unwrap() {
             mode.want(*id, chart.on);
             if chart.on {
+                mode.set_edition(chart.edition);
                 let probe = mode.probe(&self.device);
                 if (probe.window_share() - chart.share).abs() > 1e-9 {
                     probe.set_window_share(chart.share);
@@ -1331,50 +1288,27 @@ impl Display for Vectorscope {
         mode.probe(&self.device);
     }
 
+    /// Chart mode's short words when there is nothing to plot against, in the middle of the plots. The numbers are
+    /// the Channel Viewer's, on the chart.
     fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<ScaleText> {
-        let state = self.chart_readout();
-        let layout = ChartLayout::new(area, scale);
+        let message = self.chart_readout().message();
+        let [left, top, width, height] = area;
         let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
-        let message = state.message();
-        if !message.is_empty() {
-            // Where the strip of numbers goes when there is room for it, else the middle of the plots.
-            let [left, top, width, height] = match layout.grid {
-                Some([_, grid_top, _, cell]) => [area[0], grid_top, area[2], cell * 4.0],
-                None => layout.plot_area,
-            };
-            let first = top + height / 2.0 - line * (message.len() as f32 - 1.0) / 2.0;
-            return message
-                .into_iter()
-                .enumerate()
-                .map(|(i, text)| ScaleText {
-                    text,
-                    left,
-                    top: first + i as f32 * line,
-                    width,
-                    right_aligned: false,
-                    centred: true,
-                })
-                .collect();
-        }
-        let ChartState::Ready(ready) = state else {
-            return Vec::new();
-        };
-        let mut texts = Vec::new();
-        let swatch = style::SPACE_CHART_CELL_HEIGHT * scale;
-        for (i, delta) in ready.delta_e.iter().enumerate() {
-            let (Some(delta), Some([left, top, w, h])) = (delta, layout.cell(i)) else {
-                continue;
-            };
-            texts.push(ScaleText {
-                text: format!("{delta:.1}"),
-                left: left + swatch,
-                top: top + h / 2.0,
-                width: w - swatch,
+        let first = top + height / 2.0 - line * (message.len() as f32 - 1.0) / 2.0;
+        message
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| ScaleText {
+                text,
+                left,
+                top: first + i as f32 * line,
+                width,
                 right_aligned: false,
-                centred: false,
-            });
-        }
-        texts
+                centred: true,
+                colour: None,
+                small: false,
+            })
+            .collect()
     }
 
     fn label(&self) -> String {
@@ -1414,32 +1348,22 @@ impl Display for Vectorscope {
         let clip = |px: f32, size: f32| px / size * 2.0 - 1.0;
         pass.set_pipeline(&self.draw);
         let joined = config.plots == Plots::Both;
-        // Chart mode: the plots take the room above the strip of numbers, and the patches' uniform is made once.
+        // Chart mode: the patches' uniform is made once.
         let chart = self.chart.lock().unwrap().clone();
         let readout = if chart.on {
             self.chart_readout()
         } else {
             ChartState::Off
         };
-        let layout = ChartLayout::new(area, scale);
-        let plot_area = if chart.on { layout.plot_area } else { area };
         let mut pixels = state.pixels as f32;
         if chart.on {
             let mut data = [0f32; (CHART_UNIFORM_BYTES / 4) as usize];
-            if let Some([left, top, w, h]) = layout.grid {
-                data[..4].copy_from_slice(&[left, top, w, h]);
-            }
             let flag = style::STATUS_WARNING;
-            data[4..8].copy_from_slice(&[
-                flag[0],
-                flag[1],
-                flag[2],
-                style::SPACE_CHART_SWATCH_PAD * scale,
-            ]);
+            data[..4].copy_from_slice(&[flag[0], flag[1], flag[2], 0.0]);
             if let ChartState::Ready(ready) = &readout {
                 pixels = ready.window_pixels.max(1) as f32;
                 for (i, t) in ready.targets.patches.iter().enumerate() {
-                    let at = 8 + i * 12;
+                    let at = 4 + i * 4;
                     let drawn = if ready.flagged[i] { 2.0 } else { 1.0 };
                     data[at..at + 4].copy_from_slice(&[
                         t.cb as f32,
@@ -1447,44 +1371,20 @@ impl Display for Vectorscope {
                         ready.box_half[i] as f32,
                         drawn,
                     ]);
-                    data[at + 4..at + 8].copy_from_slice(&[
-                        t.output[0] as f32,
-                        t.output[1] as f32,
-                        t.output[2] as f32,
-                        1.0,
-                    ]);
-                    if let Some(m) = ready.measured[i] {
-                        data[at + 8..at + 12].copy_from_slice(&[
-                            m[0] as f32,
-                            m[1] as f32,
-                            m[2] as f32,
-                            1.0,
-                        ]);
-                    }
                 }
             }
             self.queue
                 .write_buffer(&self.chart_buffer, 0, bytemuck::cast_slice(&data));
         }
-        for (zoom, square) in config.plots.squares(plot_area, scale) {
+        for (zoom, square) in config.plots.squares(area, scale) {
             let i = if zoom == Zoom::X1 { 0 } else { 1 };
             let [left, top, width, height] = square.plot;
             let mut placement = [0f32; (DRAW_UNIFORM_BYTES / 4) as usize];
-            // The first plot's draw also covers the strip, which lies outside every plot.
-            let strip = chart.on
-                && layout.grid.is_some()
-                && i == 0
-                && matches!(readout, ChartState::Ready(_));
-            let [clip_left, clip_top, clip_right, clip_bottom] = if strip {
-                [area[0], area[1], area[0] + area[2], area[1] + area[3]]
-            } else {
-                [left, top, left + width, top + height]
-            };
             placement[..4].copy_from_slice(&[
-                clip(clip_left, surface[0]),
-                -clip(clip_top, surface[1]),
-                clip(clip_right, surface[0]),
-                -clip(clip_bottom, surface[1]),
+                clip(left, surface[0]),
+                -clip(top, surface[1]),
+                clip(left + width, surface[0]),
+                -clip(top + height, surface[1]),
             ]);
             placement[4..8].copy_from_slice(&square.plot);
             placement[8..12].copy_from_slice(&[
@@ -1494,7 +1394,6 @@ impl Display for Vectorscope {
                 scale,
             ]);
             placement[56] = if chart.on { 1.0 } else { 0.0 };
-            placement[57] = if strip { 1.0 } else { 0.0 };
             placement[58] = style::SPACE_CHART_MIN_BOX * scale;
             let angle = SKIN_TONE_LINE_DEGREES.to_radians();
             placement[12..16].copy_from_slice(&[

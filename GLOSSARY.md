@@ -477,11 +477,11 @@ Which of X-Rite's two published reference datasets a ColorChecker Classic chart 
 _Avoid_: Version, chart type
 
 **Chart mode**:
-The Vectorscope's mode (the Chart chip) for balancing to a ColorChecker. It plots only the colours inside the chart's sample windows, replaces the bar targets with 24 target boxes at the reference positions in the project's Colour Setup, and shows each patch's delta E 2000. Switched on from the Vectorscope; the chart is drawn on a Channel Viewer. Measurement and display only: nothing is written to Resolve.
+The Vectorscope's mode (the Chart chip) for balancing to a ColorChecker. It plots only the colours inside the chart's sample windows, replaces the bar targets with 24 target boxes at the reference positions in the project's Colour Setup. The boxes are fixed (they depend only on the chart edition and the Colour Setup, never on the picture); the dots move with exposure and colour, so the colourist adjusts until they land in the boxes. Lightness and colour are read separately and shown on the chart in the Channel Viewer, in each sample window beside a split block of the reference over the measured colour: every patch's colour delta E 2000 (its luminance scaled to the target's first, so exposure never inflates it), and for the six greys also the signed exposure error in stops (the larger number, flagged beyond 0.3 stop; the colour delta E is the smaller one beside it). Switched on from the Vectorscope; the chart is drawn on a Channel Viewer, which says how while none is drawn. Measurement and display only: nothing is written to Resolve.
 _Avoid_: Chart view, white balance readout
 
 **Target box**:
-The square drawn on the Vectorscope in Chart mode at where a perfect Patch lands, sized to a tolerance of about 2 delta E 2000 and never tighter than the two ColorChecker editions differ for that patch. A patch's cluster in its box is a patch in tolerance.
+The square drawn on the Vectorscope in Chart mode at where a perfect Patch lands (at true reflectance in the project's Colour Setup, and fixed: it does not move when the picture does), sized to a tolerance of about 2 delta E 2000 and never tighter than the two ColorChecker editions differ for that patch. A patch's cluster in its box is a patch in tolerance.
 _Avoid_: Target square, bar target (those are the 75 % and 100 % bars)
 
 **Sample window**:

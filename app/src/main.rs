@@ -2795,7 +2795,11 @@ impl AppWindow {
             let n = used[*i];
             used[*i] += 1;
             let style = TextStyle {
-                size: style::TYPE_SCALE,
+                size: if mark.small {
+                    style::TYPE_SCALE_SMALL
+                } else {
+                    style::TYPE_SCALE
+                },
                 line: style::TYPE_SCALE_LINE,
                 align: if mark.centred {
                     Some(glyphon::cosmic_text::Align::Center)
@@ -2813,7 +2817,18 @@ impl AppWindow {
                 scale,
                 mark.width,
             );
-            mark_areas.push((*i, n, mark.left, mark.top - scale_mark_line / 2.0));
+            mark_areas.push((
+                *i,
+                n,
+                mark.left,
+                mark.top
+                    - if mark.small {
+                        style::TYPE_SCALE_SMALL * scale * style::TYPE_SCALE_LINE
+                    } else {
+                        scale_mark_line
+                    } / 2.0,
+                mark.colour.unwrap_or(style::TEXT_MUTED),
+            ));
         }
 
         let mut areas = vec![
@@ -2877,7 +2892,7 @@ impl AppWindow {
                 });
             }
         }
-        for (i, n, left, top) in mark_areas {
+        for (i, n, left, top, colour) in mark_areas {
             let c = panels[i].content;
             let bounds = TextBounds {
                 left: c[0] as i32,
@@ -2891,7 +2906,7 @@ impl AppWindow {
                 top,
                 scale: 1.0,
                 bounds,
-                default_color: text_colour(style::TEXT_MUTED),
+                default_color: text_colour(colour),
                 custom_glyphs: &[],
             });
         }

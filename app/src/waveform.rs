@@ -1876,6 +1876,8 @@ impl crate::display::Display for Waveform {
                 width,
                 right_aligned: true,
                 centred: false,
+                colour: None,
+                small: false,
             })
             .collect()
     }

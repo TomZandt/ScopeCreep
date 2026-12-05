@@ -1,7 +1,7 @@
 //! The colour-managed targets of the chart reference (#326, spec #322, ADR 0065), pure maths: for every Colour
-//! Setup the app converts, a chart of any exposure lands on its targets, a cast reads the delta E it should, and
-//! the targets are what ADR 0065 says (scene-referred, unclipped, neutral 5 anchored, through the same Output
-//! Conversion). The expected values come from the research note's tables, from a stdlib Python re-derivation of the
+//! Setup the app converts, a chart at the nominal exposure lands on its targets, a chart at another exposure does
+//! not (the targets are fixed), a cast reads the delta E it should, and the targets are what ADR 0065 says
+//! (scene-referred, unclipped, at true reflectance, through the same Output Conversion). The expected values come from the research note's tables, from a stdlib Python re-derivation of the
 //! cast case and from #52's chart code, never from `chart_reference` itself. The GPU side is
 //! `chart_reference_seam.rs`.
 mod chart_tables;
@@ -167,67 +167,69 @@ fn luma(weights: [f64; 3], rgb: [f64; 3]) -> f64 {
 }
 
 #[test]
-fn a_chart_at_any_exposure_lands_on_its_targets_in_every_colour_setup() {
+fn a_chart_at_the_nominal_exposure_lands_on_its_targets_in_every_colour_setup() {
     for (name, setup, space) in setups() {
         let weights = weights_of(&setup);
-        for stops in [-2.0, -0.4, 0.0, 0.7, 1.5] {
-            let picture = measured_chart(&setup, space, stops, [1.0; 3]);
-            let targets = ChartTargets::render(
-                Edition::Classic,
-                Some(&setup),
-                weights,
-                luma(weights, picture[21]),
-            )
-            .unwrap_or_else(|e| panic!("{name} at {stops} stops: {e:?}"));
-            for (p, target) in picture.iter().zip(&targets.patches) {
-                let de = targets.delta_e(target.number, *p);
-                assert!(
-                    de < 0.01,
-                    "{name} at {stops} stops, patch {} {}: delta E {de:.4}",
-                    target.number,
-                    target.name
-                );
-            }
+        let picture = measured_chart(&setup, space, 0.0, [1.0; 3]);
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        for (p, target) in picture.iter().zip(&targets.patches) {
+            let de = targets.delta_e(target.number, *p);
+            assert!(
+                de < 0.01,
+                "{name}, patch {} {}: delta E {de:.4}",
+                target.number,
+                target.name
+            );
         }
     }
 }
 
 #[test]
-fn neutral_5_renders_to_the_measured_luma_and_the_fit_reports_its_stops() {
+fn the_targets_are_fixed_and_a_change_of_exposure_moves_the_chart_off_them() {
+    for (name, setup, space) in setups() {
+        let weights = weights_of(&setup);
+        // Made twice, they are the same: nothing that was measured goes into them.
+        let a = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        let b = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        assert_eq!(a.patches, b.patches, "{name}");
+        // A chart a stop over, or under, is off its targets: the exposure error shows in delta E and in Cb/Cr.
+        for stops in [-1.0, 1.0] {
+            let picture = measured_chart(&setup, space, stops, [1.0; 3]);
+            let worst = (1..=24)
+                .map(|n| a.delta_e(n, picture[n - 1]))
+                .fold(0.0, f64::max);
+            assert!(
+                worst > 5.0,
+                "{name} at {stops} stops: worst delta E {worst}"
+            );
+            let moved = (0..24)
+                .filter(|i| {
+                    let [cb, cr] = chroma(weights, picture[*i]);
+                    (cb - a.patches[*i].cb).hypot(cr - a.patches[*i].cr) > 1e-3
+                })
+                .count();
+            assert!(moved >= 12, "{name} at {stops} stops: {moved} dots moved");
+        }
+    }
+}
+
+#[test]
+fn neutral_5_is_at_its_reference_luma_with_no_exposure_applied() {
     let setup = rec709_yrgb();
     let weights = weights_of(&setup);
+    let t = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
     // True reflectance through Gamma 2.4, from the research note's linear Rec.709 for patch 22.
     let true_reflectance = luma(weights, CLASSIC[21].linear.map(|l| l.powf(1.0 / 2.4)));
-    let at_true =
-        ChartTargets::render(Edition::Classic, Some(&setup), weights, true_reflectance).unwrap();
-    assert!(
-        close(at_true.exposure_stops, 0.0, 2e-3),
-        "{}",
-        at_true.exposure_stops
-    );
-    // One stop up: twice the linear light.
-    let up = luma(
-        weights,
-        CLASSIC[21].linear.map(|l| (2.0 * l).powf(1.0 / 2.4)),
-    );
-    let one_up = ChartTargets::render(Edition::Classic, Some(&setup), weights, up).unwrap();
-    assert!(
-        close(one_up.exposure_stops, 1.0, 2e-3),
-        "{}",
-        one_up.exposure_stops
-    );
-    for t in [&at_true, &one_up] {
-        let want = if std::ptr::eq(t, &at_true) {
-            true_reflectance
-        } else {
-            up
-        };
-        assert!(close(luma(weights, t.patches[21].output), want, 1e-9));
-    }
+    assert!(close(
+        luma(weights, t.patches[21].output),
+        true_reflectance,
+        1e-3
+    ));
     // Patch 1's Cb/Cr at true reflectance: the research note's linear Rec.709, through Gamma 2.4.
     let rgb = CLASSIC[0].linear.map(|l| l.powf(1.0 / 2.4));
     let want = chroma(weights, rgb);
-    let got = &at_true.patches[0];
+    let got = &t.patches[0];
     assert!(
         close(got.cb, want[0], 1e-3) && close(got.cr, want[1], 1e-3),
         "({}, {}) is not {want:?}",
@@ -240,12 +242,12 @@ fn neutral_5_renders_to_the_measured_luma_and_the_fit_reports_its_stops() {
 fn the_targets_are_not_clipped_so_cyan_keeps_its_negative_red() {
     let setup = rec709_yrgb();
     let weights = weights_of(&setup);
-    let t = ChartTargets::render(Edition::Classic, Some(&setup), weights, 0.5).unwrap();
+    let t = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
     assert_eq!(t.patches[17].name, "cyan");
     assert!(t.patches[17].output[0] < 0.0, "{:?}", t.patches[17].output);
     // And the same light in Rec.2020 or P3 is inside the gamut: nothing negative.
     let wide = setup_dwg_to("Rec.2020 Gamma 2.4");
-    let t = ChartTargets::render(Edition::Classic, Some(&wide), weights_of(&wide), 0.5).unwrap();
+    let t = ChartTargets::render(Edition::Classic, Some(&wide), weights_of(&wide)).unwrap();
     assert!(t.patches[17].output.iter().all(|c| *c > 0.0));
 }
 
@@ -263,22 +265,16 @@ fn setup_dwg_to(output: &str) -> ColourSetup {
 fn a_chart_with_a_cast_reads_the_expected_delta_e_per_patch() {
     // A warm cast: 10 % more red in linear light, a Classic chart, Rec.709 Gamma 2.4 in and out. The per-patch
     // delta E 2000 is re-derived in an independent stdlib Python script (own Lab, Bradford, matrices and
-    // CIEDE2000; Lab of an Output colour taken with the Output's white at Y = 1), neutral 5 anchored.
+    // CIEDE2000; Lab of an Output colour taken with the Output's white at Y = 1).
     const EXPECTED: [f64; 24] = [
-        1.6035, 1.8950, 1.3560, 1.3790, 1.7948, 0.6508, 1.7803, 0.7258, 1.4468, 1.1150, 1.4758,
-        2.3939, 0.3936, 0.5287, 1.2766, 2.4985, 1.5146, 0.6202, 5.1138, 4.4176, 3.8110, 3.0266,
-        2.4026, 1.6772,
+        1.7428, 2.0901, 1.3223, 1.3878, 1.8302, 0.4953, 2.0415, 0.6587, 1.8312, 1.1934, 1.4987,
+        2.5276, 0.3025, 0.3355, 1.6210, 2.5805, 1.8322, 0.3351, 5.1255, 4.4358, 3.8309, 3.0611,
+        2.4156, 1.6870,
     ];
     let setup = rec709_yrgb();
     let weights = weights_of(&setup);
     let picture = measured_chart(&setup, TimelineSpace::Rec709Gamma24, 0.0, [1.1, 1.0, 1.0]);
-    let targets = ChartTargets::render(
-        Edition::Classic,
-        Some(&setup),
-        weights,
-        luma(weights, picture[21]),
-    )
-    .unwrap();
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
     for (i, want) in EXPECTED.iter().enumerate() {
         let got = targets.delta_e(i + 1, picture[i]);
         assert!(
@@ -290,9 +286,87 @@ fn a_chart_with_a_cast_reads_the_expected_delta_e_per_patch() {
 }
 
 #[test]
+fn colour_is_read_with_lightness_removed_and_the_greys_also_read_exposure_in_stops() {
+    // The same warm cast: every patch's colour delta E with its luminance scaled to its target's (the greys'
+    // is the white-balance cast check), and the greys' exposure error in stops (log2 of measured over target
+    // luminance). Re-derived in the same independent stdlib Python script.
+    const COLOUR: [f64; 24] = [
+        1.5249, 1.8106, 1.3206, 1.3694, 1.7871, 0.5017, 1.5688, 0.6705, 0.9268, 1.0860, 1.4643,
+        2.3309, 0.3139, 0.3323, 0.5954, 2.4758, 1.2100, 0.3340, 5.0801, 4.3885, 3.7858, 3.0067,
+        2.3864, 1.6659,
+    ];
+    const STOPS: [f64; 6] = [0.0303, 0.0301, 0.0298, 0.0303, 0.0296, 0.0302];
+    let setup = rec709_yrgb();
+    let weights = weights_of(&setup);
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+    let picture = measured_chart(&setup, TimelineSpace::Rec709Gamma24, 0.0, [1.1, 1.0, 1.0]);
+    for (i, want) in COLOUR.iter().enumerate() {
+        let got = targets.colour_delta_e(i + 1, picture[i]);
+        assert!(
+            close(got, *want, 2e-3),
+            "patch {}: {got:.4} is not {want}",
+            i + 1
+        );
+    }
+    for (i, want) in STOPS.iter().enumerate() {
+        let got = targets.stops(19 + i, picture[18 + i]).unwrap();
+        assert!(
+            close(got, *want, 2e-3),
+            "patch {}: {got:.4} is not {want}",
+            19 + i
+        );
+    }
+}
+
+#[test]
+fn an_exposure_change_leaves_every_colour_number_alone_and_moves_the_stops() {
+    for (name, setup, space) in setups() {
+        let weights = weights_of(&setup);
+        let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+        // Cast on the chart, so the colour numbers are not all zero; then the same chart at other exposures.
+        let base = measured_chart(&setup, space, 0.0, [1.1, 1.0, 0.95]);
+        let colour: Vec<f64> = (1..=24)
+            .map(|n| targets.colour_delta_e(n, base[n - 1]))
+            .collect();
+        assert!(colour.iter().any(|c| *c > 0.5), "{name}");
+        // A tone mapping or ACES rendering is not a scaling of the light, so its colour moves a little with
+        // exposure by design; every other Output is exact.
+        let exact = !(name.contains("ACES") || name.contains("tone mapping"));
+        for stops in [-1.0, -0.4, 0.5] {
+            let moved = measured_chart(&setup, space, stops, [1.1, 1.0, 0.95]);
+            for n in 1..=24 {
+                let got = targets.colour_delta_e(n, moved[n - 1]);
+                if exact {
+                    assert!(
+                        close(got, colour[n - 1], 0.02),
+                        "{name} at {stops} stops, patch {n}: {got:.4} vs {:.4}",
+                        colour[n - 1]
+                    );
+                }
+            }
+            for n in 19..=24 {
+                let before = targets.stops(n, base[n - 1]).unwrap();
+                let change = targets.stops(n, moved[n - 1]).unwrap() - before;
+                if exact {
+                    assert!(
+                        close(change, stops, 0.01),
+                        "{name} patch {n}: {change} vs {stops}"
+                    );
+                } else {
+                    assert!(
+                        change * stops > 0.0,
+                        "{name} patch {n}: {change} for {stops}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_legacy_chart_read_against_classic_targets_shows_the_difference_between_the_editions() {
     // Same scene lit with the Legacy data; Classic targets: each patch is off by about the editions' delta E
-    // 2000 (0.18 to 1.95), a little more or less where exposure anchoring and the Output re-weigh it.
+    // 2000 (0.18 to 1.95), a little more or less where the Output re-weighs it.
     let setup = rec709_yrgb();
     let weights = weights_of(&setup);
     let legacy: Vec<[f64; 3]> = reference_patches(Edition::Legacy)
@@ -302,20 +376,8 @@ fn a_legacy_chart_read_against_classic_targets_shows_the_difference_between_the_
                 .map(|l| l.signum() * l.abs().powf(1.0 / 2.4))
         })
         .collect();
-    let classic = ChartTargets::render(
-        Edition::Classic,
-        Some(&setup),
-        weights,
-        luma(weights, legacy[21]),
-    )
-    .unwrap();
-    let legacy_targets = ChartTargets::render(
-        Edition::Legacy,
-        Some(&setup),
-        weights,
-        luma(weights, legacy[21]),
-    )
-    .unwrap();
+    let classic = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
+    let legacy_targets = ChartTargets::render(Edition::Legacy, Some(&setup), weights).unwrap();
     let mut worst = 0.0f64;
     for (i, p) in legacy.iter().enumerate() {
         assert!(legacy_targets.delta_e(i + 1, *p) < 1e-6, "patch {}", i + 1);
@@ -335,37 +397,23 @@ fn a_colour_setup_with_no_conversion_has_no_targets_and_says_why() {
         None,
         Some("1.3"),
     );
-    match ChartTargets::render(Edition::Classic, Some(&aces1), weights_of(&aces1), 0.5) {
+    match ChartTargets::render(Edition::Classic, Some(&aces1), weights_of(&aces1)) {
         Err(ChartError::Unsupported(why)) => assert!(why.contains("1.3"), "{why}"),
         other => panic!("{other:?}"),
     }
     let hlg = setup(Science::Yrgb, "Rec.2100 HLG", "Rec.2100 HLG", None, None);
     assert!(matches!(
-        ChartTargets::render(Edition::Classic, Some(&hlg), weights_of(&hlg), 0.5),
+        ChartTargets::render(Edition::Classic, Some(&hlg), weights_of(&hlg)),
         Err(ChartError::Unsupported(_))
     ));
 }
 
 #[test]
-fn a_neutral_5_luma_the_output_cannot_show_is_an_error_not_a_guess() {
-    let setup = rec709_yrgb();
-    let weights = weights_of(&setup);
-    for luma in [0.0, -0.1, 1.2, f64::NAN] {
-        assert_eq!(
-            ChartTargets::render(Edition::Classic, Some(&setup), weights, luma).err(),
-            Some(ChartError::ExposureOutOfRange),
-            "{luma}"
-        );
-    }
-}
-
-#[test]
 fn an_unknown_colour_setup_assumes_rec709_gamma_24_like_the_waveform_does() {
     let weights = weights_of(&rec709_yrgb());
-    let t = ChartTargets::render(Edition::Classic, None, weights, 0.5).unwrap();
+    let t = ChartTargets::render(Edition::Classic, None, weights).unwrap();
     assert_eq!(t.plan, Plan::Unknown);
-    let reference =
-        ChartTargets::render(Edition::Classic, Some(&rec709_yrgb()), weights, 0.5).unwrap();
+    let reference = ChartTargets::render(Edition::Classic, Some(&rec709_yrgb()), weights).unwrap();
     for (a, b) in t.patches.iter().zip(&reference.patches) {
         assert!(close(a.cb, b.cb, 1e-3) && close(a.cr, b.cr, 1e-3));
     }
@@ -375,7 +423,7 @@ fn an_unknown_colour_setup_assumes_rec709_gamma_24_like_the_waveform_does() {
 fn a_target_box_reaches_about_two_delta_e_and_is_never_tighter_than_the_editions_differ() {
     let setup = rec709_yrgb();
     let weights = weights_of(&setup);
-    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights, 0.5).unwrap();
+    let targets = ChartTargets::render(Edition::Classic, Some(&setup), weights).unwrap();
     for n in 1..=24 {
         let t = &targets.patches[n - 1];
         // Independent of box_half: step the colour along Cb at the same luma and read the delta E.
