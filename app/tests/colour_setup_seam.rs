@@ -28,6 +28,7 @@ fn test_location(name: &str) -> PathBuf {
 #[derive(Default)]
 struct Script {
     requests: u64,
+    nudges: u64,
     abandoned: u64,
     /// The answer the next request gets; `None` = never answers (a stuck scripting call).
     answer: Option<Answer>,
@@ -47,6 +48,10 @@ impl ProjectReader for FakeHelper {
             s.requests_during_playback += 1;
         }
         s.pending = true;
+    }
+    fn request_nudge(&mut self) {
+        self.0.lock().unwrap().nudges += 1;
+        self.request();
     }
     fn take_answer(&mut self) -> Option<Answer> {
         let mut s = self.0.lock().unwrap();
@@ -676,4 +681,68 @@ fn the_top_bar_and_the_status_line_follow_the_feed_and_the_project() {
         "{:?}",
         status.status_candidates()
     );
+}
+
+#[test]
+fn an_app_started_with_resolve_parked_asks_for_the_parked_frame_once_a_sender_is_here() {
+    // #332: the Sender copies a frame only when a reader is attached and Resolve renders, so with Resolve parked
+    // nothing arrives. The read that follows a second of quiet also asks Resolve to render its frame.
+    let mut b = Bench::new("parked");
+    b.helper_answers(project_answer("p", &[]));
+    b.writer = Some(FeedWriter::create(&b.path, 0, 0).unwrap());
+    b.wait(500 * MS);
+    assert_eq!(
+        b.script.lock().unwrap().nudges,
+        0,
+        "not before Resolve is quiet"
+    );
+    b.wait(SECOND);
+    assert_eq!(b.script.lock().unwrap().nudges, 1);
+    // Resolve renders the parked frame: the Sender builds its ring and the frame arrives.
+    b.writer.as_mut().unwrap().replace(4, 16 * 9 * 16).unwrap();
+    b.render();
+    b.wait(50 * MS);
+    assert!(
+        b.monitor.status().picture.is_some(),
+        "the parked frame is shown"
+    );
+    b.wait(10 * SECOND);
+    assert_eq!(
+        b.script.lock().unwrap().nudges,
+        1,
+        "no more once a frame came"
+    );
+}
+
+#[test]
+fn a_feed_that_never_renders_is_nudged_twice_and_then_left_alone() {
+    let mut b = Bench::new("never");
+    b.helper_answers(project_answer("p", &[]));
+    b.writer = Some(FeedWriter::create(&b.path, 0, 0).unwrap());
+    b.wait(30 * SECOND);
+    assert_eq!(b.script.lock().unwrap().nudges, 2);
+    assert!(b.requests() > 2, "ordinary reads go on");
+}
+
+#[test]
+fn a_restarted_sender_gets_its_own_nudge_and_playback_is_never_nudged() {
+    let mut b = Bench::with_sender("restart");
+    b.helper_answers(project_answer("p", &[]));
+    b.play(5.0);
+    b.wait(5 * SECOND);
+    assert_eq!(
+        b.script.lock().unwrap().nudges,
+        0,
+        "a Feed with frames needs none"
+    );
+    // Resolve restarts: a new Feed with no frame yet.
+    scopecreep_feed::remove_feed(&b.path);
+    b.writer = Some(FeedWriter::create(&b.path, 0, 0).unwrap());
+    b.wait(5 * SECOND);
+    assert_eq!(
+        b.script.lock().unwrap().nudges,
+        2,
+        "the new Feed has its own two"
+    );
+    assert_eq!(b.script.lock().unwrap().requests_during_playback, 0);
 }

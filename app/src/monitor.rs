@@ -33,6 +33,10 @@ pub const READ_TIMEOUT_NS: u64 = 5_000_000_000;
 pub const QUIET_AFTER_COLLISION_NS: u64 = 10_000_000_000;
 /// After a failed or abandoned read, wait this long before asking again.
 pub const RETRY_AFTER_PROBLEM_NS: u64 = 5_000_000_000;
+/// How many times a Feed with no frame yet is nudged (Resolve asked by script to render its parked frame, #332):
+/// a Sender that attached after Resolve last rendered has nothing to copy. Not repeated forever: Shift-D, the
+/// Fusion page or a disabled Sender node never render for it either.
+pub const NUDGES_PER_FEED: u8 = 2;
 
 /// Whether the app has a Feed, and if not, why not.
 #[derive(Clone, Debug, PartialEq)]
@@ -404,6 +408,11 @@ pub struct Monitor {
     project_reader: Option<Box<dyn ProjectReader>>,
     /// When the read in flight was requested.
     read_started_ns: Option<u64>,
+    /// The read in flight is a nudge: the render it causes is not playback starting under it.
+    read_is_nudge: bool,
+    /// A frame has come from the Feed opened last, and how many nudges it has had.
+    frame_from_feed: bool,
+    nudges: u8,
     next_read_ns: u64,
     /// The latest render the app has seen evidence of (Feed header or frame).
     last_render_ns: u64,
@@ -463,6 +472,9 @@ impl Monitor {
             trace: None,
             project_reader,
             read_started_ns: None,
+            read_is_nudge: false,
+            frame_from_feed: false,
+            nudges: 0,
             next_read_ns: 0,
             last_render_ns: 0,
             quiet_needed_ns: QUIET_BEFORE_READ_NS,
@@ -515,6 +527,8 @@ impl Monitor {
                     self.status.feed = FeedState::Connected;
                     self.status.sender = Some(reader.sender());
                     self.reader = Some(reader);
+                    self.frame_from_feed = false;
+                    self.nudges = 0;
                     self.next_check_ns = now_ns; // look at the new Feed's details straight away
                     // Until now the Sender may have been an identity that Resolve does not render, so its silence
                     // says nothing about playback yet: start the quiet period from here.
@@ -570,6 +584,7 @@ impl Monitor {
         }
         let sender_pid = self.status.sender.as_ref().map_or(0, |s| s.pid);
         while let Some(frame) = reader.next_frame() {
+            self.frame_from_feed = true;
             if let Some(prev) = self.last_sequence {
                 self.lost_pending += frame.sequence().saturating_sub(prev + 1);
             }
@@ -701,7 +716,7 @@ impl Monitor {
             return;
         };
         if let Some(started) = self.read_started_ns {
-            if self.last_render_ns > started {
+            if self.last_render_ns > started && !self.read_is_nudge {
                 self.quiet_needed_ns = QUIET_AFTER_COLLISION_NS; // Resolve rendered while being asked
             }
             if let Some(answer) = project_reader.take_answer() {
@@ -734,7 +749,15 @@ impl Monitor {
         let quiet = now_ns.saturating_sub(self.last_render_ns) >= self.quiet_needed_ns;
         if sender_here && quiet && now_ns >= self.next_read_ns {
             self.quiet_needed_ns = QUIET_BEFORE_READ_NS;
-            project_reader.request();
+            // Attached to a Feed that has sent nothing while Resolve sits parked: the read also asks Resolve to
+            // render the frame it is on, which the Sender copies now that a reader is here.
+            self.read_is_nudge = !self.frame_from_feed && self.nudges < NUDGES_PER_FEED;
+            if self.read_is_nudge {
+                self.nudges += 1;
+                project_reader.request_nudge();
+            } else {
+                project_reader.request();
+            }
             self.status.project_reads += 1;
             self.read_started_ns = Some(now_ns);
         }

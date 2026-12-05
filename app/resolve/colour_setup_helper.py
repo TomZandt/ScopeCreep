@@ -15,6 +15,8 @@ Answer: lines of `key=value`, ended by an empty line.
   setting.<key>=<value>        (Resolve's own Colour Setup setting keys and values, from the current timeline,
                                 else the project; the app turns these into a Colour Setup)
   read_ms=                     (how long the scripting calls took)
+`nudge` is `read` plus one call that sets the playhead to where it already is, so that a Resolve parked on a frame
+renders it again for a Sender that attached since (#332); the answer adds nudged=1 (or nudged=0 and why).
 """
 import sys
 import time
@@ -127,7 +129,16 @@ class Helper:
                         ("studio", 1 if resolve.IsStudio() else 0)]
         return True
 
-    def read(self):
+    def nudge(self):
+        """Ask Resolve to render the frame it is parked on: the playhead is set to the timecode it already has."""
+        try:
+            timeline = self.resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+            timecode = timeline.GetCurrentTimecode()
+            return [("nudged", 1 if timeline.SetCurrentTimecode(timecode) else 0)]
+        except Exception as e:
+            return [("nudged", 0), ("nudge_message", "%s: %s" % (type(e).__name__, e))]
+
+    def read(self, nudge=False):
         t0 = time.monotonic()
         try:
             if self.resolve is None and not self.connect():
@@ -145,6 +156,8 @@ class Helper:
             if timeline:
                 fields.append(("timeline", timeline.GetName()))
             fields += [("setting." + k, settings[k]) for k in KEYS if settings.get(k) is not None]
+            if nudge and timeline:
+                fields += self.nudge()
             fields.append(("read_ms", "%.1f" % ((time.monotonic() - t0) * 1000)))
             return fields
         except Exception as e:  # Resolve quit mid-call, or the API changed: report it, try again next time
@@ -162,6 +175,8 @@ def main():
         command = line.strip()
         if command == "read":
             answer(helper.read())
+        elif command == "nudge":
+            answer(helper.read(nudge=True))
         elif command == "quit":
             break
 
