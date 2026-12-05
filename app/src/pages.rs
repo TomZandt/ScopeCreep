@@ -191,14 +191,20 @@ impl Pages {
         self.push(Page::new(clean(name), tree))
     }
 
-    /// A copy of the shown page, at the end and shown. `copy_panel` is asked once for each Panel on the page and
-    /// answers the Panel the copy holds in its place (so the Panel's settings can be copied with it). The copy
-    /// starts with nothing to undo. False at the limit (and `copy_panel` is not asked).
-    pub fn copy_current(&mut self, mut copy_panel: impl FnMut(usize) -> usize) -> bool {
-        if self.pages.len() >= MAX_PAGES {
+    /// A copy of the shown page, at the end and shown: [`Self::copy_page`] of the current one.
+    pub fn copy_current(&mut self, copy_panel: impl FnMut(usize) -> usize) -> bool {
+        self.copy_page(self.current, copy_panel)
+    }
+
+    /// A copy of page `index` (the New page menu lists every page as a preset, #341), at the end and shown.
+    /// `copy_panel` is asked once for each Panel on that page and answers the Panel the copy holds in its place (so
+    /// the Panel's settings can be copied with it). The copy starts with nothing to undo. False at the limit, or
+    /// when there is no such page (and `copy_panel` is not asked).
+    pub fn copy_page(&mut self, index: usize, mut copy_panel: impl FnMut(usize) -> usize) -> bool {
+        if self.pages.len() >= MAX_PAGES || index >= self.pages.len() {
             return false;
         }
-        let from = &self.pages[self.current];
+        let from = &self.pages[index];
         let mut tree = from.tree.clone();
         let mapping: Vec<(usize, usize)> = tree
             .panels()

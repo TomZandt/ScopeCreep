@@ -323,3 +323,31 @@ fn a_copy_of_a_page_copies_its_chart_and_link_with_its_panels() {
     let first_in_copy = pages.tree().panels()[0];
     assert!(on(&settings, &set, first_in_copy));
 }
+
+#[test]
+fn a_copy_of_another_page_from_the_new_page_menu_copies_that_pages_chart_and_link() {
+    let (set, mut pages) = two_pages();
+    let mut settings = PanelSettings::default();
+    bind(&pages, &set, &mut settings);
+    // Set up page 2 (Chart on, Link off), then be on page 1 when its entry is chosen in the New page menu (#341).
+    show(&mut pages, 1, &set, &mut settings);
+    set.choose(3, &mut settings, MODE_SETTING, "on");
+    remember_page_link(&mut settings, &set.link_keys(), false);
+    show(&mut pages, 0, &set, &mut settings);
+    assert!(set.link_on(), "page 1 is as it was");
+    assert!(pages.copy_page(1, |panel| {
+        let copy = set.duplicate(panel).unwrap();
+        settings.copy_panel(&set.key(panel), &set.key(copy));
+        copy
+    }));
+    bind(&pages, &set, &mut settings);
+    set.sync_chart(&mut settings);
+    assert_eq!(pages.len(), 3);
+    assert!(!set.link_on(), "the copy is linked as page 2 was");
+    let first_in_copy = pages.tree().panels()[0];
+    assert!(on(&settings, &set, first_in_copy), "and charts as it did");
+    // The page copied from is unchanged.
+    show(&mut pages, 0, &set, &mut settings);
+    assert!(set.link_on());
+    assert!(!on(&settings, &set, 0));
+}

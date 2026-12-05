@@ -57,23 +57,21 @@ impl BarState {
 pub enum LayoutMode {
     #[default]
     Show,
-    /// "New page from": Empty page, Default layout and Copy of this page (ADR 0041, #212).
+    /// "New page from": Empty, All Panels, then each page as a preset (ADR 0041, #212, #341).
     NewFrom,
     /// The list of displays to add as a Panel (ADR 0038, #206).
     Add,
 }
 
-/// What a new page starts from (ADR 0041).
+/// What a new page starts from (ADR 0041, #341).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Template {
     /// No Panel at all.
     Empty,
-    /// The default layout: the 7 Panels.
-    Default,
-    /// A copy of the current page, with each Panel's settings.
-    Copy,
-    /// A page template, arranged for the footage (#215).
-    From(crate::page_templates::PageTemplate),
+    /// Every display the Window has, arranged for the footage (#215).
+    AllPanels,
+    /// A copy of page `.0` (the Duplicate page operation), with each Panel's settings, Chart mode and Link.
+    Page(usize),
 }
 
 /// What a click on a menu entry does.
@@ -149,7 +147,7 @@ fn hotkey_text(hotkeys: &Hotkeys, command: Command) -> String {
 ///   from, Duplicate page, Rename page and Delete page (greyed with one page), Move page left and right (greyed at the
 ///   ends), then Add panel, Close panel,
 ///   Undo layout change and Default layout.
-/// - NewFrom: Empty page, Default layout (the 7 Panels), Copy of this page and each page template, then "Back".
+/// - NewFrom: [`new_page_menu`], then "Back".
 pub fn layout_menu(names: &[String], current: usize, hotkeys: &Hotkeys, mode: LayoutMode) -> Menu {
     layout_menu_with_undo(names, current, hotkeys, mode, true)
 }
@@ -237,43 +235,43 @@ pub fn layout_menu_with_undo(
                 );
             }
         }
-        LayoutMode::NewFrom => {
-            menu.push(MenuEntry::Heading("New page from".to_string()), None);
-            let default = format!(
-                "Default layout ({} Panels)",
-                crate::layout_tree::default_names().len()
-            );
-            for (label, template, command) in [
-                (
-                    "Empty page".to_string(),
-                    Template::Empty,
-                    Some(Command::NewPage),
-                ),
-                (default, Template::Default, None),
-                (
-                    "Copy of this page".to_string(),
-                    Template::Copy,
-                    Some(Command::DuplicatePage),
-                ),
-            ] {
-                menu.push(
-                    item(label, command, true, false),
-                    Some(MenuAction::NewPage(template)),
-                );
-            }
-            for t in crate::page_templates::PageTemplate::ALL {
-                menu.push(
-                    item(t.name().to_string(), None, true, false),
-                    Some(MenuAction::NewPage(Template::From(t))),
-                );
-            }
-            menu.push(MenuEntry::Separator, None);
-            menu.push(
-                item("Back".to_string(), None, true, false),
-                Some(MenuAction::Mode(LayoutMode::Show)),
-            );
-        }
+        LayoutMode::NewFrom => return new_page_menu(names),
     }
+    menu
+}
+
+/// The New page list (ADR 0041, #341): Empty, All Panels, then one entry for each page, named as the page is named,
+/// in tab order; choosing one makes a copy of that page. Built from `names` each time the menu opens, so it is right
+/// after pages are added, deleted, renamed or moved. At the most pages ([`crate::pages::MAX_PAGES`]) every way to
+/// make one is greyed; "Back" (to the Layout menu) is not.
+pub fn new_page_menu(names: &[String]) -> Menu {
+    let full = names.len() >= crate::pages::MAX_PAGES;
+    let mut menu = Menu::new();
+    let entry = |label: &str| {
+        MenuEntry::Item(MenuItem {
+            label: label.to_string(),
+            hotkey: String::new(),
+            enabled: !full,
+            on: false,
+        })
+    };
+    menu.push(MenuEntry::Heading("New page from".to_string()), None);
+    menu.push(entry("Empty"), Some(MenuAction::NewPage(Template::Empty)));
+    menu.push(
+        entry(crate::page_templates::ALL_PANELS),
+        Some(MenuAction::NewPage(Template::AllPanels)),
+    );
+    if !names.is_empty() {
+        menu.push(MenuEntry::Separator, None);
+    }
+    for (i, name) in names.iter().enumerate() {
+        menu.push(entry(name), Some(MenuAction::NewPage(Template::Page(i))));
+    }
+    menu.push(MenuEntry::Separator, None);
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Back", "")),
+        Some(MenuAction::Mode(LayoutMode::Show)),
+    );
     menu
 }
 

@@ -11,7 +11,7 @@ A colourist wants four clean pictures, each on its own channel or crop, or two V
 
 - A **Panel** is one instance of a display with a stable id. Instances are independent: each measures (Scopes) and draws on its own and has its own settings.
 - The first instance of a display keeps the display's name as its settings and state key, so every saved setting and every saved Loupe or link state still applies unchanged (ADR 0013, ADR 0015). Further instances are named "Name 2", "Name 3" and so on. The number is given when the instance is created, never reused while the page holds it, and never follows the Panel's position.
-- Duplicate and Copy of this page copy each Panel's settings and saved state. Closing a Panel forgets its settings.
+- Duplicate page, and a page chosen in the New page list (#341), copy each Panel's settings and saved state. Closing a Panel forgets its settings.
 - Picture zoom stays in memory and is not saved (ADR 0035). Link stays one Window-wide switch and reaches every picture Panel.
 - The Add list offers the seven displays the Window shows today; the displays kept out of the Window stay out through the existing in-Window flag.
 

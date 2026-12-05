@@ -223,3 +223,7 @@ Resolve's own Pitch and Yaw rows are the model (owner screenshot, 2026-11-20): l
 ## The Page bar: reordering is a gesture, not a setting (#336)
 
 A page tab is dragged along the bar to reorder it; no chip, slider or popover row was added. The tab takes a press as a click and becomes a drag only past the same small threshold the Panels use, a thin marker in the accent shows the drop, and **Move page left** and **Move page right** (Layout menu, Hotkeys panel, Ctrl+Shift+Left and Right) do the same by keyboard and reach tabs the bar has scrolled out of sight. The number keys 1 to 9 go to pages 1 to 9; text and value fields take every key first, so a digit typed in one never changes the page.
+
+## The New page list: pages are the presets (#341)
+
+No chip, slider or popover row was added. The **+** on the Page bar and Layout > New page from open one list: **Empty**, **All Panels**, then each page the user has made, by name and in tab order; choosing a page makes a copy of it, so the colourist's own arrangements (with each Panel's settings, Chart mode and Link) are the presets, and the built-in Picture views, Scopes and Picture only are gone. It reads the pages when it opens, greys at nine pages and fits the smallest Window (ADR 0041 addendum).

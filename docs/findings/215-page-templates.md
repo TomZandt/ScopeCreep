@@ -1,5 +1,7 @@
 # #215: Page templates
 
+(Superseded in part: since #341 the New page list is Empty, All Panels and the user's own pages; only All Panels of these templates remains. See [341](341-new-page-menu.md).)
+
 What ticket #215 showed on 2026-11-20, at the pure layout seam (`app/tests/page_templates.rs`) and the pure UI seam (`app/tests/menu_bar_seam.rs`), headless. Nothing was checked at the app: the menu on a real window and the look of each template page with real footage are still to be tried by a person.
 
 - Templates are `page_templates::PageTemplate` (All 7 Panels, Picture views, Scopes, Picture only), each naming its displays in reading order. `PageTemplate::tree(panels, items, aspect, area, gap, scale)` builds `LayoutTree::automatic` over those Panels and runs `LayoutTree::auto_layout` once. With no fit (a Window too small) the plain halving is kept, so the page always holds every Panel.
