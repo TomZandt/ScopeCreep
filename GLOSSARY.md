@@ -477,15 +477,29 @@ Which of X-Rite's two published reference datasets a ColorChecker Classic chart 
 _Avoid_: Version, chart type
 
 **Chart mode**:
-The Vectorscope's mode (the Chart chip) for balancing to a ColorChecker. It plots only the colours inside the chart's sample windows, replaces the bar targets with 24 target boxes at the reference positions in the project's Colour Setup. The boxes are fixed (they depend only on the chart edition and the Colour Setup, never on the picture); the dots move with exposure and colour, so the colourist adjusts until they land in the boxes. Lightness and colour are read separately and shown on the chart in the Channel Viewer, in each sample window beside a split block of the reference over the measured colour: every patch's colour delta E 2000 (its luminance scaled to the target's first, so exposure never inflates it), and for the six greys also the signed exposure error in stops (the larger number, flagged beyond 0.3 stop; the colour delta E is the smaller one beside it). Switched on from the Vectorscope; the chart is drawn on a Channel Viewer, which says how while none is drawn. Measurement and display only: nothing is written to Resolve.
+The mode (the Chart chip) for balancing to a ColorChecker, one switch shared by the Vectorscope, the Waveform and the Channel Viewer: the chip on any of the three turns it on or off in all of them. On the Vectorscope it plots only the colours inside the chart's sample windows, replaces the bar targets with 24 target boxes at the reference positions in the project's Colour Setup. The boxes are fixed (they depend only on the chart edition and the Colour Setup, never on the picture); the dots move with exposure and colour, so the colourist adjusts until they land in the boxes. Lightness and colour are read separately and shown on the chart in the Channel Viewer: a split swatch of the reference over the measured colour in each sample window and, in the margin of the patch's cell just under it, every patch's colour delta E 2000 ("1.3 ΔE"; its luminance scaled to the target's first, so exposure never inflates it) and, for the six greys, the signed exposure error ("-0.4 stops", the unit always written, "st" only when the word cannot fit the label; flagged beyond 0.3 stop, the colour delta E smaller beneath it). One overall line on the chart gives the median stops of the greys, the median colour delta E of the colours and the median grey cast, each with its unit ("Exposure -0.4 stops  ·  Colour 1.2 ΔE  ·  Grey cast 0.5 ΔE"). On the Waveform it plots only the six grey patches (19 to 24), each against a fixed target bar at its reference luma, and says in plain words how far the median grey exposure is off ("Exposure about 0.6 stops under") beyond 0.3 stop, so the colourist re-exposes until the white and black patches sit on their bars. The chart is drawn on a Channel Viewer, which says how while none is drawn. Measurement and display only: nothing is written to Resolve.
 _Avoid_: Chart view, white balance readout
+
+**Scene stops**:
+A grey's exposure error as the change in scene exposure that the Output Conversion turns into the measured luminance: what a camera's exposure or Resolve's Offset changes, and the default meaning of Chart mode's stops. Through a tone curve (ACES 2.0) it differs from the Display stops, which can be smaller or larger than it depending on the patch. The Vectorscope's "Stops" setting chooses between the two.
+_Avoid_: EV, exposure value
+
+**Display stops**:
+A grey's exposure error as the stops of light on the screen after the Output Conversion's tone curve: `log2(measured luminance / reference luminance)`. Equal to the Scene stops for an Output with no tone curve.
+
+**Median readout**:
+The overall number Chart mode shows for exposure, colour or cast: the median over the patches that read, so one glared or damaged patch cannot move it.
 
 **Target box**:
 The square drawn on the Vectorscope in Chart mode at where a perfect Patch lands (at true reflectance in the project's Colour Setup, and fixed: it does not move when the picture does), sized to a tolerance of about 2 delta E 2000 and never tighter than the two ColorChecker editions differ for that patch. A patch's cluster in its box is a patch in tolerance.
 _Avoid_: Target square, bar target (those are the 75 % and 100 % bars)
 
+**Target bar**:
+The short line drawn on the Waveform in Chart mode at the fixed reference luma of one of the six grey Patches (19 to 24), over the columns where that patch sits in the picture, in the Waveform's own scale. Like the Target box it never moves with the picture; a grey's trace on its bar is a grey at its reference exposure.
+_Avoid_: Target line, graticule
+
 **Sample window**:
-The middle part of a Patch (60 % of its width and height by default) that Chart mode averages and plots.
+The middle part of a Patch (50 % of its width and height by default) that Chart mode averages and plots.
 _Avoid_: Sample box, ROI
 
 **Patch**:

@@ -309,21 +309,37 @@ pub struct PatchShown {
 }
 
 impl PatchShown {
-    /// The number written in the patch's window: a signed stops value ("-0.4") for a grey, delta E ("1.3") for a
-    /// colour; `None` when the window read nothing.
+    /// The number written under the patch's window, with its unit: a signed stops value ("-0.4 stops") for a
+    /// grey, delta E ("1.3 ΔE") for a colour; `None` when the window read nothing.
     pub fn text(&self) -> Option<String> {
         if let Some(stops) = self.stops {
-            // + 0.0 turns a rounded -0.0 into 0.0, so a hair under reads "+0.0".
-            let tenths = (stops * 10.0).round() / 10.0 + 0.0;
-            return Some(format!("{tenths:+.1}"));
+            return Some(format!("{} stops", signed_tenths(stops)));
         }
-        self.delta_e.map(|d| format!("{d:.1}"))
+        self.delta_e.map(delta_e_text)
     }
 
-    /// The smaller number beside a grey's stops: its colour delta E (the white-balance cast check).
-    pub fn colour_text(&self) -> Option<String> {
-        self.stops.and(self.delta_e).map(|d| format!("{d:.1}"))
+    /// A grey's stops with the unit shortened ("-0.4 st"), for a label too narrow for the word. Used only when the
+    /// word cannot fit: the full word is preferred.
+    pub fn compact_text(&self) -> Option<String> {
+        self.stops
+            .map(|stops| format!("{} st", signed_tenths(stops)))
     }
+
+    /// The smaller number beside a grey's stops: its colour delta E (the white-balance cast check), with its unit.
+    pub fn colour_text(&self) -> Option<String> {
+        self.stops.and(self.delta_e).map(delta_e_text)
+    }
+}
+
+/// A signed value to a tenth ("+0.4", "-1.2"); a hair under zero reads "+0.0", not "-0.0".
+pub fn signed_tenths(value: f64) -> String {
+    let tenths = (value * 10.0).round() / 10.0 + 0.0;
+    format!("{tenths:+.1}")
+}
+
+/// A colour difference to a tenth, with its unit: "1.3 ΔE".
+pub fn delta_e_text(value: f64) -> String {
+    format!("{value:.1} ΔE")
 }
 
 /// The words on the Channel Viewer while Chart mode is on and no chart is drawn, and the Vectorscope's own for the
@@ -334,8 +350,9 @@ pub const VECTORSCOPE_PROMPT: [&str; 2] = [
     "corner to corner, to place it",
 ];
 
-/// A patch's number: the text, and the dark backing it is read on (left, top, width, height). A grey's has the
-/// stops as `text` and, while the window is wide enough, its colour delta E in `colour` beside it, smaller.
+/// A patch's number, written in the margin of its cell just below its sample window, never inside it: the text and
+/// the dark label it is read on (left, top, width, height). A grey's label has two lines when the margin has room:
+/// the stops as `text`, and its colour delta E in `colour` under it, smaller.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NumberDrawn {
     pub text: String,
@@ -343,8 +360,9 @@ pub struct NumberDrawn {
     pub backing: [f32; 4],
 }
 
-/// What the overlay puts inside one sample window, in device pixels. Either part is left out when the window is too
-/// small for it to read: the number is kept before the swatch.
+/// What the overlay draws for one patch, in device pixels: the swatch in the sample window and the number in the
+/// cell's margin below it. Either part is left out when there is no room for it to read: the number goes first (it
+/// needs the margin, which runs out before the window does), and a grey's smaller number goes before its larger one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellDrawn {
     /// The patch, 0 to 23.
@@ -354,7 +372,7 @@ pub struct CellDrawn {
     pub reference: V3,
     pub measured: Option<V3>,
     pub number: Option<NumberDrawn>,
-    /// A bar along the bottom of a flagged patch's cell (left, top, width, height).
+    /// A bar along the bottom of a flagged patch's swatch, or above its number with no swatch.
     pub flag_bar: Option<[f32; 4]>,
     pub flagged: bool,
 }
@@ -368,20 +386,24 @@ fn window_size(corners: &[[f32; 2]; 4]) -> [f32; 2] {
     ]
 }
 
-/// The swatch and delta E number of each of the chart's windows that is on the Panel, at `scale` device pixels per
-/// logical pixel. `shown` is the 24 patches in chart order.
+/// The swatch of each of the chart's windows that is on the Panel, and its number in the margin of the patch's cell
+/// below the window (the cell is the window over `share`, so the margin is what the window leaves), at `scale`
+/// device pixels per logical pixel. `shown` is the 24 patches in chart order.
 pub fn cells(
     chart: &ChartDrawn,
     shown: &[PatchShown],
     mapping: &Mapping,
+    share: f64,
     scale: f32,
 ) -> Vec<CellDrawn> {
     let pad = style::SPACE_CHART_CELL_PAD * scale;
     let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
-    let text_width = style::SPACE_CHART_TEXT_MIN_WIDTH * scale;
+    // The monospaced advance of a label's text, and of its smaller second line.
+    let glyph = style::SPACE_CHAR_WIDTH * scale;
+    let glyph_small = glyph * style::TYPE_SCALE_SMALL / style::TYPE_SCALE;
     let swatch_least = style::SPACE_CHART_SWATCH_MIN * scale;
-    let two_width = style::SPACE_CHART_TWO_NUMBERS_MIN_WIDTH * scale;
     let bar = (style::SPACE_CHART_FLAG_BAR * scale).round().max(1.0);
+    let share = (share as f32).clamp(0.1, 1.0);
     let mut out = Vec::new();
     for (index, (corners, patch)) in chart.boxes.iter().zip(shown).enumerate() {
         let centre = [
@@ -392,44 +414,54 @@ pub fn cells(
             continue;
         }
         let [w, h] = window_size(corners);
-        let (inner_w, inner_h) = (w - 2.0 * pad, h - 2.0 * pad);
+        let (inner_w, inner_h) = ((w - 2.0 * pad).round(), (h - 2.0 * pad).round());
         let left = (centre[0] - inner_w / 2.0).round();
         let top = (centre[1] - inner_h / 2.0).round();
-        let (inner_w, inner_h) = (inner_w.round(), inner_h.round());
+        let swatch = (inner_w >= swatch_least && inner_h >= swatch_least)
+            .then_some([left, top, inner_w, inner_h]);
+        // The margin of the cell below the window: the window's bottom edge to the cell's, less a pad each side.
+        let (cell_w, margin) = (w / share, h * (1.0 - share) / (2.0 * share));
+        let label_w = (cell_w - 2.0 * pad).round();
+        let label_top = (centre[1] + h / 2.0 + pad).round();
+        let lines = ((margin - 2.0 * pad) / line).floor().max(0.0) as usize;
+        let mut number = None;
+        // The full word if it fits the label, the short unit if only that does, else no number.
+        let fits = |t: &String, advance: f32| t.chars().count() as f32 * advance <= label_w;
         let text = patch
             .text()
-            .filter(|_| inner_w >= text_width && inner_h >= line);
-        let mut swatch = None;
-        let mut number = None;
-        let mut flag_at = top + inner_h;
-        if let Some(text) = text {
-            let room = inner_h - line - pad;
-            let band = if room >= swatch_least && inner_w >= swatch_least {
-                swatch = Some([left, top, inner_w, room.floor()]);
-                [left, top + inner_h - line, inner_w, line]
-            } else {
-                [left, (top + (inner_h - line) / 2.0).round(), inner_w, line]
-            };
-            flag_at = band[1] + band[3];
-            let colour = patch.colour_text().filter(|_| inner_w >= two_width);
+            .filter(|t| fits(t, glyph))
+            .or_else(|| patch.compact_text().filter(|t| fits(t, glyph)));
+        if let Some(text) = text.filter(|_| lines >= 1) {
+            let colour = patch
+                .colour_text()
+                .filter(|t| lines >= 2 && fits(t, glyph_small));
+            let rows = if colour.is_some() { 2.0 } else { 1.0 };
             number = Some(NumberDrawn {
                 text,
                 colour,
-                backing: band,
+                backing: [
+                    (centre[0] - label_w / 2.0).round(),
+                    label_top,
+                    label_w,
+                    (rows * line).round(),
+                ],
             });
-        } else if inner_w >= swatch_least && inner_h >= swatch_least {
-            swatch = Some([left, top, inner_w, inner_h]);
         }
         if swatch.is_none() && number.is_none() {
             continue;
         }
+        let flag_bar = patch.flagged.then(|| match (&swatch, &number) {
+            (Some([l, t, w, h]), _) => [*l, t + h - bar, *w, bar],
+            (None, Some(n)) => [n.backing[0], n.backing[1] - bar, n.backing[2], bar],
+            _ => unreachable!("one of the two is drawn"),
+        });
         out.push(CellDrawn {
             index,
             swatch,
             reference: patch.reference,
             measured: patch.measured,
             number,
-            flag_bar: patch.flagged.then_some([left, flag_at - bar, inner_w, bar]),
+            flag_bar,
             flagged: patch.flagged,
         });
     }
@@ -468,37 +500,34 @@ pub fn cell_shapes(cells: &[CellDrawn], scale: f32) -> Vec<Shape> {
     out
 }
 
-/// The numbers of `cells` as scale texts, in the warning colour for a flagged patch. A grey's two numbers share its
-/// band: the stops, larger, in the left three fifths and the colour delta E, smaller, in the rest.
-pub fn cell_texts(cells: &[CellDrawn]) -> Vec<ScaleText> {
+/// The numbers of `cells` as scale texts, in the warning colour for a flagged patch. A grey's two numbers are two
+/// lines of its label: the stops, larger, and under it the colour delta E, smaller.
+pub fn cell_texts(cells: &[CellDrawn], scale: f32) -> Vec<ScaleText> {
+    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
     let mut out = Vec::new();
     for cell in cells {
         let Some(number) = cell.number.as_ref() else {
             continue;
         };
-        let [left, top, width, height] = number.backing;
+        let [left, top, width, _] = number.backing;
         let colour = Some(if cell.flagged {
             style::STATUS_WARNING_TEXT
         } else {
             style::TEXT_HIGH
         });
-        let text = |text: &str, left: f32, width: f32, small: bool| ScaleText {
+        let text = |text: &str, row: f32, small: bool| ScaleText {
             text: text.to_string(),
             left,
-            top: top + height / 2.0,
+            top: top + (row + 0.5) * line,
             width,
             right_aligned: false,
             centred: true,
             colour,
             small,
         };
-        match &number.colour {
-            Some(second) => {
-                let main = (width * 0.6).round();
-                out.push(text(&number.text, left, main, false));
-                out.push(text(second, left + main, width - main, true));
-            }
-            None => out.push(text(&number.text, left, width, false)),
+        out.push(text(&number.text, 0.0, false));
+        if let Some(second) = &number.colour {
+            out.push(text(second, 1.0, true));
         }
     }
     out

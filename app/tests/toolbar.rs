@@ -251,8 +251,10 @@ fn the_clean_picture_and_skin_tone_start_in_colour_and_arri_and_stops_start_grey
     assert_eq!(
         (chips, on),
         (
-            ["Y", "R", "G", "B", "Loupe"].map(String::from).to_vec(),
-            vec![false; 5]
+            ["Y", "R", "G", "B", "Loupe", "Chart"]
+                .map(String::from)
+                .to_vec(),
+            vec![false; 6]
         )
     );
     assert_eq!(
@@ -309,7 +311,7 @@ fn the_clean_picture_channel_chips_switch_turn_off_on_a_second_click_and_are_rem
     };
     click(&mut s, 3);
     let back = PanelSettings::from_text(&s.to_text());
-    assert_eq!(on(&back), [false, false, false, true, false]);
+    assert_eq!(on(&back), [false, false, false, true, false, false]);
     assert_eq!(
         Toolbar::new(
             &skin_tone_view::TOOLBAR,
@@ -322,11 +324,11 @@ fn the_clean_picture_channel_chips_switch_turn_off_on_a_second_click_and_are_rem
     click(&mut s, 1);
     assert_eq!(
         on(&s),
-        [false, true, false, false, false],
+        [false, true, false, false, false, false],
         "straight to another channel"
     );
     click(&mut s, 1);
-    assert_eq!(on(&s), [false; 5], "a second click is colour again");
+    assert_eq!(on(&s), [false; 6], "a second click is colour again");
 }
 
 // ---- small Panels (#171): chips that do not fit go to the popover, never past the title bar
@@ -403,10 +405,10 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
             "Channel Viewer",
         );
         assert!(toolbar.chips.is_empty(), "every chip gave way");
-        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
+        assert_eq!(toolbar.collapsed, ["channel", "loupe", "chart"]);
         assert_eq!(
             popover,
-            ["channel", "loupe", "size"],
+            ["channel", "loupe", "chart", "size"],
             "every collapsed choice is in the popover, before the Loupe size"
         );
         // The settings button is fixed at the right edge of the bar.
@@ -438,7 +440,12 @@ fn at_the_minimum_panel_width_only_the_clean_pictures_chips_overflow_and_stay_re
             .collect();
         assert_eq!(
             lit,
-            [("channel", "blue"), ("loupe", "on"), ("size", "medium")]
+            [
+                ("channel", "blue"),
+                ("loupe", "on"),
+                ("chart", "off"),
+                ("size", "medium")
+            ]
         );
     }
 }
@@ -455,11 +462,11 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(340.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
-        assert_eq!(toolbar.chips.len(), 5);
+        assert_eq!(toolbar.chips.len(), 6);
         assert_eq!(toolbar.hidden, 0);
         // Short of room for the five, with room for the "+N" chip: only it, never a part of the channel row.
         let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
@@ -477,16 +484,16 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
                 .iter()
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>(),
-            ["+5"]
+            ["+6"]
         );
-        assert_eq!(toolbar.hidden, 5);
+        assert_eq!(toolbar.hidden, 6);
         assert_eq!(toolbar.on, [false]);
         assert_eq!(
             toolbar.action(0),
             Some(&scopecreep::toolbar::ChipAction::More)
         );
         assert_eq!(toolbar.click(0), None, "it sets nothing");
-        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
+        assert_eq!(toolbar.collapsed, ["channel", "loupe", "chart"]);
         // At the least Panel width there is no room even for "+N": the chips are in the settings and the bar
         // shows none.
         let mut toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
@@ -499,7 +506,7 @@ fn chips_leave_a_setting_at_a_time_and_a_plus_n_chip_stands_for_them() {
             "Channel Viewer",
         );
         assert!(toolbar.chips.is_empty());
-        assert_eq!(toolbar.collapsed, ["channel", "loupe"]);
+        assert_eq!(toolbar.collapsed, ["channel", "loupe", "chart"]);
     }
 }
 
@@ -512,9 +519,9 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
             &mut toolbar,
             &picture_view::SETTINGS,
             &picture_view::TOOLBAR,
-            // Five chips in two groups, the settings button and the pads take 232 px, and the view block and its
+            // Six chips in three groups, the settings button and the pads take about 290 px, and the view block and its
             // rule the rest; the Panel's border takes 2 more.
-            bar(240.0 + components::TitleBar::view_reserve(1.0), scale),
+            bar(340.0 + components::TitleBar::view_reserve(1.0), scale),
             scale,
             "Channel Viewer",
         );
@@ -524,7 +531,7 @@ fn with_room_the_clean_picture_shows_every_chip_as_before() {
                 .iter()
                 .map(|c| c.text.as_str())
                 .collect::<Vec<_>>(),
-            ["Y", "R", "G", "B", "Loupe"]
+            ["Y", "R", "G", "B", "Loupe", "Chart"]
         );
         assert!(toolbar.collapsed.is_empty());
         assert_eq!(popover, ["size"], "the popover is as before");
@@ -582,7 +589,11 @@ fn at_the_minimum_panel_width_the_other_picture_panels_chips_overflow_into_the_p
 fn a_toolbars_chips_are_grouped_by_setting_with_a_gap_twice_that_within_a_group() {
     let own = clean_picture(&[]);
     let toolbar = Toolbar::new(&picture_view::TOOLBAR, &own);
-    assert_eq!(toolbar.groups, [0, 0, 0, 0, 1], "channels, then the Loupe");
+    assert_eq!(
+        toolbar.groups,
+        [0, 0, 0, 0, 1, 2],
+        "channels, then the Loupe, then Chart"
+    );
     for scale in [1.0, 2.0] {
         let rects =
             components::chip_row_grouped(&toolbar.chips, &toolbar.groups, [0.0, 0.0], scale);
@@ -596,7 +607,7 @@ fn a_toolbars_chips_are_grouped_by_setting_with_a_gap_twice_that_within_a_group(
         );
         assert!(
             (components::chip_row_width_grouped(&toolbar.chips, &toolbar.groups, scale)
-                - (rects[4][0] + rects[4][2]))
+                - (rects[5][0] + rects[5][2]))
                 .abs()
                 < 0.01
         );
@@ -807,7 +818,7 @@ mod waveform_chips {
     fn the_popover_keeps_the_other_settings() {
         let left = popover_defs(&SETTINGS, &TOOLBAR);
         assert!(left.iter().all(|d| d.key != CHANNELS_SETTING));
-        assert_eq!(left.len(), SETTINGS.len() - 2);
+        assert_eq!(left.len(), SETTINGS.len() - 3);
     }
 
     #[test]
@@ -936,10 +947,19 @@ mod colorise_chip {
         let title =
             window_text::panel_title(NAME, &DisplayContext::default(), "the full label".into());
         for scale in [1.0, 2.0] {
-            let small = PanelLayout::new([0.0, 0.0, 180.0 * scale, 200.0 * scale], scale).title;
+            let small = PanelLayout::new(
+                [
+                    0.0,
+                    0.0,
+                    scopecreep::style::SPACE_MIN_PANEL_WIDTH * scale,
+                    200.0 * scale,
+                ],
+                scale,
+            )
+            .title;
             let (l, _, _) =
                 window_text::lay_out_toolbar_title(&title, &t.chips, &t.groups, true, small, scale);
-            assert_eq!(l.chips.len(), 5, "every chip is placed");
+            assert_eq!(l.chips.len(), 6, "every chip is placed");
             assert!(l.name_cut, "the name truncates");
             for chip in &l.chips {
                 assert!(
@@ -1060,6 +1080,7 @@ mod vectorscope_chips {
                 "targets",
                 "skin-line",
                 "chart-edition",
+                "chart-stops",
                 "chart-window"
             ]
         );

@@ -217,7 +217,9 @@ impl FeedLoop {
         }
         // A setting changed in a menu measures the frame on screen again, even with Resolve stopped.
         let (version, state_version) = {
-            let guard = self.settings.lock().unwrap();
+            let mut guard = self.settings.lock().unwrap();
+            // Chart mode is one switch: a Panel added while it is on joins it (nothing changes when they agree).
+            self.displays.sync_chart(&mut guard);
             (guard.version(), guard.state_version())
         };
         if state_version != self.seen_state_version {

@@ -23,7 +23,7 @@ pub const ROWS: usize = 4;
 pub const PATCHES: usize = COLUMNS * ROWS;
 
 /// The share of each patch's width and height that is averaged unless chosen otherwise.
-pub const DEFAULT_WINDOW: f64 = 0.6;
+pub const DEFAULT_WINDOW: f64 = 0.5;
 /// The smallest and largest share a user can choose.
 pub const WINDOW_RANGE: (f64, f64) = (0.2, 1.0);
 
@@ -628,10 +628,10 @@ mod tests {
         let px = paint(720, 480, &q);
         let read = read_chart(&px, 720 * 4, [720, 480], [0, 0], &q, DEFAULT_WINDOW);
         assert_every_patch_reads_its_colour(&read, "straight");
-        // 100 x 100 pixel patches, 60 % window: 60 x 60 pixels, none left out.
+        // 100 x 100 pixel patches, 50 % window: 50 x 50 pixels, none left out.
         assert!(read.iter().all(|r| {
             let r = r.unwrap();
-            r.covered == 3600 && r.used == 3600
+            r.covered == 2500 && r.used == 2500
         }));
     }
 

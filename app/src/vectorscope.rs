@@ -19,8 +19,7 @@ use crate::style;
 use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
 use crate::vectorscope_chart::{
     Cache, ChartConfig, ChartState, EDITION_CHOICES, EDITION_SETTING as CHART_EDITION_SETTING,
-    Inputs, MODE_SETTING as CHART_SETTING, Seat, WINDOW_AMOUNT,
-    WINDOW_SETTING as CHART_WINDOW_SETTING,
+    Inputs, Seat, WINDOW_AMOUNT, WINDOW_SETTING as CHART_WINDOW_SETTING,
 };
 use std::sync::{Arc, Mutex};
 
@@ -197,7 +196,7 @@ pub const MONO_SETTING: &str = "mono";
 /// Which tonal range is plotted: all (the default), shadows, mids or highlights (#124).
 pub const TONAL_SETTING: &str = "tonal";
 
-pub const SETTINGS: [SettingDef; 12] = [
+pub const SETTINGS: [SettingDef; 13] = [
     SettingDef {
         key: BRIGHTNESS_SETTING,
         label: "Trace brightness",
@@ -307,26 +306,18 @@ pub const SETTINGS: [SettingDef; 12] = [
             },
         ],
     },
-    SettingDef {
-        key: CHART_SETTING,
-        label: "Chart mode",
-        amount: None,
-        choices: &[
-            Choice {
-                value: TOGGLE_OFF,
-                text: "Off",
-            },
-            Choice {
-                value: "on",
-                text: "On",
-            },
-        ],
-    },
+    crate::vectorscope_chart::MODE_DEF,
     SettingDef {
         key: CHART_EDITION_SETTING,
         label: "Chart",
         amount: None,
         choices: &EDITION_CHOICES,
+    },
+    SettingDef {
+        key: crate::vectorscope_chart::STOPS_SETTING,
+        label: "Stops",
+        amount: None,
+        choices: &crate::vectorscope_chart::STOPS_CHOICES,
     },
     SettingDef {
         key: CHART_WINDOW_SETTING,
@@ -387,16 +378,7 @@ pub static TOOLBAR: [ToolbarDef; 4] = [
             channel: None,
         }],
     },
-    ToolbarDef {
-        key: CHART_SETTING,
-        mode: ChipMode::Toggle,
-        chips: &[ToolbarChip {
-            value: "on",
-            text: "Chart",
-            tooltip: "Plot only the colours inside the ColorChecker drawn on the Channel Viewer, with a target box for each of its 24 patches and each patch's delta E 2000",
-            channel: None,
-        }],
-    },
+    crate::vectorscope_chart::MODE_TOOLBAR,
     ToolbarDef {
         key: TONAL_SETTING,
         mode: ChipMode::Single,
@@ -1229,6 +1211,7 @@ impl Display for Vectorscope {
             mode.want(*id, chart.on);
             if chart.on {
                 mode.set_edition(chart.edition);
+                mode.set_stops(chart.stops);
                 let probe = mode.probe(&self.device);
                 if (probe.window_share() - chart.share).abs() > 1e-9 {
                     probe.set_window_share(chart.share);
@@ -1274,7 +1257,9 @@ impl Display for Vectorscope {
         SETTINGS
             .iter()
             .filter(|d| match d.key {
-                CHART_EDITION_SETTING | CHART_WINDOW_SETTING => on,
+                CHART_EDITION_SETTING
+                | CHART_WINDOW_SETTING
+                | crate::vectorscope_chart::STOPS_SETTING => on,
                 TARGETS_SETTING => !on,
                 _ => true,
             })

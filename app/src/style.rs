@@ -278,12 +278,11 @@ pub const SPACE_CHART_HIT: f32 = 12.0;
 pub const SPACE_CHART_MIN_DRAG: f32 = 16.0;
 pub const CHART_OUTLINE_WEIGHT: f32 = 2.0;
 pub const CHART_HALO: f32 = 1.0;
-/// The swatch and delta E number inside each sample window on the Channel Viewer (#329): the padding inside the
-/// window, the narrowest window that has room for a number and the smallest swatch, the bar under a flagged patch,
-/// and the padding above and below the prompt shown while no chart is drawn.
+/// The swatch inside each sample window on the Channel Viewer and the number under it (#329, #331): the padding
+/// inside the window and round the label, the smallest swatch, the bar under a flagged patch, and the padding above
+/// and below the prompt shown while no chart is drawn. The label's width is the cell's, so its room is measured,
+/// not a constant.
 pub const SPACE_CHART_CELL_PAD: f32 = 2.0;
-pub const SPACE_CHART_TEXT_MIN_WIDTH: f32 = 30.0;
-pub const SPACE_CHART_TWO_NUMBERS_MIN_WIDTH: f32 = 44.0;
 pub const SPACE_CHART_SWATCH_MIN: f32 = 12.0;
 pub const SPACE_CHART_FLAG_BAR: f32 = 2.0;
 pub const SPACE_CHART_PROMPT_PAD: f32 = 8.0;

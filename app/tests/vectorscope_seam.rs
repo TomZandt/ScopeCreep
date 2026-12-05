@@ -740,6 +740,7 @@ fn the_menu_offers_trace_brightness_targets_and_the_skin_tone_line_with_sensible
             ("tonal", vec!["all", "shadows", "mids", "highlights"]),
             ("chart", vec!["off", "on"]),
             ("chart-edition", vec!["classic", "legacy"]),
+            ("chart-stops", vec!["scene", "display"]),
             ("chart-window", vec![]),
             ("mono", vec!["off", "on"])
         ]

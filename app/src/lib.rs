@@ -75,6 +75,7 @@ pub mod vectorscope_chart;
 pub mod view_block;
 pub mod viewer_gate;
 pub mod waveform;
+pub mod waveform_chart;
 pub mod waveform_scale;
 pub mod window_text;
 pub mod zoom;
