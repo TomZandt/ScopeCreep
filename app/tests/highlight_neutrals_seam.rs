@@ -237,7 +237,11 @@ fn a_coloured_pixel_is_shown_in_grey_that_is_its_luma() {
 fn the_tolerance_is_a_slider_of_percent_defaulting_to_three_and_the_label_names_it() {
     let mut b = Bench::new("label", Some(DWG_REC709));
     let defs = b.display.setting_defs();
-    assert_eq!(defs.len(), 1);
+    assert_eq!(
+        defs.len(),
+        3,
+        "the tolerance, then Cast and its amplification (#325)"
+    );
     assert_eq!(defs[0].key, "tolerance");
     let amount = defs[0].amount.expect("a slider");
     assert_eq!((amount.default, amount.text(3.0).as_str()), (3.0, "3.0 %"));

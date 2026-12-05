@@ -108,7 +108,7 @@ The displays, by their name now. Each Panel is one of these (a page can hold the
 | Saturation | Picture View | Luma in grey with saturation laid over it, cool to hot, with a legend | Saturation heatmap |
 | Skin Tone | Picture View | Pixels near the skin-tone line painted solid yellow, green or magenta | Skin tone, Skin Tone Panel |
 | Gamut Warning | Picture View | The Output picture with channels outside the Levels' range painted blue (below) or red (above); not in the default layout, added with Add panel | Gamut/legal warning |
-| Neutrals | Picture View | Pixels whose R, G and B are within a tolerance of each other painted green over Luma grey; not in the default layout, added with Add panel | Highlight Neutrals, Highlight neutrals |
+| Neutrals | Picture View | Pixels whose R, G and B are within a tolerance of each other painted green over Luma grey, or, in Cast mode, tinted towards the colour they are off by; not in the default layout, added with Add panel | Highlight Neutrals, Highlight neutrals |
 | Chromaticity | Scope | Every pixel placed on the CIE 1931 xy diagram with the gamut triangles of the Output and Timeline Colour Spaces; not in the default layout, added with Add panel | CIE plot, CIE chromaticity |
 | Vectorscope | Scope | Cb across, Cr up: hue is the angle, saturation the distance; 100 % and 200 % side by side | (unchanged) |
 | Waveform | Scope | Luma (and Y R G B, Colorise) per column of the picture | Luma waveform |
@@ -411,6 +411,10 @@ _Avoid_: Scope (for false colour), filter, LUT view
 **Highlight Neutrals** (shown as Neutrals):
 A Picture View that shows the Output picture in Luma grey and pixels whose red, green and blue are nearly equal (within a tolerance, a share of the full signal range, 3 % by default) in green, for checking that whites and greys are balanced.
 _Avoid_: White balance check, neutral finder
+
+**Cast mode** (Neutrals' **Cast** chip, off by default, remembered per Panel):
+A second way for Neutrals to colour the near-neutral pixels (those within the tolerance): not green but tinted towards the colour each is off by, so a yellow-cast white tints yellow, a blue-ish grey blue, and likewise red, green, cyan and magenta, while a truly neutral pixel stays grey and pixels outside the tolerance stay Luma grey. The tint's hue is the pixel's Cb/Cr angle on the Vectorscope in the same Measured Space; its strength is the pixel's distance from neutral times the **Cast amplification** (a popover slider, 1 to 100 times, 30 by default), held to a maximum. Both the choice of pixels and the tint come from a small average of the picture around each pixel (a 9 pixel square that leaves out neighbours of a different brightness or colour), so grain does not speckle it; the grey under the tint is the pixel's own Luma. It shows how the darks, mids and highlights lean differently across the picture. A measurement only: no Kelvin or tint figure, nothing written to Resolve.
+_Avoid_: White balance mode, tint mode
 **Black and white**:
 The Picture View that shows the Output picture as greys equal to Luma, with the same weights as the waveform (including its luma weights setting), so a grey on screen lines up with its trace. Not in the Window: the Channel Viewer's Y chip does its job (code and tests kept).
 _Avoid_: Greyscale, desaturated view, monochrome
