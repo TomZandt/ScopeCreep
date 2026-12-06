@@ -36,7 +36,7 @@ A tool, not a sales pitch: sensible defaults read from the project, with a manua
 
 ### Issue tracker
 
-Issues live in GitHub Issues on TomZandt/ScopeCreep (via `gh`). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on TomZandt/ScopeCreep (via `gh`). See `docs/agents/issue-tracker.md`. The pinned roadmap #361 is the order of the specs; checks live inside their spec and merging the spec's PR is the sign-off (ADR 0067).
 
 ### Triage labels
 
@@ -56,7 +56,7 @@ Anything learned by testing is copied into `docs/findings/` when its ticket clos
 
 ## Definition of done
 
-Before reporting a ticket, a spec run or a release finished, run `scripts/check-done.sh` (ADR list, findings index, changelog, launcher copy, and checks waiting for a person against a cap of 25, past which checks are finished before the next spec: it prints what is open and fixes nothing), then complete every item of "Definition of done" in `CONTRIBUTING.md`, without being asked. After an implement-spec run, the spec-level records are yours too: the spec issues (progress comment, close when done) and the glossary. To fix a stale launcher: `cargo build --release -p scopecreep && mkdir -p ~/.local/bin && install -m755 target/release/scopecreep ~/.local/bin/scopecreep`.
+Before reporting a ticket, a spec run or a release finished, run `scripts/check-done.sh` (ADR list, findings index, changelog, launcher copy, and checks waiting for a person against a cap of 25, past which checks are finished before the next spec: it prints what is open and fixes nothing), then complete every item of "Definition of done" in `CONTRIBUTING.md`, without being asked. After an implement-spec run, the spec-level records are yours too: the spec issue (progress comment), the sign-off checklist in the spec's PR (merging it closes the spec, ADR 0067), the roadmap #361 and the glossary. To fix a stale launcher: `cargo build --release -p scopecreep && mkdir -p ~/.local/bin && install -m755 target/release/scopecreep ~/.local/bin/scopecreep`.
 
 ## Keeping the repo clean
 

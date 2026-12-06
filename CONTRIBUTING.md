@@ -122,16 +122,15 @@ Anything learned by testing (how Resolve behaves, what a measurement showed) is 
 
 ## Loose ends
 
-Anything a ticket leaves unverified or undone goes to exactly one home. Search first: `scripts/file-loose-end.sh` lists open issues and queue boxes that match, and refuses to create a duplicate.
+Anything a ticket leaves unverified or undone goes to exactly one home. Search first: `scripts/file-loose-end.sh` lists open issues that match, and refuses to create a duplicate.
 
 | Leftover | Home |
 |---|---|
 | A bug, or work an agent can do | Its own issue (`bug` or `ready-for-agent`), only if the search finds no match. If it matches, add a comment there. |
-| A check at the app (look, feel, HiDPI, UHD 50 cost) | A box on the standing queue #219: "standard app check (`docs/checks/app-check.md`), plus <the specifics>". |
-| A check that needs Resolve (Project Settings, caches, Sender controls) | A box on the standing queue #120. |
+| A check (at the app or in Resolve) | A sub-issue of the spec whose work it checks: "standard app check (`docs/checks/app-check.md`), plus <the specifics>" for the app. The agent runs it during that spec's run. With no spec yet, a sub-issue of Parked (#365), saying what it waits for. |
 | A minor note nobody needs to act on | A line in the ticket's findings file. |
 
-The queues carry the `queue` label and never close. A box is ticked, with what was seen, when its check is done; a box untouched after about three specs is done or dropped as `wontfix`. A spec has no check tickets of its own beyond what its slices need to build.
+There are no standing queues (ADR 0067; #120 and #219 were retired). The pinned roadmap #361 gives the order of the specs and each spec's next step. Update it when a spec closes or the order changes.
 
 ## Definition of done
 
@@ -145,6 +144,12 @@ Finish every item, unprompted. Work is not done while any item is open.
 4. **Loose ends filed:** every leftover has one home, chosen as in "Loose ends" below, and the findings link to it.
 5. **Merged and closed:** squash-merged with one Conventional Commit, pushed, the issue closed with a comment pointing at the commit and findings.
 6. **Clean:** the ticket's branches (local and on GitHub) and worktrees deleted; Resolve left on the project that was open, with no scratch projects.
+
+### A spec
+
+1. **Every ticket done**, as above, including the spec's check sub-issues. The agent runs each check itself (scripts, screenshots, keystrokes, ydotool clicks in Resolve, the UHD 50 bench) and records what it saw in the findings.
+2. **Sign-off checklist in the PR:** the spec's PR to `main` lists only what a person's eyes must judge (look, feel, a real monitor at 1.5x and 2x, a real mouse), each line pointing at its check. Merging the PR is the product owner's sign-off, and it closes the spec and everything under it (ADR 0067).
+3. **Roadmap updated:** the spec marked done on #361, and the next spec's step stated.
 
 ### A Test build
 
