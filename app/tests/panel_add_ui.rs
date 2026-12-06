@@ -262,14 +262,15 @@ fn the_panel_section_lists_replace_with_duplicate_right_duplicate_below_then_clo
     for with_settings in [false, true] {
         let menu = menu_of(with_settings);
         let n = menu.rows.len();
-        // A Panel with settings has Save a copy to... and Load under the heading first (#351); `menu_of(true)` is
-        // the one with none.
+        // A Panel with settings has Save..., Load and Save a copy to... under the heading first (#351, #352);
+        // `menu_of(true)` is the one with none.
         let has_settings = !with_settings;
-        let h = if has_settings { n - 7 } else { n - 5 };
+        let h = if has_settings { n - 8 } else { n - 5 };
         assert_eq!(menu.rows[h], MenuRow::Heading("Panel".to_string()));
         if has_settings {
-            assert_eq!(menu.rows[h + 1], MenuRow::Panel(PanelAction::SaveCopy));
+            assert_eq!(menu.rows[h + 1], MenuRow::Panel(PanelAction::Save));
             assert_eq!(menu.rows[h + 2], MenuRow::Panel(PanelAction::Load));
+            assert_eq!(menu.rows[h + 3], MenuRow::Panel(PanelAction::SaveCopy));
         }
         assert_eq!(menu.rows[n - 4], MenuRow::Panel(PanelAction::ReplaceWith));
         assert_eq!(

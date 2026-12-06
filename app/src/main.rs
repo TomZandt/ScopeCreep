@@ -53,15 +53,18 @@ use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
 use scopecreep::report_preview::{ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
+use scopecreep::saved_list::{SaveRefused, SavedList};
 use scopecreep::scopecreep_file;
-use scopecreep::settings::{Amount, EditKey, Menu, PanelAction, PanelSettings};
+use scopecreep::settings::{
+    Amount, EditKey, Menu, MenuRow, NameFor, PanelAction, PanelSettings, Return,
+};
 use scopecreep::style;
 use scopecreep::tab_strip;
 use scopecreep::toolbar::{ChipAction, Toolbar};
 use scopecreep::updates::{self, Platform, UpdatePrefs, Updates};
 use scopecreep::view_block::{self, BlockPart, ViewBlock};
 use scopecreep::window_text;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -167,6 +170,11 @@ fn updates_file() -> Option<PathBuf> {
 /// Where the folder the file dialog last opened in is remembered (#351), so the next one opens there.
 fn last_folder_file() -> Option<PathBuf> {
     grid_file().map(|p| p.with_file_name("last-folder"))
+}
+
+/// Panel settings' saved list (#352) for the display called `display`, in the settings folder (ADR 0068 addendum).
+fn saved_list(display: &str) -> Option<SavedList> {
+    scopecreep::platform::settings_folder().map(|folder| SavedList::panel(&folder, display))
 }
 
 /// What to do with the file the system's file dialog gives back (#351).
@@ -1020,6 +1028,15 @@ impl AppWindow {
             self.close_bar();
             return;
         }
+        // A saved file of a Load list: its menu, in the popover's place (#352).
+        if let (Some((menu, at)), Some(rect)) = (self.menu.as_ref(), self.menu_rect())
+            && let Some(PanelAction::Saved { name, .. }) =
+                menu.panel_action_at(rect, self.cursor, self.scale)
+        {
+            self.menu = Some((Menu::saved_file(menu.panel, &name), *at));
+            self.window.request_redraw();
+            return;
+        }
         let was_open = self.menu.take().is_some();
         let hit = self
             .cells
@@ -1580,6 +1597,38 @@ impl AppWindow {
                 }
             }
             self.window.request_redraw();
+            return;
+        }
+        // A name being typed in the popover takes the keys (#352): Enter takes it, Escape drops it.
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|(m, _)| m.naming().is_some())
+        {
+            match &event.logical_key {
+                LogicalKey::Named(NamedKey::Enter) => self.finish_naming(),
+                LogicalKey::Named(NamedKey::Escape) => self.drop_naming(),
+                LogicalKey::Named(NamedKey::Backspace) => {
+                    if let Some((menu, _)) = self.menu.as_mut() {
+                        menu.name_backspace();
+                    }
+                }
+                _ => {
+                    if let (Some((menu, _)), Some(text)) = (self.menu.as_mut(), event.text.as_ref())
+                    {
+                        menu.type_name(text);
+                    }
+                }
+            }
+            self.window.request_redraw();
+            return;
+        }
+        // A popover's confirm row has the focus on Cancel: Enter takes it (#352).
+        if event.logical_key == LogicalKey::Named(NamedKey::Enter)
+            && let Some(cancel) = self.menu.as_ref().and_then(|(m, _)| m.enter_takes())
+        {
+            let panel = self.menu.as_ref().map_or(0, |(m, _)| m.panel);
+            self.panel_action(panel, cancel);
             return;
         }
         // A value box being typed into takes the keys (Escape cancels it, it does not close the popover).
@@ -2219,43 +2268,22 @@ impl AppWindow {
             self.close_panel(panel);
             return;
         }
-        if let Some(action) = menu.panel_action_at(rect, cursor, scale) {
-            let at = self.menu.as_ref().map_or(cursor, |(_, at)| *at);
-            match action {
-                PanelAction::ReplaceWith => {
-                    let names = page_edit::replace_choices(&self.displays, panel);
-                    self.menu = Some((Menu::replace_list(panel, &names), at));
-                    self.window.request_redraw();
-                    return;
-                }
-                PanelAction::Back => self.open_popover(panel, at),
-                PanelAction::Load => {
-                    self.menu = Some((Menu::load_list(panel), at));
-                    self.window.request_redraw();
-                    return;
-                }
-                PanelAction::SaveCopy => {
+        // A name being typed: a click on its row stays in it, a click anywhere else drops it and writes nothing.
+        if menu.naming().is_some() {
+            let on_name = menu
+                .row_at(rect, cursor, scale)
+                .is_some_and(|r| matches!(menu.rows.get(r), Some(MenuRow::Name { .. })));
+            if !on_name {
+                self.drop_naming();
+                if !Menu::contains(rect, cursor) {
                     self.menu = None;
-                    self.save_panel_copy(panel);
-                }
-                PanelAction::Browse => {
-                    self.menu = None;
-                    self.browse_panel_file(panel);
-                }
-                PanelAction::ReplaceBy(name) => {
-                    self.menu = None;
-                    self.replace_panel(panel, &name);
-                }
-                PanelAction::DuplicateRight => {
-                    self.menu = None;
-                    self.duplicate_panel(panel, Dir::Row);
-                }
-                PanelAction::DuplicateBelow => {
-                    self.menu = None;
-                    self.duplicate_panel(panel, Dir::Col);
                 }
             }
             self.window.request_redraw();
+            return;
+        }
+        if let Some(action) = menu.panel_action_at(rect, cursor, scale) {
+            self.panel_action(panel, action);
             return;
         }
         let choice = menu.choice_at(rect, cursor, scale);
@@ -2267,6 +2295,201 @@ impl AppWindow {
         }
         self.menu = None;
         self.window.request_redraw();
+    }
+
+    /// Do what an entry of Panel `panel`'s popover says (a click on it, or Enter on a confirm row's Cancel).
+    fn panel_action(&mut self, panel: usize, action: PanelAction) {
+        let at = self.menu.as_ref().map_or(self.cursor, |(_, at)| *at);
+        match action {
+            PanelAction::ReplaceWith => {
+                let names = page_edit::replace_choices(&self.displays, panel);
+                self.menu = Some((Menu::replace_list(panel, &names), at));
+            }
+            PanelAction::Back | PanelAction::Cancel(Return::Popover) => {
+                self.open_popover(panel, at)
+            }
+            PanelAction::Load | PanelAction::Cancel(Return::Load) => self.open_load_list(panel, at),
+            PanelAction::Save => {
+                let display = self.displays.name(panel);
+                if let Some((menu, _)) = self.menu.as_mut() {
+                    menu.start_naming(NameFor::Save, display);
+                }
+            }
+            PanelAction::SaveCopy => {
+                self.menu = None;
+                self.save_panel_copy(panel);
+            }
+            PanelAction::Browse => {
+                self.menu = None;
+                self.browse_panel_file(panel);
+            }
+            PanelAction::Saved { name, .. } => {
+                self.menu = None;
+                self.layout_notice = Some(self.load_saved(panel, &name));
+            }
+            PanelAction::Rename(name) => {
+                self.open_load_list(panel, at);
+                if let Some((menu, _)) = self.menu.as_mut() {
+                    menu.start_naming(NameFor::Rename(name.clone()), &name);
+                }
+            }
+            PanelAction::Delete(name) => {
+                self.menu = Some((Menu::delete_confirm(panel, &name), at));
+            }
+            PanelAction::ConfirmDelete(name) => {
+                if let Some(list) = saved_list(self.displays.name(panel))
+                    && let Err(e) = list.delete(&name)
+                {
+                    tracing::warn!("cannot delete {name}: {e}");
+                    self.layout_notice = Some(format!("Cannot delete '{name}'. Nothing changed"));
+                }
+                self.open_load_list(panel, at);
+            }
+            PanelAction::ConfirmReplace(name) => {
+                self.menu = None;
+                self.layout_notice = Some(self.save_to_list(panel, &name, true));
+            }
+            PanelAction::ShowInFolder => {
+                self.menu = None;
+                match saved_list(self.displays.name(panel))
+                    .map(|l| l.folder().map(Path::to_path_buf))
+                {
+                    Some(Ok(folder)) => links::open_in_browser(&folder.to_string_lossy()),
+                    Some(Err(e)) => tracing::warn!("cannot make the saved list's folder: {e}"),
+                    None => {}
+                }
+            }
+            PanelAction::ReplaceBy(name) => {
+                self.menu = None;
+                self.replace_panel(panel, &name);
+            }
+            PanelAction::DuplicateRight => {
+                self.menu = None;
+                self.duplicate_panel(panel, Dir::Row);
+            }
+            PanelAction::DuplicateBelow => {
+                self.menu = None;
+                self.duplicate_panel(panel, Dir::Col);
+            }
+        }
+        self.window.request_redraw();
+    }
+
+    /// Panel `panel`'s Load list at `at`: its display's saved list, A to Z, each with what it holds for its hover.
+    fn open_load_list(&mut self, panel: usize, at: [f32; 2]) {
+        let defs = self.displays.setting_defs(panel);
+        let files: Vec<(String, String)> = saved_list(self.displays.name(panel))
+            .map(|list| {
+                list.names()
+                    .into_iter()
+                    .map(|name| {
+                        let summary = list.summary(&name, defs);
+                        (name, summary)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.menu = Some((Menu::load_list(panel, &files), at));
+    }
+
+    /// Enter on a name being typed: a save writes into the saved list (a name in it asks Replace? first), a rename
+    /// renames and goes back to the Load list. No name left keeps the field open.
+    fn finish_naming(&mut self) {
+        let Some((menu, at)) = self.menu.as_ref() else {
+            return;
+        };
+        let (panel, at) = (menu.panel, *at);
+        let Some((purpose, typed)) = menu.naming().map(|(p, t)| (p.clone(), t.to_string())) else {
+            return;
+        };
+        let name = scopecreep::saved_list::clean_name(&typed);
+        if name.is_empty() {
+            return;
+        }
+        let Some(list) = saved_list(self.displays.name(panel)) else {
+            return;
+        };
+        match purpose {
+            NameFor::Save => {
+                // Replace? names the file as the list has it ("Client" for a typed "client").
+                let existing = list
+                    .names()
+                    .into_iter()
+                    .find(|n| n.to_lowercase() == name.to_lowercase());
+                if let Some(existing) = existing {
+                    self.menu = Some((Menu::replace_confirm(panel, &existing), at));
+                } else {
+                    self.menu = None;
+                    self.layout_notice = Some(self.save_to_list(panel, &name, false));
+                }
+            }
+            NameFor::Rename(from) => {
+                match list.rename(&from, &name) {
+                    Ok(_) => {}
+                    Err(SaveRefused::Exists) => {
+                        self.layout_notice = Some(format!(
+                            "'{name}' is in your saved list already. Nothing changed"
+                        ));
+                    }
+                    Err(e) => {
+                        tracing::warn!("cannot rename {from}: {e:?}");
+                        self.layout_notice =
+                            Some(format!("Cannot rename '{from}'. Nothing changed"));
+                    }
+                }
+                self.open_load_list(panel, at);
+            }
+        }
+    }
+
+    /// Escape on a name being typed (or a click away from it): the row it was asked from comes back, nothing is
+    /// written.
+    fn drop_naming(&mut self) {
+        let Some((menu, at)) = self.menu.as_ref() else {
+            return;
+        };
+        let (panel, at) = (menu.panel, *at);
+        match menu.naming().map(|(p, _)| p.clone()) {
+            Some(NameFor::Save) => self.open_popover(panel, at),
+            Some(NameFor::Rename(_)) => self.open_load_list(panel, at),
+            None => {}
+        }
+    }
+
+    /// Panel `panel`'s settings as they are now into its saved list as `name` (over a file of that name when
+    /// `replace`); what the notice says.
+    fn save_to_list(&mut self, panel: usize, name: &str, replace: bool) -> String {
+        let (key, display) = (self.displays.key(panel), self.displays.name(panel));
+        let text = scopecreep_file::save_panel(
+            &self.settings.lock().unwrap(),
+            &scopecreep_file::PanelTarget {
+                key: &key,
+                display,
+                defs: self.displays.setting_defs(panel),
+            },
+        );
+        let Some(list) = saved_list(display) else {
+            return format!("Cannot save '{name}'. Nothing was saved");
+        };
+        match list.save(name, &text, replace) {
+            Ok(()) => format!("Saved {display} settings as '{name}'"),
+            Err(SaveRefused::Exists) => {
+                format!("'{name}' is in your saved list already. Nothing was saved")
+            }
+            Err(e) => {
+                tracing::warn!("cannot save {name} into the saved list: {e:?}");
+                format!("Cannot save '{name}'. Nothing was saved")
+            }
+        }
+    }
+
+    /// A click on a saved file of Panel `panel`'s Load list: its settings onto the Panel; what the notice says.
+    fn load_saved(&mut self, panel: usize, name: &str) -> String {
+        let key = self.displays.key(panel);
+        match saved_list(self.displays.name(panel)).map(|l| l.read(name)) {
+            Some(Ok(text)) => self.load_panel_text(&key, &text, name),
+            _ => format!("Cannot read '{name}'. Nothing changed"),
+        }
     }
 
     /// The system's file dialog for ScopeCreep files, over the Window, in the folder last used.
@@ -2373,12 +2596,10 @@ impl AppWindow {
         self.window.request_redraw();
     }
 
-    /// Load the ScopeCreep file at `path` onto the Panel with key `key`; what the notice says.
+    /// Load the ScopeCreep file at `path` (from Browse...) onto the Panel with key `key`, and add it to the
+    /// display's saved list (#352); what the notice says.
     fn load_panel_file(&mut self, key: &str, path: &std::path::Path) -> String {
         let name = scopecreep_file::file_name(path);
-        let Some(panel) = self.displays.keys().iter().position(|k| k == key) else {
-            return "That Panel was closed. Nothing changed".to_string();
-        };
         let text = match std::fs::read(path) {
             Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
             Err(e) => {
@@ -2386,23 +2607,59 @@ impl AppWindow {
                 return format!("Cannot read {name}. Nothing changed");
             }
         };
+        let (notice, loaded) = self.load_panel_text_as(key, &text, &name);
+        if !loaded {
+            return notice;
+        }
+        let Some(panel) = self.displays.keys().iter().position(|k| k == key) else {
+            return notice;
+        };
+        let stem = path
+            .file_stem()
+            .map_or_else(|| name.clone(), |s| s.to_string_lossy().into_owned());
+        let stem = scopecreep::saved_list::clean_name(&stem);
+        match saved_list(self.displays.name(panel)).map(|l| l.add(&stem, &text)) {
+            Some(Ok(added)) if added.new => {
+                format!("{notice}. Added to your saved list as '{}'", added.name)
+            }
+            Some(Ok(added)) => format!("{notice}. It is in your saved list as '{}'", added.name),
+            Some(Err(e)) => {
+                tracing::warn!("cannot add {name} to the saved list: {e}");
+                notice
+            }
+            None => notice,
+        }
+    }
+
+    /// Load ScopeCreep file `text`, called `name` in the notice, onto the Panel with key `key`; what the notice
+    /// says.
+    fn load_panel_text(&mut self, key: &str, text: &str, name: &str) -> String {
+        self.load_panel_text_as(key, text, name).0
+    }
+
+    /// As [`Self::load_panel_text`], with whether it loaded.
+    fn load_panel_text_as(&mut self, key: &str, text: &str, name: &str) -> (String, bool) {
+        let Some(panel) = self.displays.keys().iter().position(|k| k == key) else {
+            return ("That Panel was closed. Nothing changed".to_string(), false);
+        };
         let loaded = scopecreep_file::load_panel(
-            &text,
+            text,
             &mut self.settings.lock().unwrap(),
             &scopecreep_file::PanelTarget {
                 key,
                 display: self.displays.name(panel),
                 defs: self.displays.setting_defs(panel),
             },
-            &name,
+            name,
         );
         match loaded {
             Ok(loaded) => {
                 tracing::info!("loaded {name} onto {key}");
                 self.save_settings();
-                loaded.notice()
+                self.refresh_menu();
+                (loaded.notice(), true)
             }
-            Err(refused) => refused.message(),
+            Err(refused) => (refused.message(), false),
         }
     }
 

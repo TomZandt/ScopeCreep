@@ -139,6 +139,7 @@ What we learned by testing, kept in the repo so it isn't lost when an issue thre
 | [341](341-new-page-menu.md) | Does the New page menu list Empty, All Panels, then each of the user's pages (copying that page with its Panels' settings, Chart mode and Link), follow renamed, moved, added and deleted pages, grey at the limit and fit the smallest Window at 1x and 2x (headless)? |
 | [345](345-white-balance-sliders.md) | Do the White Balance Tolerance circle, Range zoom (N times the tolerance) and Picker size sliders give a readout that matches the plot, keep the circle on the plot, flag a cast and draw a cloud of soft points, and what delta E is a Cb/Cr edge at dark, mid and light greys (headless)? |
 | [351](351-panel-settings-file.md) | Does `rfd` (portal only, no GTK) give the desktop's own file dialog on Linux, and do Save a copy to... and Load > Browse... in a Vectorscope's popover write a portable ScopeCreep file and load it back with a plain notice? |
+| [352](352-saved-list.md) | Does the saved list in a Vectorscope's popover list its files A to Z with a hover summary, load three one after another, and rename, delete (Cancel first), show in folder and save by name with Replace? first? |
 
 ## Adding findings
 

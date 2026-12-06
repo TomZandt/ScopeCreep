@@ -416,6 +416,26 @@ pub enum MenuRow {
     Close,
     /// One of the Panel section's other entries (ADR 0039, #208).
     Panel(PanelAction),
+    /// A name being typed in place of the row that asked for it (#352): Enter takes it, Escape drops it.
+    Name { purpose: NameFor, text: String },
+}
+
+/// What a name being typed in the popover is for (#352).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameFor {
+    /// Save this Panel's settings into the saved list under the name.
+    Save,
+    /// Rename the saved file called so.
+    Rename(String),
+}
+
+/// Where a Cancel goes back to (#352).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    /// The Panel's popover.
+    Popover,
+    /// The Load list.
+    Load,
 }
 
 /// What the Panel section of a popover does besides Close (ADR 0039, #208).
@@ -431,12 +451,29 @@ pub enum PanelAction {
     ReplaceBy(String),
     /// In the Replace with or Load list: back to the popover.
     Back,
+    /// Save this Panel's settings into the saved list under a name typed in place of the row (#352).
+    Save,
     /// Save this Panel's settings as a ScopeCreep file wherever the system's file dialog says (#351).
     SaveCopy,
     /// Opens the list to load this Panel's settings from.
     Load,
     /// In the Load list: pick a ScopeCreep file with the system's file dialog.
     Browse,
+    /// In the Load list: a file of the saved list (#352), with what it holds for its hover. A click loads it, a
+    /// right-click opens its menu.
+    Saved { name: String, summary: String },
+    /// In a saved file's menu: type a new name for it in its row of the Load list.
+    Rename(String),
+    /// In a saved file's menu: ask whether to delete it.
+    Delete(String),
+    /// In a saved file's menu: open the saved list's folder in the system's file manager.
+    ShowInFolder,
+    /// Leave a file's menu or a confirm row, changing nothing.
+    Cancel(Return),
+    /// Delete the saved file called so, after its confirm row.
+    ConfirmDelete(String),
+    /// Save over the saved file called so, after its confirm row.
+    ConfirmReplace(String),
 }
 
 impl PanelAction {
@@ -448,9 +485,17 @@ impl PanelAction {
             PanelAction::DuplicateBelow => "Duplicate below".to_string(),
             PanelAction::ReplaceBy(name) => name.clone(),
             PanelAction::Back => "Back".to_string(),
+            PanelAction::Save => "Save Panel settings\u{2026}".to_string(),
             PanelAction::SaveCopy => "Save a copy of Panel settings to\u{2026}".to_string(),
             PanelAction::Load => format!("{LOAD_HEADING}\u{2026}"),
             PanelAction::Browse => "Browse\u{2026}".to_string(),
+            PanelAction::Saved { name, .. } => name.clone(),
+            PanelAction::Rename(_) => "Rename".to_string(),
+            PanelAction::Delete(_) => "Delete\u{2026}".to_string(),
+            PanelAction::ShowInFolder => "Show in folder".to_string(),
+            PanelAction::Cancel(_) => "Cancel".to_string(),
+            PanelAction::ConfirmDelete(_) => "Delete".to_string(),
+            PanelAction::ConfirmReplace(_) => "Replace".to_string(),
         }
     }
 }
@@ -583,15 +628,16 @@ impl Menu {
     }
 
     /// A Panel's popover: its settings (when it has any) and, last, the Panel section with Close (#206). A Panel
-    /// with no settings still has a popover, so it can be closed. A Panel with settings has Save a copy to... and
-    /// Load first in the Panel section, under its heading's reset (#351): the three act on the Panel's settings.
+    /// with no settings still has a popover, so it can be closed. A Panel with settings has Save..., Load and Save a
+    /// copy to... first in the Panel section, under its heading's reset (#351, #352): the four act on its settings.
     pub fn for_panel(panel: usize, defs: &[SettingDef], current: &Settings) -> Menu {
         let mut menu =
             Menu::new(panel, defs, current).unwrap_or_else(|| Menu::with_rows(panel, Vec::new()));
         menu.rows.push(MenuRow::Heading(PANEL_SECTION.to_string()));
         if !defs.is_empty() {
-            menu.rows.push(MenuRow::Panel(PanelAction::SaveCopy));
+            menu.rows.push(MenuRow::Panel(PanelAction::Save));
             menu.rows.push(MenuRow::Panel(PanelAction::Load));
+            menu.rows.push(MenuRow::Panel(PanelAction::SaveCopy));
         }
         menu.rows.push(MenuRow::Panel(PanelAction::ReplaceWith));
         menu.rows.push(MenuRow::Panel(PanelAction::DuplicateRight));
@@ -613,16 +659,132 @@ impl Menu {
         Menu::with_rows(panel, rows)
     }
 
-    /// The Load list of Panel `panel`'s popover: Browse... (the saved list joins it in #352), then Back.
-    pub fn load_list(panel: usize) -> Menu {
+    /// The Load list of Panel `panel`'s popover: the saved list's `files` (name and what it holds, A to Z as the
+    /// saved list gives them), a quiet line, Browse..., then Back.
+    pub fn load_list(panel: usize, files: &[(String, String)]) -> Menu {
+        let mut rows = vec![MenuRow::Heading(LOAD_HEADING.to_string())];
+        rows.extend(files.iter().map(|(name, summary)| {
+            MenuRow::Panel(PanelAction::Saved {
+                name: name.clone(),
+                summary: summary.clone(),
+            })
+        }));
+        rows.push(MenuRow::Panel(PanelAction::Browse));
+        rows.push(MenuRow::Panel(PanelAction::Back));
+        Menu::with_rows(panel, rows)
+    }
+
+    /// The menu a right-click on the saved file `name` opens, in the popover's place: Rename, Delete..., Show in
+    /// folder, and Cancel back to the Load list.
+    pub fn saved_file(panel: usize, name: &str) -> Menu {
         Menu::with_rows(
             panel,
             vec![
-                MenuRow::Heading(LOAD_HEADING.to_string()),
-                MenuRow::Panel(PanelAction::Browse),
-                MenuRow::Panel(PanelAction::Back),
+                MenuRow::Heading(name.to_string()),
+                MenuRow::Panel(PanelAction::Rename(name.to_string())),
+                MenuRow::Panel(PanelAction::Delete(name.to_string())),
+                MenuRow::Panel(PanelAction::ShowInFolder),
+                MenuRow::Panel(PanelAction::Cancel(Return::Load)),
             ],
         )
+    }
+
+    /// The confirm row Delete asks with: Cancel first (and the one Enter takes), then Delete. There is no trash.
+    pub fn delete_confirm(panel: usize, name: &str) -> Menu {
+        Menu::with_rows(
+            panel,
+            vec![
+                MenuRow::Heading(format!("Delete '{name}' for good?")),
+                MenuRow::Panel(PanelAction::Cancel(Return::Load)),
+                MenuRow::Panel(PanelAction::ConfirmDelete(name.to_string())),
+            ],
+        )
+    }
+
+    /// The confirm row a save under a name in the saved list asks with: Cancel first (and the one Enter takes),
+    /// then Replace.
+    pub fn replace_confirm(panel: usize, name: &str) -> Menu {
+        Menu::with_rows(
+            panel,
+            vec![
+                MenuRow::Heading(format!("Replace '{name}'?")),
+                MenuRow::Panel(PanelAction::Cancel(Return::Popover)),
+                MenuRow::Panel(PanelAction::ConfirmReplace(name.to_string())),
+            ],
+        )
+    }
+
+    /// What Enter does: on a confirm row, Cancel (it has the focus, so a slip of a key changes nothing).
+    pub fn enter_takes(&self) -> Option<PanelAction> {
+        let confirm = self.rows.iter().any(|r| {
+            matches!(
+                r,
+                MenuRow::Panel(PanelAction::ConfirmDelete(_) | PanelAction::ConfirmReplace(_))
+            )
+        });
+        if !confirm {
+            return None;
+        }
+        self.rows.iter().find_map(|r| match r {
+            MenuRow::Panel(cancel @ PanelAction::Cancel(_)) => Some(cancel.clone()),
+            _ => None,
+        })
+    }
+
+    // ---- A name typed in place of a row (#352) ----
+
+    /// Ask for a name for `purpose` in the row that asked for it (Save... for a save, the file's own row of the
+    /// Load list for a rename), starting from `suggested`.
+    pub fn start_naming(&mut self, purpose: NameFor, suggested: &str) {
+        let asked = self.rows.iter().position(|r| match (r, &purpose) {
+            (MenuRow::Panel(PanelAction::Save), NameFor::Save) => true,
+            (MenuRow::Panel(PanelAction::Saved { name, .. }), NameFor::Rename(from)) => {
+                name == from
+            }
+            _ => false,
+        });
+        if let Some(row) = asked {
+            self.rows[row] = MenuRow::Name {
+                purpose,
+                text: crate::saved_list::clean_name(suggested),
+            };
+        }
+    }
+
+    /// The name being typed, and what for.
+    pub fn naming(&self) -> Option<(&NameFor, &str)> {
+        self.rows.iter().find_map(|r| match r {
+            MenuRow::Name { purpose, text } => Some((purpose, text.as_str())),
+            _ => None,
+        })
+    }
+
+    /// Typed text for the name: a character no file name can hold on one of the systems is not taken, and the name
+    /// stops at the saved list's length.
+    pub fn type_name(&mut self, typed: &str) {
+        if let Some(MenuRow::Name { text, .. }) = self
+            .rows
+            .iter_mut()
+            .find(|r| matches!(r, MenuRow::Name { .. }))
+        {
+            for c in typed.chars() {
+                if text.chars().count() < crate::saved_list::NAME_LENGTH
+                    && crate::saved_list::name_char(c)
+                {
+                    text.push(c);
+                }
+            }
+        }
+    }
+
+    pub fn name_backspace(&mut self) {
+        if let Some(MenuRow::Name { text, .. }) = self
+            .rows
+            .iter_mut()
+            .find(|r| matches!(r, MenuRow::Name { .. }))
+        {
+            text.pop();
+        }
     }
 
     /// Show `current` again: every slider and choice reads the settings, so a value that changed (a drag, a
@@ -647,7 +809,7 @@ impl Menu {
     fn row_height(&self, row: usize) -> f32 {
         match &self.rows[row] {
             MenuRow::Slider { .. } => crate::style::SPACE_SLIDER_HEIGHT + self.gap_before(row),
-            MenuRow::Heading(_) => MENU_ROW + self.gap_before(row),
+            MenuRow::Heading(_) | MenuRow::Panel(_) => MENU_ROW + self.gap_before(row),
             _ => MENU_ROW,
         }
     }
@@ -665,6 +827,16 @@ impl Menu {
             }
             MenuRow::Slider { .. }
                 if row > 0 && matches!(self.rows[row - 1], MenuRow::Choice { .. }) =>
+            {
+                crate::style::SPACE_POPOVER_GROUP_GAP
+            }
+            // The Load list parts the saved files from Browse... (#352).
+            MenuRow::Panel(PanelAction::Browse)
+                if row > 0
+                    && matches!(
+                        self.rows[row - 1],
+                        MenuRow::Panel(PanelAction::Saved { .. }) | MenuRow::Name { .. }
+                    ) =>
             {
                 crate::style::SPACE_POPOVER_GROUP_GAP
             }

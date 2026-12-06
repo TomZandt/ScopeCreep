@@ -56,6 +56,7 @@ pub mod report;
 pub mod report_preview;
 pub mod resolve_helper;
 pub mod saturation_heatmap;
+pub mod saved_list;
 pub mod scale_bar;
 pub mod scope_shader;
 pub mod scopecreep_file;

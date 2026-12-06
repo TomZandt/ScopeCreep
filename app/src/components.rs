@@ -847,13 +847,33 @@ pub fn popover(menu: &Menu, area: [f32; 4], cursor: [f32; 2], scale: f32) -> Vec
                 ));
             }
             MenuRow::Panel(action) => {
-                if contains(row_rect, cursor) {
-                    prims.extend(hovered_row(row_rect, style::STATE_HOVER, scale));
+                // Its own part: the Load list's Browse... has a quiet line above it (#352).
+                if contains(own, cursor) {
+                    prims.extend(hovered_row(own, style::STATE_HOVER, scale));
                 }
                 let left = area[0] + style::SPACE_MENU_TEXT_LEFT * scale;
                 prims.push(text(
                     &action.text(),
-                    [left, top, text_width, row_rect[3]],
+                    [left, own[1], text_width, own[3]],
+                    Face::Label,
+                    style::TEXT_PRIMARY,
+                    Align::Left,
+                ));
+            }
+            MenuRow::Name { text: typed, .. } => {
+                // A name being typed (#352): a field with a caret, as a tab being renamed shows one.
+                let inset = style::SPACE_MENU_HEADING_LEFT * scale;
+                let field = [own[0] + inset, own[1], own[2] - 2.0 * inset, own[3]];
+                prims.extend(framed(
+                    field,
+                    style::STATE_FOCUS,
+                    style::SURFACE_CONTROL,
+                    scale,
+                ));
+                let left = area[0] + style::SPACE_MENU_TEXT_LEFT * scale;
+                prims.push(text(
+                    &format!("{typed}|"),
+                    [left, own[1], text_width, own[3]],
                     Face::Label,
                     style::TEXT_PRIMARY,
                     Align::Left,
@@ -908,7 +928,8 @@ pub fn popover(menu: &Menu, area: [f32; 4], cursor: [f32; 2], scale: f32) -> Vec
 pub const PANEL_RESET_TIP: &str = "Reset this Panel's settings";
 
 /// What a reset icon under `cursor` is called: an amount's ("Reset to 100 %") or the Panel's, with the icon's
-/// rectangle to hang the tooltip on. `None` when the cursor is on neither.
+/// rectangle to hang the tooltip on; on a saved file of the Load list, what is in it (#352), hung on its row.
+/// `None` when the cursor is on none of them.
 pub fn popover_tip(
     menu: &Menu,
     area: [f32; 4],
@@ -919,6 +940,13 @@ pub fn popover_tip(
         && contains(reset, cursor)
     {
         return Some((reset, PANEL_RESET_TIP.to_string()));
+    }
+    if let Some(row) = menu.row_at(area, cursor, scale)
+        && let Some(MenuRow::Panel(crate::settings::PanelAction::Saved { summary, .. })) =
+            menu.rows.get(row)
+        && !summary.is_empty()
+    {
+        return Some((menu.own_rect(area, row, scale), summary.clone()));
     }
     let (_, crate::settings::AmountHit::Reset) = menu.amount_hit(area, cursor, scale)? else {
         return None;

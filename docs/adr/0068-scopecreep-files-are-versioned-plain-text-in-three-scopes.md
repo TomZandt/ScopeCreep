@@ -30,3 +30,14 @@ A colourist who tunes a Panel, arranges a page or builds a whole set of pages ha
 - Line 1 and line 2 are fixed for good. New kinds (a page, all pages) are new words on line 2 under the same format line.
 - An older build loads what it understands of a newer minor file and says what it skipped, so sharing across versions works.
 - `rfd` is a new dependency: its notice is generated into every Installer (ADR 0062), and on Linux the file dialog needs `xdg-desktop-portal` with a file chooser backend (every mainstream desktop has one).
+
+## Addendum: the saved list is a plain folder, a sub-folder per kind (#352)
+
+The saved list is `saved/` in the settings folder (ADR 0057), with Panel settings in `saved/panels/<display>/` (`saved/panels/Vectorscope/Grade.scopecreep`); pages and all pages get their own sub-folders under `saved/` in #353 and #354. A file's name in the list is its file name without `.scopecreep`, so there is no index file to keep in step: copying a file into the folder adds it, deleting it removes it, and the list is read again each time a Load list opens.
+
+- **The kind is read from the file, not trusted from the folder.** A list shows only files whose line 2 names its display (by its current name, so a former name still counts); a Waveform file or a stray text file dropped into the Vectorscope's folder is not listed.
+- **Names are file names on every system.** A typed name keeps no `/ \ : * ? " < > |` or control character, no leading or trailing space or full stop, at most 24 characters (a page name's length). Two names that differ only in case are the same name (they are the same file on Windows and macOS): saving asks Replace? and Replace keeps the file's own name.
+- **Adding from elsewhere** (Browse...) compares text, line ends aside: a file already in the list under any name is not added again; a different file whose name is taken becomes "Name (2)", "Name (3)".
+- **No trash.** Delete removes the file after a confirm row; Show in folder is the way to reach the files by hand.
+
+Considered: an index file listing names and paths (more to keep in step, and a file copied in would not appear); a folder per display under the display's instance name (a list per instance would split one Panel kind's files).

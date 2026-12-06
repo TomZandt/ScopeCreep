@@ -308,14 +308,17 @@ fn the_file_entries_sit_under_the_panel_heading_beside_reset_this_panel() {
         .iter()
         .position(|r| matches!(r, MenuRow::Heading(t) if t == "Panel"))
         .expect("the Panel section");
+    // Save... and Load (the saved list, #352), then Save a copy to...
     assert_eq!(
-        rows[heading + 1..heading + 3],
+        rows[heading + 1..heading + 4],
         [
+            MenuRow::Panel(PanelAction::Save),
+            MenuRow::Panel(PanelAction::Load),
             MenuRow::Panel(PanelAction::SaveCopy),
-            MenuRow::Panel(PanelAction::Load)
         ]
     );
     // Each line says its scope.
+    assert_eq!(PanelAction::Save.text(), "Save Panel settings\u{2026}");
     assert_eq!(
         PanelAction::SaveCopy.text(),
         "Save a copy of Panel settings to\u{2026}"
@@ -335,24 +338,9 @@ fn the_file_entries_sit_under_the_panel_heading_beside_reset_this_panel() {
         let middle = [save[0] + save[2] / 2.0, save[1] + save[3] / 2.0];
         assert_eq!(
             menu.panel_action_at(rect, middle, scale),
-            Some(PanelAction::SaveCopy)
+            Some(PanelAction::Save)
         );
     }
-}
-
-#[test]
-fn load_opens_a_list_with_browse_and_back() {
-    let list = Menu::load_list(3);
-    assert_eq!(list.panel, 3);
-    assert_eq!(
-        list.rows,
-        [
-            MenuRow::Heading("Load Panel settings".to_string()),
-            MenuRow::Panel(PanelAction::Browse),
-            MenuRow::Panel(PanelAction::Back),
-        ]
-    );
-    assert_eq!(PanelAction::Browse.text(), "Browse\u{2026}");
 }
 
 #[test]

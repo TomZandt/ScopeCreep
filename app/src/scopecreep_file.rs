@@ -123,24 +123,7 @@ pub fn load_panel(
     file: &str,
 ) -> Result<Loaded, Refused> {
     let mut lines = text.lines();
-    let version = lines
-        .next()
-        .and_then(|l| l.strip_prefix(FORMAT))
-        .and_then(|v| v.strip_prefix(' '))
-        .ok_or(Refused::NotScopeCreep)?;
-    let (major, _minor) = version
-        .split_once('.')
-        .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-        .ok_or(Refused::Damaged)?;
-    if major > MAJOR {
-        return Err(Refused::Newer);
-    }
-    let display = match lines.next().map(|l| l.split('\t').collect::<Vec<_>>()) {
-        Some(parts) if parts.len() == 2 && parts[0] == PANEL_KIND && !parts[1].is_empty() => {
-            crate::settings::modern_key(parts[1])
-        }
-        _ => return Err(Refused::Damaged),
-    };
+    let display = panel_header(&mut lines)?;
     let mut values = Vec::new();
     for line in lines.filter(|l| !l.trim().is_empty()) {
         match line.split('\t').collect::<Vec<_>>()[..] {
@@ -183,6 +166,70 @@ pub fn load_panel(
         display,
         file: file.to_string(),
         skipped,
+    })
+}
+
+/// Lines 1 and 2 of a Panel file, taken from `lines`: the display it was saved from (by its current name).
+fn panel_header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<String, Refused> {
+    let version = lines
+        .next()
+        .and_then(|l| l.strip_prefix(FORMAT))
+        .and_then(|v| v.strip_prefix(' '))
+        .ok_or(Refused::NotScopeCreep)?;
+    let (major, _minor) = version
+        .split_once('.')
+        .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
+        .ok_or(Refused::Damaged)?;
+    if major > MAJOR {
+        return Err(Refused::Newer);
+    }
+    match lines.next().map(|l| l.split('\t').collect::<Vec<_>>()) {
+        Some(parts) if parts.len() == 2 && parts[0] == PANEL_KIND && !parts[1].is_empty() => {
+            Ok(crate::settings::modern_key(parts[1]))
+        }
+        _ => Err(Refused::Damaged),
+    }
+}
+
+/// The display a Panel file is for ("Vectorscope"), by its current name; `None` when `text` is not a Panel file
+/// this build can read.
+pub fn panel_display(text: &str) -> Option<String> {
+    panel_header(&mut text.lines()).ok()
+}
+
+/// What a Panel file holds, in a line for its hover ("Vectorscope: 200 % only, Shadows"): its display, then each
+/// setting it holds that `defs` offers, in the popover's order and words. `None` when it is not a Panel file.
+pub fn panel_summary(text: &str, defs: &[SettingDef]) -> Option<String> {
+    let mut lines = text.lines();
+    let display = panel_header(&mut lines).ok()?;
+    let values: Vec<(&str, &str)> = lines
+        .filter_map(|l| match l.split('\t').collect::<Vec<_>>()[..] {
+            [_, key, value] => Some((key, value)),
+            _ => None,
+        })
+        .collect();
+    let words: Vec<String> = defs
+        .iter()
+        .filter_map(|def| {
+            let (_, value) = values.iter().find(|(k, _)| *k == def.key)?;
+            match def.amount {
+                Some(amount) => Some(format!(
+                    "{} {}",
+                    def.label,
+                    amount.text(amount.read(Some(value)))
+                )),
+                None => def
+                    .choices
+                    .iter()
+                    .find(|c| c.value == *value)
+                    .map(|c| c.text.to_string()),
+            }
+        })
+        .collect();
+    Some(if words.is_empty() {
+        format!("{display}: as it ships")
+    } else {
+        format!("{display}: {}", words.join(", "))
     })
 }
 
