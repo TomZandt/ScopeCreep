@@ -4,3 +4,5 @@
 *.cmd text eol=crlf
 # Files the app embeds and tests compare byte for byte keep LF line ends on a Windows checkout too.
 app/shipped/* text eol=lf
+# ScopeCreep files keep LF line ends everywhere, so the golden files compare byte for byte (#351).
+*.scopecreep text eol=lf

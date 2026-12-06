@@ -390,6 +390,9 @@ pub const MENU_PAD: f32 = crate::style::SPACE_POPOVER_PAD;
 /// The heading of the Panel section that ends every popover (ADR 0039); it carries the Panel-wide reset.
 pub const PANEL_SECTION: &str = "Panel";
 
+/// The Load list's heading, and the popover row that opens it (spec #350).
+const LOAD_HEADING: &str = "Load Panel settings";
+
 /// What one row of the menu says.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuRow {
@@ -426,8 +429,14 @@ pub enum PanelAction {
     DuplicateBelow,
     /// In the Replace with list: replace this Panel with the display called so.
     ReplaceBy(String),
-    /// In the Replace with list: back to the popover.
+    /// In the Replace with or Load list: back to the popover.
     Back,
+    /// Save this Panel's settings as a ScopeCreep file wherever the system's file dialog says (#351).
+    SaveCopy,
+    /// Opens the list to load this Panel's settings from.
+    Load,
+    /// In the Load list: pick a ScopeCreep file with the system's file dialog.
+    Browse,
 }
 
 impl PanelAction {
@@ -439,6 +448,9 @@ impl PanelAction {
             PanelAction::DuplicateBelow => "Duplicate below".to_string(),
             PanelAction::ReplaceBy(name) => name.clone(),
             PanelAction::Back => "Back".to_string(),
+            PanelAction::SaveCopy => "Save a copy of Panel settings to\u{2026}".to_string(),
+            PanelAction::Load => format!("{LOAD_HEADING}\u{2026}"),
+            PanelAction::Browse => "Browse\u{2026}".to_string(),
         }
     }
 }
@@ -571,11 +583,16 @@ impl Menu {
     }
 
     /// A Panel's popover: its settings (when it has any) and, last, the Panel section with Close (#206). A Panel
-    /// with no settings still has a popover, so it can be closed.
+    /// with no settings still has a popover, so it can be closed. A Panel with settings has Save a copy to... and
+    /// Load first in the Panel section, under its heading's reset (#351): the three act on the Panel's settings.
     pub fn for_panel(panel: usize, defs: &[SettingDef], current: &Settings) -> Menu {
         let mut menu =
             Menu::new(panel, defs, current).unwrap_or_else(|| Menu::with_rows(panel, Vec::new()));
         menu.rows.push(MenuRow::Heading(PANEL_SECTION.to_string()));
+        if !defs.is_empty() {
+            menu.rows.push(MenuRow::Panel(PanelAction::SaveCopy));
+            menu.rows.push(MenuRow::Panel(PanelAction::Load));
+        }
         menu.rows.push(MenuRow::Panel(PanelAction::ReplaceWith));
         menu.rows.push(MenuRow::Panel(PanelAction::DuplicateRight));
         menu.rows.push(MenuRow::Panel(PanelAction::DuplicateBelow));
@@ -594,6 +611,18 @@ impl Menu {
         );
         rows.push(MenuRow::Panel(PanelAction::Back));
         Menu::with_rows(panel, rows)
+    }
+
+    /// The Load list of Panel `panel`'s popover: Browse... (the saved list joins it in #352), then Back.
+    pub fn load_list(panel: usize) -> Menu {
+        Menu::with_rows(
+            panel,
+            vec![
+                MenuRow::Heading(LOAD_HEADING.to_string()),
+                MenuRow::Panel(PanelAction::Browse),
+                MenuRow::Panel(PanelAction::Back),
+            ],
+        )
     }
 
     /// Show `current` again: every slider and choice reads the settings, so a value that changed (a drag, a

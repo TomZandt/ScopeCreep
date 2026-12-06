@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Save and load a Panel's settings as a ScopeCreep file (#351): in a Panel's settings popover, under Reset this Panel, **Save a copy of Panel settings to...** writes that Panel's choices to a `.scopecreep` file through your system's file dialog (it suggests the Panel's name and opens in the folder you used last), and **Load Panel settings... > Browse...** loads one back onto a Panel of the same kind at once, with a notice that Reset this Panel undoes it. The file is plain text you can send or keep; it holds no path, user name or machine detail, no Chart chip, Link, zoom or pan. A file for another kind of Panel, a damaged file, one from a newer ScopeCreep or one that is not a ScopeCreep file changes nothing and says why; a setting this version doesn't have is skipped and named.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

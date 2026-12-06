@@ -228,3 +228,7 @@ A page tab is dragged along the bar to reorder it; no chip, slider or popover ro
 ## The New page list: pages are the presets (#341)
 
 No chip, slider or popover row was added. The **+** on the Page bar and Layout > New page from open one list: **Empty**, **All Panels**, then each page the user has made, by name and in tab order; choosing a page makes a copy of it, so the colourist's own arrangements (with each Panel's settings, Chart mode and Link) are the presets, and the built-in Picture views, Scopes and Picture only are gone. It reads the pages when it opens, greys at nine pages and fits the smallest Window (ADR 0041 addendum).
+
+## ScopeCreep files: in the popover, never on the toolbar (#351, spec #350)
+
+No chip or slider was added. Saving and loading a Panel's settings is set-once work, so it sits in the popover's Panel section, right under the heading that carries the Panel reset: **Save a copy of Panel settings to...** (the system's file dialog) and **Load Panel settings...**, which opens a list with **Browse...** and Back (the saved list joins it in #352). Each line names its scope, so the three scopes (Panel, page, all pages) never blur. A Panel with no settings shows neither. They have no Command and no hotkey, and the toolbars and menu bar are unchanged (ADR 0068).

@@ -53,6 +53,7 @@ use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
 use scopecreep::report_preview::{ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
+use scopecreep::scopecreep_file;
 use scopecreep::settings::{Amount, EditKey, Menu, PanelAction, PanelSettings};
 use scopecreep::style;
 use scopecreep::tab_strip;
@@ -161,6 +162,19 @@ fn hotkeys_file() -> Option<PathBuf> {
 /// Where the update preferences are remembered (#245), next to the hotkeys: their own file.
 fn updates_file() -> Option<PathBuf> {
     grid_file().map(|p| p.with_file_name("updates"))
+}
+
+/// Where the folder the file dialog last opened in is remembered (#351), so the next one opens there.
+fn last_folder_file() -> Option<PathBuf> {
+    grid_file().map(|p| p.with_file_name("last-folder"))
+}
+
+/// What to do with the file the system's file dialog gives back (#351).
+enum FileJob {
+    /// Write this ScopeCreep file, saved from Panel settings of the display called so.
+    SaveCopy { text: String, display: &'static str },
+    /// Load the file onto the Panel with this key.
+    LoadPanel { key: String },
 }
 
 /// Where the app accent colour is remembered, next to the hotkeys (ADR 0044): its own file.
@@ -441,6 +455,9 @@ struct AppWindow {
         String,
         String,
     )>,
+    /// The system's file dialog while it is open (#351): its answer comes from another thread, with what to do
+    /// with the file chosen.
+    file_dialog: Option<std::sync::mpsc::Receiver<(FileJob, Option<PathBuf>)>>,
     proxy: EventLoopProxy<Wake>,
     feed_thread: Option<std::thread::JoinHandle<()>>,
     // Last, so it outlives the surface made from it.
@@ -729,6 +746,7 @@ impl AppWindow {
             stop,
             updates,
             installing: None,
+            file_dialog: None,
             proxy: window_proxy,
             feed_thread: Some(feed_thread),
             window,
@@ -2211,6 +2229,19 @@ impl AppWindow {
                     return;
                 }
                 PanelAction::Back => self.open_popover(panel, at),
+                PanelAction::Load => {
+                    self.menu = Some((Menu::load_list(panel), at));
+                    self.window.request_redraw();
+                    return;
+                }
+                PanelAction::SaveCopy => {
+                    self.menu = None;
+                    self.save_panel_copy(panel);
+                }
+                PanelAction::Browse => {
+                    self.menu = None;
+                    self.browse_panel_file(panel);
+                }
                 PanelAction::ReplaceBy(name) => {
                     self.menu = None;
                     self.replace_panel(panel, &name);
@@ -2236,6 +2267,143 @@ impl AppWindow {
         }
         self.menu = None;
         self.window.request_redraw();
+    }
+
+    /// The system's file dialog for ScopeCreep files, over the Window, in the folder last used.
+    fn file_dialog_for(&self) -> rfd::AsyncFileDialog {
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter("ScopeCreep file", &[scopecreep_file::EXTENSION])
+            .set_parent(&*self.window);
+        let folder = last_folder_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map(|t| PathBuf::from(t.trim()))
+            .filter(|f| f.is_dir());
+        match folder {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        }
+    }
+
+    /// Wait for a file dialog on another thread, so the Window keeps drawing; its answer wakes the Window. Only one
+    /// is open at a time.
+    fn await_dialog(
+        &mut self,
+        job: FileJob,
+        chosen: impl std::future::Future<Output = Option<rfd::FileHandle>> + Send + 'static,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let path = pollster::block_on(chosen).map(|h| h.path().to_path_buf());
+            let _ = tx.send((job, path));
+            let _ = proxy.send_event(Wake);
+        });
+        self.file_dialog = Some(rx);
+    }
+
+    /// Save a copy to... (#351): Panel `panel`'s settings as they are now, to a ScopeCreep file the system's file
+    /// dialog names, suggesting the display's name.
+    fn save_panel_copy(&mut self, panel: usize) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let (key, display) = (self.displays.key(panel), self.displays.name(panel));
+        let text = scopecreep_file::save_panel(
+            &self.settings.lock().unwrap(),
+            &scopecreep_file::PanelTarget {
+                key: &key,
+                display,
+                defs: self.displays.setting_defs(panel),
+            },
+        );
+        let chosen = self
+            .file_dialog_for()
+            .set_file_name(format!("{display}.{}", scopecreep_file::EXTENSION))
+            .save_file();
+        self.await_dialog(FileJob::SaveCopy { text, display }, chosen);
+    }
+
+    /// Load > Browse... (#351): a ScopeCreep file the system's file dialog picks, loaded onto Panel `panel`.
+    fn browse_panel_file(&mut self, panel: usize) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let key = self.displays.key(panel);
+        let chosen = self.file_dialog_for().pick_file();
+        self.await_dialog(FileJob::LoadPanel { key }, chosen);
+    }
+
+    /// The file dialog's answer, once it has one: the file is saved or loaded and the notice says what happened.
+    /// Cancelling it does nothing.
+    fn poll_file_dialog(&mut self) {
+        let Some(answer) = self.file_dialog.as_ref().map(|rx| rx.try_recv()) else {
+            return;
+        };
+        let (job, path) = match answer {
+            Ok(answer) => answer,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                (FileJob::LoadPanel { key: String::new() }, None)
+            }
+        };
+        self.file_dialog = None;
+        let Some(path) = path else {
+            tracing::info!("file dialog closed with no file chosen");
+            return;
+        };
+        if let (Some(file), Some(folder)) = (last_folder_file(), path.parent())
+            && let Err(e) = scopecreep::settings::save(&file, &folder.to_string_lossy())
+        {
+            tracing::warn!("cannot remember the file dialog's folder: {e}");
+        }
+        self.layout_notice = Some(match job {
+            FileJob::SaveCopy { text, display } => {
+                let path = scopecreep_file::with_extension(&path);
+                let name = scopecreep_file::file_name(&path);
+                match scopecreep::settings::save(&path, &text) {
+                    Ok(()) => format!("Saved {display} settings as {name}"),
+                    Err(e) => {
+                        tracing::warn!("cannot save {}: {e}", path.display());
+                        format!("Cannot save {name}. Nothing was saved")
+                    }
+                }
+            }
+            FileJob::LoadPanel { key } => self.load_panel_file(&key, &path),
+        });
+        self.window.request_redraw();
+    }
+
+    /// Load the ScopeCreep file at `path` onto the Panel with key `key`; what the notice says.
+    fn load_panel_file(&mut self, key: &str, path: &std::path::Path) -> String {
+        let name = scopecreep_file::file_name(path);
+        let Some(panel) = self.displays.keys().iter().position(|k| k == key) else {
+            return "That Panel was closed. Nothing changed".to_string();
+        };
+        let text = match std::fs::read(path) {
+            Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
+            Err(e) => {
+                tracing::warn!("cannot read {}: {e}", path.display());
+                return format!("Cannot read {name}. Nothing changed");
+            }
+        };
+        let loaded = scopecreep_file::load_panel(
+            &text,
+            &mut self.settings.lock().unwrap(),
+            &scopecreep_file::PanelTarget {
+                key,
+                display: self.displays.name(panel),
+                defs: self.displays.setting_defs(panel),
+            },
+            &name,
+        );
+        match loaded {
+            Ok(loaded) => {
+                tracing::info!("loaded {name} onto {key}");
+                self.save_settings();
+                loaded.notice()
+            }
+            Err(refused) => refused.message(),
+        }
     }
 
     /// Write the Panel settings to their file. The text is made under the lock and written after it is let go, so
@@ -3504,6 +3672,7 @@ impl ApplicationHandler<Wake> for App {
                 links::open_in_browser(&url);
             }
             w.show_update_dialog();
+            w.poll_file_dialog();
             w.window.request_redraw();
         }
     }

@@ -1,0 +1,6 @@
+ScopeCreep file 1.0
+Panel	Vectorscope
+Vectorscope	brightness	150
+Vectorscope	graticule-style	hue-vectors
+Vectorscope	plots	200
+Vectorscope	tonal	shadows
