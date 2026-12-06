@@ -735,8 +735,9 @@ fn a_restarted_sender_gets_its_own_nudge_and_playback_is_never_nudged() {
         0,
         "a Feed with frames needs none"
     );
-    // Resolve restarts: a new Feed with no frame yet.
-    scopecreep_feed::remove_feed(&b.path);
+    // Resolve restarts: a new Feed with no frame yet, made while the old one still exists, as a restart does (a
+    // test that removed the old Feed first would reset macOS's count of Feeds, and the new one would look like the
+    // old one).
     b.writer = Some(FeedWriter::create(&b.path, 0, 0).unwrap());
     b.wait(5 * SECOND);
     assert_eq!(

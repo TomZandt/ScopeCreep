@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # Batch files keep CRLF line ends on every checkout, so cmd.exe reads them right (#249).
 *.cmd text eol=crlf
+# Files the app embeds and tests compare byte for byte keep LF line ends on a Windows checkout too.
+app/shipped/* text eol=lf
