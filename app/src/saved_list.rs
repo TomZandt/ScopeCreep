@@ -5,14 +5,23 @@ use std::path::{Path, PathBuf};
 /// One sub-list: the files of one kind.
 pub struct SavedList {
     dir: PathBuf,
-    /// The display whose Panel settings it holds.
-    display: String,
+    kind: Kind,
+}
+
+/// What one sub-list holds.
+enum Kind {
+    /// The Panel settings of the display called so.
+    Panel(String),
+    /// Whole sets of pages (#354).
+    AllPages,
 }
 
 /// The saved list's folder, in the settings folder.
 const FOLDER: &str = "saved";
 /// The sub-folder of Panel settings, which holds a folder per display.
 const PANELS: &str = "panels";
+/// The sub-folder of whole sets of pages (#354).
+const ALL_PAGES: &str = "all-pages";
 
 /// The most characters a name in the list has, as a page's name (#336).
 pub const NAME_LENGTH: usize = crate::layouts::NAME_LENGTH;
@@ -40,7 +49,15 @@ impl SavedList {
     pub fn panel(settings: &Path, display: &str) -> SavedList {
         SavedList {
             dir: settings.join(FOLDER).join(PANELS).join(display),
-            display: display.to_string(),
+            kind: Kind::Panel(display.to_string()),
+        }
+    }
+
+    /// The sub-list of whole sets of pages (#354), in settings folder `settings`.
+    pub fn all_pages(settings: &Path) -> SavedList {
+        SavedList {
+            dir: settings.join(FOLDER).join(ALL_PAGES),
+            kind: Kind::AllPages,
         }
     }
 
@@ -129,6 +146,26 @@ impl SavedList {
             .unwrap_or_default()
     }
 
+    /// What the all-pages file called `name` holds, for its row in the Load all pages list ("2 pages: Default,
+    /// Colour").
+    pub fn all_pages_summary(&self, name: &str) -> String {
+        self.read(name)
+            .ok()
+            .and_then(|text| crate::scopecreep_file::read_all_pages(&text).ok())
+            .map(|file| file.summary())
+            .unwrap_or_default()
+    }
+
+    /// Whether `text` is a file of this sub-list's kind, read from its line 2, not trusted from the folder.
+    fn holds(&self, text: &str) -> bool {
+        match &self.kind {
+            Kind::Panel(display) => {
+                crate::scopecreep_file::panel_display(text).as_deref() == Some(display)
+            }
+            Kind::AllPages => crate::scopecreep_file::read_all_pages(text).is_ok(),
+        }
+    }
+
     /// The name in the folder that `name` is, whatever its case.
     fn existing(&self, name: &str) -> Option<String> {
         let wanted = format!("{name}.{}", crate::scopecreep_file::EXTENSION).to_lowercase();
@@ -166,8 +203,7 @@ impl SavedList {
             .filter_map(|p| {
                 let name = p.file_stem()?.to_string_lossy().into_owned();
                 let text = String::from_utf8(std::fs::read(&p).ok()?).ok()?;
-                (crate::scopecreep_file::panel_display(&text).as_deref() == Some(&self.display))
-                    .then_some((name, text))
+                self.holds(&text).then_some((name, text))
             })
             .collect()
     }

@@ -6,8 +6,8 @@ use scopecreep::components::*;
 use scopecreep::layout_tree::LayoutTree;
 use scopecreep::links;
 use scopecreep::menu_bar::{
-    self, BarState, HELP, LAYOUT, LayoutMode, MenuAction, SETTINGS, Template, VIEW, help_menu,
-    layout_menu, view_menu,
+    self, AllPagesAction, BarState, HELP, LAYOUT, LayoutMode, MenuAction, SETTINGS, Template, VIEW,
+    help_menu, layout_menu, view_menu,
 };
 use scopecreep::style;
 
@@ -323,6 +323,9 @@ fn the_layout_menu_lists_the_pages_then_what_to_do_with_them() {
             "Auto resize",
             "Undo layout change",
             "Default layout",
+            "Save all pages…",
+            "Load all pages…",
+            "Save a copy of all pages to…",
             "Reset all…",
         ]
     );
@@ -344,7 +347,7 @@ fn the_layout_menu_offers_reset_all_which_asks_first_and_a_tabs_menu_does_not() 
         items(m).into_iter().map(|(_, i)| i.label).collect()
     };
     let mut expected = labels(&menu);
-    expected.retain(|l| l != "Reset all…");
+    expected.retain(|l| !l.contains("all"));
     assert_eq!(labels(&tab), expected);
     assert!(
         !tab.actions
@@ -1122,5 +1125,148 @@ mod crash_strip {
             })
             .count();
         assert_eq!(n, crash::KEEP);
+    }
+}
+
+// ---- Save and load all pages (#354) ----
+
+/// The headings (quiet lines) of a menu, in order.
+fn headings(menu: &menu_bar::Menu) -> Vec<String> {
+    menu.drop
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            MenuEntry::Heading(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn save_and_load_all_pages_are_under_layout_not_in_a_tabs_menu_and_have_no_default_hotkey() {
+    let hk = Hotkeys::default();
+    let names = pages(&["Default", "Pictures"]);
+    let menu = layout_menu(&names, 0, &hk, LayoutMode::Show);
+    for (label, action) in [
+        ("Save all pages…", MenuAction::Run(Command::SaveAllPages)),
+        ("Load all pages…", MenuAction::Run(Command::LoadAllPages)),
+        (
+            "Save a copy of all pages to…",
+            MenuAction::AllPages(AllPagesAction::SaveCopy),
+        ),
+    ] {
+        let (i, entry) = item(&menu, label);
+        assert!(entry.enabled);
+        assert_eq!(entry.hotkey, "", "{label}: no default hotkey");
+        assert_eq!(menu.action(i), Some(action));
+    }
+    let tab = menu_bar::tab_menu(&names, 0, &hk, true);
+    assert!(
+        items(&tab)
+            .iter()
+            .all(|(_, i)| !i.label.contains("all pages")),
+        "a tab's menu is about its page, not the whole set"
+    );
+}
+
+#[test]
+fn load_all_pages_lists_the_saved_sets_a_to_z_with_what_each_holds_then_browse_and_back() {
+    let files = vec![
+        (
+            "Room A".to_string(),
+            "4 pages: Default, Colour, Exposure, …".to_string(),
+        ),
+        (
+            "suite B".to_string(),
+            "2 pages: Default, Colour".to_string(),
+        ),
+    ];
+    let menu = menu_bar::load_all_menu(&files);
+    assert_eq!(headings(&menu)[0], "Load all pages");
+    let rows = items(&menu);
+    let labels: Vec<&str> = rows.iter().map(|(_, i)| i.label.as_str()).collect();
+    assert_eq!(labels, ["Room A", "suite B", "Browse…", "Back"]);
+    assert_eq!(rows[0].1.hotkey, "4 pages", "what it holds, in brief");
+    assert_eq!(
+        menu.action(rows[1].0),
+        Some(MenuAction::AllPages(AllPagesAction::Load(1)))
+    );
+    assert_eq!(
+        menu.action(rows[2].0),
+        Some(MenuAction::AllPages(AllPagesAction::Browse))
+    );
+    assert_eq!(
+        menu.action(rows[3].0),
+        Some(MenuAction::Mode(LayoutMode::Show))
+    );
+}
+
+#[test]
+fn save_all_pages_asks_for_a_name_in_place_and_a_name_in_use_asks_replace_with_cancel_first() {
+    let menu = menu_bar::save_all_menu("Suite");
+    assert_eq!(headings(&menu), ["Save all pages as"]);
+    let rows = items(&menu);
+    assert_eq!(
+        rows[0].1.hotkey, "Suite|",
+        "the name being typed, with a caret"
+    );
+    assert_eq!(
+        menu.action(rows[0].0),
+        Some(MenuAction::AllPages(AllPagesAction::Save))
+    );
+
+    let confirm = menu_bar::replace_all_confirm_menu("Suite");
+    assert_eq!(headings(&confirm), ["Replace 'Suite'?"]);
+    let rows = items(&confirm);
+    let labels: Vec<&str> = rows.iter().map(|(_, i)| i.label.as_str()).collect();
+    assert_eq!(labels, ["Cancel", "Replace"], "focus starts on Cancel");
+    assert_eq!(
+        confirm.action(rows[0].0),
+        Some(MenuAction::AllPages(AllPagesAction::Cancel))
+    );
+    assert_eq!(
+        confirm.action(rows[1].0),
+        Some(MenuAction::AllPages(AllPagesAction::Replace))
+    );
+}
+
+#[test]
+fn load_all_pages_confirm_row_says_what_it_replaces_names_previous_pages_and_offers_cancel_first() {
+    let incoming = pages(&["Default", "Colour", "Exposure", "Skin", "Night"]);
+    let menu = menu_bar::load_all_confirm_menu(7, &incoming);
+    assert_eq!(
+        headings(&menu),
+        [
+            "Load all pages?",
+            "Replaces your 7 pages with 5: Default, Colour, Exposure, …",
+            "Your current pages are kept as previous-pages.scopecreep",
+        ]
+    );
+    let rows = items(&menu);
+    let labels: Vec<&str> = rows.iter().map(|(_, i)| i.label.as_str()).collect();
+    assert_eq!(labels, ["Cancel", "Load"], "focus starts on Cancel");
+    assert_eq!(
+        menu.action(rows[0].0),
+        Some(MenuAction::AllPages(AllPagesAction::Cancel))
+    );
+    assert_eq!(
+        menu.action(rows[1].0),
+        Some(MenuAction::AllPages(AllPagesAction::ConfirmLoad))
+    );
+    // Nine pages with the longest names still fit, wide enough not to cut a line, at 1x and 2x.
+    let long = "W".repeat(scopecreep::layouts::NAME_LENGTH);
+    let menu = menu_bar::load_all_confirm_menu(9, &vec![long; 9]);
+    for scale in SCALES {
+        let title = menu_bar::bar().title_rects(0.0, 0.0, scale)[LAYOUT];
+        let window = [1420.0 * scale, 764.0 * scale];
+        let r = menu.drop.rect(title, window, scale);
+        assert!(
+            r[0] + r[2] <= window[0] && r[1] + r[3] <= window[1],
+            "fits at {scale}x"
+        );
+        let rows = menu.drop.entry_rects(r, scale);
+        for (i, _) in items(&menu) {
+            assert_eq!(menu.drop.hit(r, centre(rows[i]), scale), Some(i));
+        }
     }
 }

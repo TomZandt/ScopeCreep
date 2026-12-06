@@ -41,3 +41,12 @@ The saved list is `saved/` in the settings folder (ADR 0057), with Panel setting
 - **No trash.** Delete removes the file after a confirm row; Show in folder is the way to reach the files by hand.
 
 Considered: an index file listing names and paths (more to keep in step, and a file copied in would not appear); a folder per display under the display's instance name (a list per instance would split one Panel kind's files).
+
+## Addendum: the all-pages kind (#354)
+
+- **Line 2 is `All pages`**, then the pages text as the app keeps it (`pages 1`, the shown page, the tab order, each page's name and layout), then the panel-settings text of every Panel. A page line never holds a tab (a page name drops control characters) and a settings line always does, so the two parts need no marker: the first line with a tab starts the settings, and a page line after it is damage.
+- **What it holds of the settings:** every Panel's chosen settings, each page's Chart chip and each page's Link (remembered state kept with its picture Panels' keys, #334). No other remembered state: a Loupe's spot is the view, like zoom and pan.
+- **Instances** are written as the pages name them ("Channel Viewer 2"). Loading removes every further instance first and makes the file's afresh, so the numbers match the settings in the same file and no loaded page takes a Panel of the set it replaced (ADR 0041 addendum, #354).
+- **A display this version lacks** is dropped from its page and named in the notice; a page left with none is dropped. A Panel file, a page file or any other kind given to Load all pages is refused, naming what it holds when this build knows.
+- **Saved list:** `saved/all-pages/`, listing only files whose line 2 says all pages; each row shows how many pages it holds, and the confirm row names the first three.
+- A golden file (`app/tests/golden/all-pages.scopecreep`) guards the kind.

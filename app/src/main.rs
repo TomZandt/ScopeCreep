@@ -43,7 +43,9 @@ use scopecreep::hotkeys_panel::HotkeysPanel;
 use scopecreep::layout::MARGIN;
 use scopecreep::layout_tree::{Border, Dir, Edge, LayoutTree, Press};
 use scopecreep::links;
-use scopecreep::menu_bar::{self, AddEntry, BarState, LayoutMode, MenuAction, Template};
+use scopecreep::menu_bar::{
+    self, AddEntry, AllPagesAction, BarState, LayoutMode, MenuAction, Template,
+};
 use scopecreep::monitor::Monitor;
 use scopecreep::output_conversion::OutputConversion;
 use scopecreep::page_bar::{self, BarPart, PageBar, PageDrag};
@@ -51,6 +53,7 @@ use scopecreep::page_edit::{self, Room};
 use scopecreep::page_templates;
 use scopecreep::pages::{self, PageRename, Pages};
 use scopecreep::panel_grid::{self, PanelLayout, min_panel_size};
+use scopecreep::previous_set::{Replacing, keep_copy_first};
 use scopecreep::report_preview::{ReportHit, ReportPreview};
 use scopecreep::resolve_helper::ScriptHelper;
 use scopecreep::saved_list::{SaveRefused, SavedList};
@@ -134,19 +137,6 @@ fn write_pages(pages: &Pages, keys: &[String]) {
     }
 }
 
-/// Keep the user's pages and Panel settings as they are now, before Reset all replaces them (#349):
-/// `pages.before-reset` and `panel-settings.before-reset` in the settings folder, over an earlier copy. Copying them
-/// back over `pages` and `panel-settings` while the app is closed restores them.
-fn keep_before_reset(pages: &str, settings: &str) {
-    for (file, text) in [(pages_file(), pages), (settings_file(), settings)] {
-        if let Some(path) = file.map(|p| p.with_extension("before-reset"))
-            && let Err(e) = scopecreep::settings::save(&path, text)
-        {
-            tracing::warn!("cannot keep a copy before Reset all: {e}");
-        }
-    }
-}
-
 /// Where the Panels' settings are remembered, next to the border positions.
 fn settings_file() -> Option<PathBuf> {
     grid_file().map(|p| p.with_file_name("panel-settings"))
@@ -172,10 +162,18 @@ fn last_folder_file() -> Option<PathBuf> {
     grid_file().map(|p| p.with_file_name("last-folder"))
 }
 
+/// The saved list of whole sets of pages (#354), in the settings folder (ADR 0068 addendum).
+fn all_pages_list() -> Option<SavedList> {
+    scopecreep::platform::settings_folder().map(|folder| SavedList::all_pages(&folder))
+}
+
 /// Panel settings' saved list (#352) for the display called `display`, in the settings folder (ADR 0068 addendum).
 fn saved_list(display: &str) -> Option<SavedList> {
     scopecreep::platform::settings_folder().map(|folder| SavedList::panel(&folder, display))
 }
+
+/// The name Save all pages suggests, in the field and in the file dialog (#354).
+const ALL_PAGES_NAME: &str = "All pages";
 
 /// What to do with the file the system's file dialog gives back (#351).
 enum FileJob {
@@ -183,6 +181,27 @@ enum FileJob {
     SaveCopy { text: String, display: &'static str },
     /// Load the file onto the Panel with this key.
     LoadPanel { key: String },
+    /// Write this ScopeCreep file of all pages (#354).
+    SaveAllCopy { text: String },
+    /// Read the file as all pages and ask whether it replaces the set (#354).
+    LoadAllPages,
+}
+
+/// What the Layout menu shows in its place for Save all pages and Load all pages (#354).
+enum AllPagesStep {
+    /// Save all pages: the name being typed.
+    Naming(String),
+    /// The name typed is in the saved list: Replace?
+    Replace(String),
+    /// Load all pages: the saved sets, each a name and what it holds, A to Z.
+    List(Vec<(String, String)>),
+    /// Load all pages asks first: the file read, what the notice calls it, and where it came from when it is not in
+    /// the saved list (Browse...), so it joins the list once loaded.
+    Confirm {
+        file: scopecreep_file::AllPages,
+        name: String,
+        from: Option<(PathBuf, String)>,
+    },
 }
 
 /// Where the app accent colour is remembered, next to the hotkeys (ADR 0044): its own file.
@@ -379,6 +398,8 @@ struct AppWindow {
     confirm_reset: bool,
     /// The Layout menu is asking whether to Reset all (#349).
     confirm_reset_all: bool,
+    /// Save all pages or Load all pages, in the Layout menu's place (#354).
+    all_pages: Option<AllPagesStep>,
     /// The Layout menu was opened by a right-click on a page's tab: it has no Reset all (#349).
     from_tab: bool,
     /// The left button is down (a menu entry under it shows pressed).
@@ -702,6 +723,7 @@ impl AppWindow {
             },
             confirm_reset: false,
             confirm_reset_all: false,
+            all_pages: None,
             from_tab: false,
             left_down: false,
             full: None,
@@ -1054,6 +1076,16 @@ impl AppWindow {
     fn bar_menu(&self) -> Option<menu_bar::Menu> {
         match self.bar.open? {
             menu_bar::LAYOUT if self.confirm_reset_all => Some(menu_bar::reset_all_confirm_menu()),
+            menu_bar::LAYOUT if self.all_pages.is_some() => {
+                Some(match self.all_pages.as_ref()? {
+                    AllPagesStep::Naming(typed) => menu_bar::save_all_menu(typed),
+                    AllPagesStep::Replace(name) => menu_bar::replace_all_confirm_menu(name),
+                    AllPagesStep::List(files) => menu_bar::load_all_menu(files),
+                    AllPagesStep::Confirm { file, .. } => {
+                        menu_bar::load_all_confirm_menu(self.pages.len(), &file.names())
+                    }
+                })
+            }
             menu_bar::LAYOUT if self.layout_mode == LayoutMode::Add => {
                 Some(menu_bar::add_menu(&self.add_entries()))
             }
@@ -1129,6 +1161,7 @@ impl AppWindow {
         self.appearance_panel = None;
         self.confirm_reset = false;
         self.confirm_reset_all = false;
+        self.all_pages = None;
         self.from_tab = false;
         self.window.request_redraw();
     }
@@ -1142,18 +1175,218 @@ impl AppWindow {
         self.confirm_reset_all = true;
     }
 
+    /// Open the Layout menu on a step of Save all pages or Load all pages (#354).
+    fn ask_all_pages(&mut self, step: AllPagesStep) {
+        self.menu = None;
+        self.hover = None;
+        self.bar.open = Some(menu_bar::LAYOUT);
+        self.reset_bar_menus();
+        self.all_pages = Some(step);
+    }
+
+    /// Load all pages: the saved sets, A to Z, with what each holds.
+    fn load_all_step() -> AllPagesStep {
+        let files = all_pages_list()
+            .map(|list| {
+                list.names()
+                    .into_iter()
+                    .map(|name| {
+                        let summary = list.all_pages_summary(&name);
+                        (name, summary)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        AllPagesStep::List(files)
+    }
+
+    /// A click in Save all pages or Load all pages, or Enter on its name (#354).
+    fn all_pages_action(&mut self, action: AllPagesAction) {
+        match action {
+            AllPagesAction::Save => {
+                let Some(AllPagesStep::Naming(typed)) = &self.all_pages else {
+                    return;
+                };
+                let name = scopecreep::saved_list::clean_name(typed);
+                let Some(list) = all_pages_list().filter(|_| !name.is_empty()) else {
+                    return;
+                };
+                // Replace? names the file as the list has it ("Suite" for a typed "suite").
+                let existing = list
+                    .names()
+                    .into_iter()
+                    .find(|n| n.to_lowercase() == name.to_lowercase());
+                match existing {
+                    Some(existing) => self.all_pages = Some(AllPagesStep::Replace(existing)),
+                    None => {
+                        self.layout_notice = Some(self.save_all_to_list(&name, false));
+                        self.close_bar();
+                    }
+                }
+            }
+            AllPagesAction::Replace => {
+                if let Some(AllPagesStep::Replace(name)) = self.all_pages.take() {
+                    self.layout_notice = Some(self.save_all_to_list(&name, true));
+                }
+                self.close_bar();
+            }
+            AllPagesAction::SaveCopy => {
+                self.close_bar();
+                self.save_all_copy();
+            }
+            AllPagesAction::Load(i) => {
+                let Some(AllPagesStep::List(files)) = &self.all_pages else {
+                    return;
+                };
+                let Some(name) = files.get(i).map(|(n, _)| n.clone()) else {
+                    return;
+                };
+                let text = all_pages_list().and_then(|l| l.read(&name).ok());
+                self.confirm_load_all(&text.unwrap_or_default(), &name, None);
+            }
+            AllPagesAction::Browse => {
+                self.close_bar();
+                if self.file_dialog.is_none() {
+                    let chosen = self.file_dialog_for().pick_file();
+                    self.await_dialog(FileJob::LoadAllPages, chosen);
+                }
+            }
+            AllPagesAction::ConfirmLoad => {
+                if let Some(AllPagesStep::Confirm { file, name, from }) = self.all_pages.take() {
+                    self.load_all_pages(&file, &name, from);
+                }
+                self.close_bar();
+            }
+            AllPagesAction::Cancel => self.close_bar(),
+        }
+        self.window.request_redraw();
+    }
+
+    /// The pages as they are now, as a ScopeCreep file of all pages.
+    fn all_pages_text(&self) -> String {
+        let keys = self.displays.keys();
+        scopecreep_file::save_all_pages(
+            &self.pages.to_text(&as_strs(&keys)),
+            &self.settings.lock().unwrap(),
+        )
+    }
+
+    /// Save all pages into the saved list as `name` (over a file of that name when `replace`); what the notice says.
+    fn save_all_to_list(&self, name: &str, replace: bool) -> String {
+        let Some(list) = all_pages_list() else {
+            return "There is no settings folder to save in. Nothing was saved".to_string();
+        };
+        match list.save(name, &self.all_pages_text(), replace) {
+            Ok(()) => format!("Saved all pages as '{name}'"),
+            Err(e) => {
+                tracing::warn!("cannot save all pages as {name}: {e:?}");
+                format!("Cannot save '{name}'. Nothing was saved")
+            }
+        }
+    }
+
+    /// Save a copy of all pages to... (#354): the system's file dialog names the file.
+    fn save_all_copy(&mut self) {
+        if self.file_dialog.is_some() {
+            return;
+        }
+        let text = self.all_pages_text();
+        let chosen = self
+            .file_dialog_for()
+            .set_file_name(format!("{ALL_PAGES_NAME}.{}", scopecreep_file::EXTENSION))
+            .save_file();
+        self.await_dialog(FileJob::SaveAllCopy { text }, chosen);
+    }
+
+    /// Read `text` (the ScopeCreep file called `name`, from `from` when it is not in the saved list) as all pages:
+    /// the Layout menu asks whether it replaces the set, or the notice says why it cannot, nothing changed.
+    fn confirm_load_all(&mut self, text: &str, name: &str, from: Option<(PathBuf, String)>) {
+        match scopecreep_file::read_all_pages(text) {
+            Ok(file) => self.ask_all_pages(AllPagesStep::Confirm {
+                file,
+                name: name.to_string(),
+                from,
+            }),
+            Err(refused) => {
+                self.layout_notice = Some(refused.message());
+                self.close_bar();
+            }
+        }
+    }
+
+    /// Load all pages, after the confirm row said so (#354): the user's set is kept as `previous-pages.scopecreep`,
+    /// then the file's pages and Panel settings take its place as Reset all's shipped set does. A file from
+    /// elsewhere joins the saved list. Nothing changes when the copy cannot be kept.
+    fn load_all_pages(
+        &mut self,
+        file: &scopecreep_file::AllPages,
+        name: &str,
+        from: Option<(PathBuf, String)>,
+    ) {
+        if let Err(e) = self.keep_copy_first(Replacing::LoadAllPages) {
+            tracing::warn!("cannot keep a copy before Load all pages: {e}");
+            self.layout_notice = Some(format!(
+                "Cannot keep a copy of your pages as {}. Nothing changed",
+                scopecreep::previous_set::PREVIOUS_PAGES
+            ));
+            return;
+        }
+        self.replace_set(&file.saved());
+        tracing::info!("loaded all pages from {name}");
+        let keys = self.displays.keys();
+        let notice = file.notice(name, &as_strs(&keys));
+        self.layout_notice = Some(match (from, all_pages_list()) {
+            (Some((path, text)), Some(list)) => {
+                let stem = path
+                    .file_stem()
+                    .map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned());
+                match list.add(&scopecreep::saved_list::clean_name(&stem), &text) {
+                    Ok(added) if added.new => {
+                        format!("{notice}. Added to your saved list as '{}'", added.name)
+                    }
+                    Ok(added) => {
+                        format!("{notice}. It is in your saved list as '{}'", added.name)
+                    }
+                    Err(e) => {
+                        tracing::warn!("cannot add {name} to the saved list: {e}");
+                        notice
+                    }
+                }
+            }
+            _ => notice,
+        });
+    }
+
     /// Reset all, after the confirm row said so (ADR 0041 addendum, #349): the user's pages and Panel settings are
     /// kept as `pages.before-reset` and `panel-settings.before-reset`, then the shipped pages and their settings take
     /// their place as a fresh install has them, page 1 shown, nothing to undo on any page. Hotkeys, accent, update
     /// preferences and the Window size are not touched.
     fn reset_all(&mut self) {
-        self.finish_rename(false);
+        if let Err(e) = self.keep_copy_first(Replacing::ResetAll) {
+            tracing::warn!("cannot keep a copy before Reset all: {e}");
+        }
+        self.replace_set(&pages::Saved::default());
+    }
+
+    /// Keep the user's pages and Panel settings as they are now, before `replacing` replaces them (spec #350): the
+    /// one function Reset all and Load all pages both keep their copy with.
+    fn keep_copy_first(&self, replacing: Replacing) -> std::io::Result<()> {
+        let folder = scopecreep::platform::settings_folder()
+            .ok_or_else(|| std::io::Error::other("no settings folder"))?;
         let keys = self.displays.keys();
-        keep_before_reset(
+        keep_copy_first(
+            &folder,
+            replacing,
             &self.pages.to_text(&as_strs(&keys)),
-            &self.settings.lock().unwrap().to_text(),
-        );
-        let (pages, settings) = pages::reset_all(&self.displays);
+            &self.settings.lock().unwrap(),
+        )
+    }
+
+    /// The pages and Panel settings of `saved` in place of the user's, as start-up reads them (#349, #354): page 1
+    /// shown, nothing to undo on any page, a drawn chart gone with the old pages.
+    fn replace_set(&mut self, saved: &pages::Saved) {
+        self.finish_rename(false);
+        let (pages, settings) = pages::replace_all(&self.displays, saved);
         self.pages = pages;
         *self.settings.lock().unwrap() = settings;
         self.state_unsaved = false;
@@ -1251,6 +1484,16 @@ impl AppWindow {
             }
             Some(MenuAction::Run(Command::ResetAllPanels)) => self.confirm_reset = true,
             Some(MenuAction::Run(Command::ResetAll)) => self.confirm_reset_all = true,
+            Some(MenuAction::Run(Command::SaveAllPages)) => {
+                self.all_pages = Some(AllPagesStep::Naming(ALL_PAGES_NAME.to_string()));
+            }
+            Some(MenuAction::Run(Command::LoadAllPages)) => {
+                self.all_pages = Some(Self::load_all_step());
+            }
+            Some(MenuAction::AllPages(action)) => {
+                self.all_pages_action(action);
+                return;
+            }
             Some(MenuAction::ConfirmResetAll) => {
                 self.reset_all();
                 self.close_bar();
@@ -1282,7 +1525,10 @@ impl AppWindow {
                 }
                 self.close_bar();
             }
-            Some(MenuAction::Mode(mode)) => self.layout_mode = mode,
+            Some(MenuAction::Mode(mode)) => {
+                self.all_pages = None;
+                self.layout_mode = mode;
+            }
             Some(MenuAction::Page(page)) => {
                 self.close_bar();
                 self.go_to_page(page);
@@ -1581,6 +1827,33 @@ impl AppWindow {
             self.window.request_redraw();
             return;
         }
+        // Save all pages' name takes the keys while it is typed (#354): Enter saves, Escape goes back.
+        if let Some(AllPagesStep::Naming(typed)) = self.all_pages.as_mut() {
+            match &event.logical_key {
+                LogicalKey::Named(NamedKey::Enter) => {
+                    self.all_pages_action(AllPagesAction::Save);
+                    return;
+                }
+                LogicalKey::Named(NamedKey::Escape) => self.all_pages = None,
+                LogicalKey::Named(NamedKey::Backspace) => {
+                    typed.pop();
+                }
+                _ => {
+                    if let Some(text) = event.text.as_ref() {
+                        for c in text
+                            .chars()
+                            .filter(|c| scopecreep::saved_list::name_char(*c))
+                        {
+                            if typed.chars().count() < scopecreep::saved_list::NAME_LENGTH {
+                                typed.push(c);
+                            }
+                        }
+                    }
+                }
+            }
+            self.window.request_redraw();
+            return;
+        }
         if self.renaming.is_some() {
             match &event.logical_key {
                 LogicalKey::Named(NamedKey::Enter) => self.finish_rename(true),
@@ -1665,7 +1938,12 @@ impl AppWindow {
             return;
         }
         // A confirm row's focus is on Cancel: Enter takes it (#228, #349).
-        if (self.confirm_reset || self.confirm_reset_all)
+        if (self.confirm_reset
+            || self.confirm_reset_all
+            || matches!(
+                self.all_pages,
+                Some(AllPagesStep::Replace(_) | AllPagesStep::Confirm { .. })
+            ))
             && event.logical_key == LogicalKey::Named(NamedKey::Enter)
         {
             self.close_bar();
@@ -1957,6 +2235,14 @@ impl AppWindow {
             }
             Command::ResetAll => {
                 self.ask_reset_all();
+                return;
+            }
+            Command::SaveAllPages => {
+                self.ask_all_pages(AllPagesStep::Naming(ALL_PAGES_NAME.to_string()));
+                return;
+            }
+            Command::LoadAllPages => {
+                self.ask_all_pages(Self::load_all_step());
                 return;
             }
             Command::ClosePanel => {
@@ -2592,6 +2878,32 @@ impl AppWindow {
                 }
             }
             FileJob::LoadPanel { key } => self.load_panel_file(&key, &path),
+            FileJob::SaveAllCopy { text } => {
+                let path = scopecreep_file::with_extension(&path);
+                let name = scopecreep_file::file_name(&path);
+                match scopecreep::settings::save(&path, &text) {
+                    Ok(()) => format!("Saved all pages as {name}"),
+                    Err(e) => {
+                        tracing::warn!("cannot save {}: {e}", path.display());
+                        format!("Cannot save {name}. Nothing was saved")
+                    }
+                }
+            }
+            FileJob::LoadAllPages => {
+                let name = scopecreep_file::file_name(&path);
+                match std::fs::read(&path) {
+                    Ok(bytes) => {
+                        let text = String::from_utf8(bytes).unwrap_or_default();
+                        self.confirm_load_all(&text, &name, Some((path.clone(), text.clone())));
+                        self.window.request_redraw();
+                        return;
+                    }
+                    Err(e) => {
+                        tracing::warn!("cannot read {}: {e}", path.display());
+                        format!("Cannot read {name}. Nothing changed")
+                    }
+                }
+            }
         });
         self.window.request_redraw();
     }

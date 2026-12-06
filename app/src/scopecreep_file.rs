@@ -1,5 +1,5 @@
-//! ScopeCreep files (spec #350, ADR 0068): a Panel's settings kept as plain text that can be saved, sent and loaded
-//! back. Pure: no GPU, no window, no disk.
+//! ScopeCreep files (spec #350, ADR 0068): a Panel's settings, or the whole set of pages (#354), kept as plain text
+//! that can be saved, sent and loaded back. Pure: no GPU, no window, no disk.
 //!
 //! The text is line 1 the format and its version, line 2 the kind (here a Panel, with its display's name), then the
 //! panel-settings text as [`PanelSettings::to_text`] writes it, every line under the display's name (fields apart
@@ -25,6 +25,10 @@ const MAJOR: u32 = 1;
 const MINOR: u32 = 0;
 /// Line 2's word for a Panel's settings.
 const PANEL_KIND: &str = "Panel";
+/// Line 2 of a file of the whole set of pages (#354).
+const ALL_PAGES_KIND: &str = "All pages";
+/// How remembered state is marked in the panel-settings text.
+const STATE: &str = crate::settings::STATE_PREFIX;
 
 /// What the Panel a file is saved from or loaded onto is.
 pub struct PanelTarget<'a> {
@@ -47,6 +51,9 @@ pub enum Refused {
     Newer,
     /// Saved from a Panel of another display (`file`) than the one it was loaded onto (`panel`).
     WrongKind { file: String, panel: String },
+    /// Given to Load all pages but holding something else: what it holds, when this build knows ("Vectorscope
+    /// settings").
+    NotAllPages(Option<String>),
 }
 
 impl Refused {
@@ -59,6 +66,10 @@ impl Refused {
             Refused::WrongKind { file, panel } => {
                 format!("This file is for a {file}; this Panel is a {panel}")
             }
+            Refused::NotAllPages(Some(holds)) => {
+                format!("This file holds {holds}, not a whole set of pages")
+            }
+            Refused::NotAllPages(None) => "This file is not a whole set of pages".to_string(),
         };
         format!("{what}. Nothing changed")
     }
@@ -171,6 +182,14 @@ pub fn load_panel(
 
 /// Lines 1 and 2 of a Panel file, taken from `lines`: the display it was saved from (by its current name).
 fn panel_header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<String, Refused> {
+    match header(lines)?[..] {
+        [PANEL_KIND, display] if !display.is_empty() => Ok(crate::settings::modern_key(display)),
+        _ => Err(Refused::Damaged),
+    }
+}
+
+/// Lines 1 and 2 of any ScopeCreep file, taken from `lines`: line 2's fields (the kind, then what it names).
+fn header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Vec<&'a str>, Refused> {
     let version = lines
         .next()
         .and_then(|l| l.strip_prefix(FORMAT))
@@ -183,12 +202,152 @@ fn panel_header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<String,
     if major > MAJOR {
         return Err(Refused::Newer);
     }
-    match lines.next().map(|l| l.split('\t').collect::<Vec<_>>()) {
-        Some(parts) if parts.len() == 2 && parts[0] == PANEL_KIND && !parts[1].is_empty() => {
-            Ok(crate::settings::modern_key(parts[1]))
+    lines
+        .next()
+        .map(|l| l.split('\t').collect())
+        .ok_or(Refused::Damaged)
+}
+
+/// The whole set of pages as a ScopeCreep file (#354): line 2 says all pages, then the pages as
+/// [`crate::pages::Pages::to_text`] writes them (`pages`), then every Panel's settings as
+/// [`PanelSettings::to_text`] writes them, with each page's Link (kept with its picture Panels, #334) and its
+/// Chart chip. No other remembered state: a picture Panel's Loupe spot is the view, not settings. A page line never
+/// holds a tab and a settings line always does, so the two parts need no marker between them.
+pub fn save_all_pages(pages: &str, settings: &PanelSettings) -> String {
+    let mut text = format!("{FORMAT} {MAJOR}.{MINOR}\n{ALL_PAGES_KIND}\n{pages}");
+    for line in settings.to_text().lines() {
+        let state = line.split('\t').nth(1).and_then(|k| k.strip_prefix(STATE));
+        if state.is_none_or(|key| key == crate::zoom::LINK_KEY) {
+            text += line;
+            text += "\n";
         }
-        _ => Err(Refused::Damaged),
     }
+    text
+}
+
+/// An all-pages file that can be loaded: its pages and settings, as the start-up function takes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AllPages {
+    pages: String,
+    settings: String,
+}
+
+impl AllPages {
+    /// The file's pages and settings as the files the app starts from: give them to
+    /// [`crate::pages::start_up`] (or `pages::replace_all`), as Load all pages does.
+    pub fn saved(&self) -> crate::pages::Saved<'_> {
+        crate::pages::Saved {
+            pages: Some(&self.pages),
+            settings: Some(&self.settings),
+            ..Default::default()
+        }
+    }
+
+    /// The names of the file's pages, in tab order.
+    pub fn names(&self) -> Vec<String> {
+        crate::pages::names_in(&self.pages).unwrap_or_default()
+    }
+
+    /// What the file holds, in a line ("2 pages: Default, Colour").
+    pub fn summary(&self) -> String {
+        let names = self.names();
+        format!("{}: {}", pages_count(names.len()), name_list(&names))
+    }
+
+    /// The displays the file's pages hold that are not among the Panels `keys` there are once its further
+    /// instances are made: what this version does not have, by display name, each once, in file order.
+    pub fn missing(&self, keys: &[&str]) -> Vec<String> {
+        let mut missing: Vec<String> = Vec::new();
+        for line in self.pages.lines() {
+            let Some((_, list)) = line.strip_prefix("leaf ").and_then(|r| r.split_once(' ')) else {
+                continue;
+            };
+            for key in list.split('|').map(crate::settings::modern_key) {
+                if key.is_empty() || keys.contains(&key.as_str()) {
+                    continue;
+                }
+                let display = match key.rsplit_once(' ') {
+                    Some((base, n)) if n.parse::<usize>().is_ok() => base.to_string(),
+                    _ => key,
+                };
+                if !missing.contains(&display) {
+                    missing.push(display);
+                }
+            }
+        }
+        missing
+    }
+
+    /// What the notice says once the file called `file` is loaded with the Panels `keys` there are: how many
+    /// pages, where the previous set is kept, and any display this version does not have.
+    pub fn notice(&self, file: &str, keys: &[&str]) -> String {
+        let mut words = format!(
+            "Loaded {} from {file}. Your previous pages are kept as {}",
+            pages_count(self.names().len()),
+            crate::previous_set::PREVIOUS_PAGES
+        );
+        let missing = self.missing(keys);
+        if !missing.is_empty() {
+            let names: Vec<String> = missing.iter().map(|k| format!("'{k}'")).collect();
+            let them = if missing.len() == 1 { "it" } else { "them" };
+            words += &format!(
+                ". Skipped {}: this version doesn't have {them}",
+                names.join(", ")
+            );
+        }
+        words
+    }
+}
+
+/// "1 page", "5 pages".
+pub fn pages_count(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "page" } else { "pages" })
+}
+
+/// Page names as a short line: the first three, then an ellipsis for the rest ("Default, Colour, Exposure, …"),
+/// so a line naming nine long pages still fits its menu.
+pub fn name_list(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let mut list: Vec<&str> = names.iter().take(SHOWN).map(String::as_str).collect();
+    if names.len() > SHOWN {
+        list.push("\u{2026}");
+    }
+    list.join(", ")
+}
+
+/// The pages and settings an all-pages file holds. Refused, so nothing is changed, when it is not a ScopeCreep
+/// file, is damaged, is from a newer major version or holds something other than all pages.
+pub fn read_all_pages(text: &str) -> Result<AllPages, Refused> {
+    let mut lines = text.lines();
+    match header(&mut lines)?[..] {
+        [ALL_PAGES_KIND] => {}
+        [PANEL_KIND, display] => {
+            return Err(Refused::NotAllPages(Some(format!(
+                "{} settings",
+                crate::settings::modern_key(display)
+            ))));
+        }
+        _ => return Err(Refused::NotAllPages(None)),
+    }
+    let (mut pages, mut settings) = (String::new(), String::new());
+    for line in lines {
+        if line.contains('\t') {
+            if line.split('\t').count() != 3 {
+                return Err(Refused::Damaged);
+            }
+            settings += line;
+            settings += "\n";
+        } else if !settings.is_empty() && !line.trim().is_empty() {
+            return Err(Refused::Damaged);
+        } else {
+            pages += line;
+            pages += "\n";
+        }
+    }
+    if crate::pages::names_in(&pages).is_none_or(|names| names.is_empty()) {
+        return Err(Refused::Damaged);
+    }
+    Ok(AllPages { pages, settings })
 }
 
 /// The display a Panel file is for ("Vectorscope"), by its current name; `None` when `text` is not a Panel file

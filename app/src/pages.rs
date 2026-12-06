@@ -139,13 +139,30 @@ pub fn open(
 /// first instances that stay are put back to Fit ([`crate::display::DisplaySet::reset_views`]). The caller replaces
 /// its pages and settings with the result; the new pages have nothing to undo, page 1 shown.
 pub fn reset_all(displays: &crate::display::DisplaySet) -> (Pages, crate::settings::PanelSettings) {
+    replace_all(displays, &Saved::default())
+}
+
+/// The pages and Panel settings of `saved` in place of whatever the displays held, as Reset all puts the shipped
+/// set in place (Load all pages, #354, gives an all-pages file's): every further instance goes first, so the new
+/// pages' instances are made fresh under the numbers their settings are kept under and none takes an old page's
+/// settings; the first instances that stay are put back to Fit; then [`open`] reads `saved` as start-up does. Page 1
+/// is shown and no page has anything to undo.
+pub fn replace_all(
+    displays: &crate::display::DisplaySet,
+    saved: &Saved,
+) -> (Pages, crate::settings::PanelSettings) {
     for i in (0..displays.len()).rev() {
         if displays.is_duplicate(i) {
             displays.remove(i);
         }
     }
     displays.reset_views();
-    open(displays, &Saved::default())
+    let (mut pages, mut settings) = open(displays, saved);
+    if pages.current() != 0 && pages.go(0) {
+        pages.bind_scopes(displays, &mut settings);
+        pages.show_on(displays);
+    }
+    (pages, settings)
 }
 
 /// The texts whose further instances ("Channel Viewer 2") the app makes again before [`start_up`] reads them, given
@@ -641,6 +658,19 @@ impl RawPages<'_> {
             pages,
         })
     }
+}
+
+/// The names of the pages a pages file holds, in tab order, as its tabs would read before any layout is checked
+/// (what Load all pages' confirm row names, #354); `None` when `text` is not a pages file this version reads.
+pub fn names_in(text: &str) -> Option<Vec<String>> {
+    let raw = RawPages::read(text)?;
+    let mut names: Vec<String> = raw.pages.iter().map(|(name, _)| clean(name)).collect();
+    if let Some(order) = raw.order.and_then(|line| tab_order(line, names.len())) {
+        names = order.into_iter().map(|i| names[i].clone()).collect();
+    }
+    names.retain(|n| !n.is_empty());
+    names.truncate(MAX_PAGES);
+    Some(names)
 }
 
 /// The first shipped page's layout, Default's, as saved text: what the default layout is

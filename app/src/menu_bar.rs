@@ -105,6 +105,27 @@ pub enum MenuAction {
     OpenAppearance,
     /// Something in the Appearance panel.
     Appearance(crate::appearance_panel::AppearanceAction),
+    /// Something in Save all pages or Load all pages (#354).
+    AllPages(AllPagesAction),
+}
+
+/// What a click in Save all pages or Load all pages does (#354, spec #350).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllPagesAction {
+    /// Save under the name being typed (Enter does the same).
+    Save,
+    /// Write over the saved set of the name typed, after Replace? asked.
+    Replace,
+    /// Save a copy of all pages to... a file the system's file dialog names.
+    SaveCopy,
+    /// Load the saved set at this place in the Load all pages list (it asks first).
+    Load(usize),
+    /// Pick a file to load with the system's file dialog (it asks first).
+    Browse,
+    /// The confirm row said Load: the file's pages replace the user's.
+    ConfirmLoad,
+    /// A confirm row or a name was cancelled: back to the Layout menu, nothing written or loaded.
+    Cancel,
 }
 
 /// A menu with what each entry does (`None` for a separator, a heading or a disabled entry).
@@ -148,7 +169,8 @@ fn hotkey_text(hotkeys: &Hotkeys, command: Command) -> String {
 /// - Show: every page (the current one marked, the first nine with their number key beside them), then New page
 ///   from, Duplicate page, Rename page and Delete page (greyed with one page), Move page left and right (greyed at the
 ///   ends), then Add panel, Close panel,
-///   Undo layout change and Default layout, then Reset all (ADR 0041 addendum, #349).
+///   Undo layout change and Default layout, then the whole set: Save all pages, Load all pages, Save a copy of all
+///   pages to (#354) and Reset all (ADR 0041 addendum, #349).
 /// - NewFrom: [`new_page_menu`], then "Back".
 pub fn layout_menu(names: &[String], current: usize, hotkeys: &Hotkeys, mode: LayoutMode) -> Menu {
     layout_menu_with_undo(names, current, hotkeys, mode, true)
@@ -166,8 +188,9 @@ pub fn layout_menu_with_undo(
     layout_entries(names, current, hotkeys, mode, can_undo, true)
 }
 
-/// A page tab's right-click menu (#224, ADR 0042): the Layout menu's entries for that page, without Reset all,
-/// which is about every page, not the one clicked (#349).
+/// A page tab's right-click menu (#224, ADR 0042): the Layout menu's entries for that page, without the entries
+/// about every page, not the one clicked: Save all pages, Load all pages, Save a copy of all pages and Reset all
+/// (#349, #354).
 pub fn tab_menu(names: &[String], current: usize, hotkeys: &Hotkeys, can_undo: bool) -> Menu {
     layout_entries(names, current, hotkeys, LayoutMode::Show, can_undo, false)
 }
@@ -255,6 +278,24 @@ fn layout_entries(
             }
             if reset_all {
                 menu.push(MenuEntry::Separator, None);
+                for (label, command) in [
+                    ("Save all pages\u{2026}", Command::SaveAllPages),
+                    ("Load all pages\u{2026}", Command::LoadAllPages),
+                ] {
+                    menu.push(
+                        item(label.to_string(), Some(command), true, false),
+                        Some(MenuAction::Run(command)),
+                    );
+                }
+                menu.push(
+                    item(
+                        "Save a copy of all pages to\u{2026}".to_string(),
+                        None,
+                        true,
+                        false,
+                    ),
+                    Some(MenuAction::AllPages(AllPagesAction::SaveCopy)),
+                );
                 menu.push(
                     item(
                         "Reset all\u{2026}".to_string(),
@@ -455,6 +496,97 @@ pub fn reset_all_confirm_menu() -> Menu {
     menu
 }
 
+/// Save all pages (#354): the name being typed (`typed`, with a caret) in place of the entry, as a tab being
+/// renamed shows one; Enter or a click on it saves; Escape or Back goes back to the
+/// Layout menu, nothing written.
+pub fn save_all_menu(typed: &str) -> Menu {
+    let mut menu = Menu::new();
+    menu.push(MenuEntry::Heading("Save all pages as".to_string()), None);
+    let mut name = MenuItem::new("Name", &format!("{typed}|"));
+    name.on = true;
+    menu.push(
+        MenuEntry::Item(name),
+        Some(MenuAction::AllPages(AllPagesAction::Save)),
+    );
+    menu.push(MenuEntry::Separator, None);
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Back", "")),
+        Some(MenuAction::Mode(LayoutMode::Show)),
+    );
+    menu
+}
+
+/// The confirm row a save under a name in the saved list asks with (#354): Cancel first (and the one Enter takes),
+/// then Replace.
+pub fn replace_all_confirm_menu(name: &str) -> Menu {
+    let mut menu = Menu::new();
+    menu.push(MenuEntry::Heading(format!("Replace '{name}'?")), None);
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Cancel", "")),
+        Some(MenuAction::AllPages(AllPagesAction::Cancel)),
+    );
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Replace", "")),
+        Some(MenuAction::AllPages(AllPagesAction::Replace)),
+    );
+    menu
+}
+
+/// Load all pages (#354): the saved sets (`files`, each a name and what it holds, A to Z as the saved list gives
+/// them), how many pages each holds beside it, then Browse... and Back.
+pub fn load_all_menu(files: &[(String, String)]) -> Menu {
+    let mut menu = Menu::new();
+    menu.push(MenuEntry::Heading("Load all pages".to_string()), None);
+    for (i, (name, summary)) in files.iter().enumerate() {
+        let count = summary.split(':').next().unwrap_or_default();
+        menu.push(
+            MenuEntry::Item(MenuItem::new(name, count)),
+            Some(MenuAction::AllPages(AllPagesAction::Load(i))),
+        );
+    }
+    menu.push(MenuEntry::Separator, None);
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Browse\u{2026}", "")),
+        Some(MenuAction::AllPages(AllPagesAction::Browse)),
+    );
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Back", "")),
+        Some(MenuAction::Mode(LayoutMode::Show)),
+    );
+    menu
+}
+
+/// The confirm row Load all pages asks with, in the Layout menu's place (#354), built like Reset all's
+/// ([`reset_all_confirm_menu`]): how many pages it replaces with which (`current` pages now, the file's `incoming`
+/// names), where the user's set is kept, then Cancel (first, and the one Enter takes) and Load.
+pub fn load_all_confirm_menu(current: usize, incoming: &[String]) -> Menu {
+    let mut menu = Menu::new();
+    for line in [
+        "Load all pages?".to_string(),
+        format!(
+            "Replaces your {} with {}: {}",
+            crate::scopecreep_file::pages_count(current),
+            incoming.len(),
+            crate::scopecreep_file::name_list(incoming)
+        ),
+        format!(
+            "Your current pages are kept as {}",
+            crate::previous_set::PREVIOUS_PAGES
+        ),
+    ] {
+        menu.push(MenuEntry::Heading(line), None);
+    }
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Cancel", "")),
+        Some(MenuAction::AllPages(AllPagesAction::Cancel)),
+    );
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Load", "")),
+        Some(MenuAction::AllPages(AllPagesAction::ConfirmLoad)),
+    );
+    menu
+}
+
 /// Every menu at its largest, for the Window's minimum size (#172): the Layout menu in each mode with nine names of
 /// the longest length and one being typed, the View menu with the widest hotkey, the Settings menu, and the Hotkeys panel asking about the longest
 /// conflict.
@@ -480,6 +612,8 @@ pub fn largest_menus() -> Vec<DropMenu> {
     );
     menus.push(reset_confirm_menu().drop);
     menus.push(reset_all_confirm_menu().drop);
+    menus.push(load_all_confirm_menu(crate::pages::MAX_PAGES, &names).drop);
+    menus.push(save_all_menu(&long).drop);
     let names = crate::layout_tree::default_names();
     let all: Vec<AddEntry> = names
         .iter()

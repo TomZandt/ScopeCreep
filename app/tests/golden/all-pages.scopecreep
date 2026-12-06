@@ -1,0 +1,16 @@
+ScopeCreep file 1.0
+All pages
+pages 1
+current 2
+order 2 1
+page Grade
+layout 2
+split row 0.5
+leaf 0 Waveform
+leaf 0 Vectorscope
+page Look
+layout 2
+leaf 0 Channel Viewer
+Vectorscope	chart	on
+Waveform	mode	Parade
+Channel Viewer	state:link	off

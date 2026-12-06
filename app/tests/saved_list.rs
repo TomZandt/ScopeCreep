@@ -375,3 +375,43 @@ fn rename_asks_in_the_files_own_row_of_the_load_list() {
     );
     assert_eq!(list.rows[1], MenuRow::Panel(saved("Bright room", "")));
 }
+
+/// An all-pages file holding pages called `names`, each an empty page.
+fn all_pages_file(names: &[&str]) -> String {
+    let mut pages = "pages 1\ncurrent 1\n".to_string();
+    for name in names {
+        pages += &format!("page {name}\nlayout 2\nempty\n");
+    }
+    scopecreep::scopecreep_file::save_all_pages(&pages, &PanelSettings::default())
+}
+
+#[test]
+fn the_all_pages_list_shows_only_all_pages_files_a_to_z_with_what_each_holds() {
+    let settings = settings_folder("all-pages");
+    let list = SavedList::all_pages(&settings);
+    list.save("suite B", &all_pages_file(&["Default", "Colour"]), false)
+        .unwrap();
+    list.save(
+        "Room A",
+        &all_pages_file(&["Default", "Colour", "Exposure", "Skin"]),
+        false,
+    )
+    .unwrap();
+    // Copied in by hand: a Panel file, which belongs in a Panel's list.
+    let folder = list.folder().unwrap().to_path_buf();
+    std::fs::write(folder.join("Scope.scopecreep"), vectorscope_file("200")).unwrap();
+    assert_eq!(list.names(), ["Room A", "suite B"]);
+    assert_eq!(
+        list.all_pages_summary("suite B"),
+        "2 pages: Default, Colour"
+    );
+    assert_eq!(
+        list.all_pages_summary("Room A"),
+        "4 pages: Default, Colour, Exposure, \u{2026}"
+    );
+    // A Panel's list does not show an all-pages file either.
+    let panels = SavedList::panel(&settings, vectorscope::NAME);
+    std::fs::create_dir_all(panels.folder().unwrap()).unwrap();
+    std::fs::write(panels.path("Whole set"), all_pages_file(&["Default"])).unwrap();
+    assert!(panels.names().is_empty());
+}
