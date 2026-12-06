@@ -632,7 +632,7 @@ fn the_page_tab_and_a_tab_group_tab_are_accent_text_with_an_underline() {
     }
     // The page bar's tab is a chip: on is accent.
     let bar = scopecreep::page_bar::PageBar {
-        names: vec!["Main".into(), "Two".into()],
+        names: vec!["Default".into(), "Two".into()],
         current: 0,
         rename: None,
     };

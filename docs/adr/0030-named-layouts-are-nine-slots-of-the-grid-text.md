@@ -34,3 +34,5 @@ The layout menu is no longer opened by right-clicking the status line, and its S
 ## Note, 2026-11-20 (spec #196, ADR 0041)
 
 The nine slots become pages: each saved layout is read once and becomes a page named as it was, after a first page, Main, holding the arrangement the user had. Ctrl+1 to 9 go to page 1 to 9, the save-into-slot Commands go, and the Layout menu lists pages, Add panel, Auto layout, Auto resize and Undo layout change.
+
+Note (#348): that first page is now named Default, not Main (ADR 0041, addendum for #348).

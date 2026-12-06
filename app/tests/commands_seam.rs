@@ -67,8 +67,8 @@ fn every_page_up_to_nine_has_a_go_to_command_and_the_save_commands_are_gone() {
     let all = Command::all();
     assert_eq!(
         all.len(),
-        1 + 9 + 3 + 2 + 9 + 7,
-        "Default layout, go to each of nine pages, new, duplicate and delete page, move page left and right, auto layout, auto resize, the Fit toggle, fill the Window, the legends, add and close a Panel, undo a layout change, reset all Panels, and the seven Help entries"
+        1 + 9 + 3 + 2 + 10 + 7,
+        "Default layout, go to each of nine pages, new, duplicate and delete page, move page left and right, auto layout, auto resize, the Fit toggle, fill the Window, the legends, add and close a Panel, undo a layout change, Reset all, reset all Panels, and the seven Help entries"
     );
     for page in 0..9 {
         assert!(all.contains(&Command::GoToPage(page)));
@@ -424,6 +424,27 @@ fn reset_all_panels_is_a_command_with_no_default_hotkey() {
     assert_eq!(command.label(), "Panels: reset all to defaults");
     assert!(Command::all().contains(&command));
     assert_eq!(Hotkeys::default().get(command), None);
+}
+
+#[test]
+fn reset_all_is_a_command_with_no_default_hotkey_listed_in_the_hotkeys_panel() {
+    let command = Command::ResetAll;
+    assert_eq!(command.id(), "layout-reset-all");
+    assert_eq!(command.label(), "Layout: reset all");
+    assert!(Command::all().contains(&command));
+    assert_eq!(Hotkeys::default().get(command), None);
+    let panel = scopecreep::hotkeys_panel::HotkeysPanel::default();
+    let listed = panel.menu(&Hotkeys::default()).drop.entries.iter().any(
+        |e| matches!(e, scopecreep::components::MenuEntry::Item(i) if i.label == command.label()),
+    );
+    assert!(listed, "the Hotkeys panel lists it");
+    let mut hotkeys = Hotkeys::default();
+    hotkeys.assign(command, ctrl("R")).unwrap();
+    assert_eq!(
+        Hotkeys::from_text(&hotkeys.to_text()),
+        hotkeys,
+        "a key given to it is kept"
+    );
 }
 
 #[test]

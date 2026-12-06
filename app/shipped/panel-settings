@@ -1,0 +1,51 @@
+Channel Viewer	channel	off
+Channel Viewer	chart	off
+Channel Viewer	loupe	off
+Channel Viewer 2	chart	on
+Channel Viewer 3	channel	off
+Channel Viewer 3	chart	on
+Channel Viewer 3	loupe	off
+Channel Viewer 4	channel	luma
+Channel Viewer 4	chart	off
+Channel Viewer 5	channel	off
+Channel Viewer 5	chart	off
+Channel Viewer 6	chart	off
+Chromaticity	timeline	on
+Vectorscope	chart	off
+Vectorscope	plots	both
+Vectorscope	tonal	all
+Vectorscope - White Balance	wb-chart	off
+Vectorscope - White Balance	wb-range	close
+Vectorscope - White Balance	wb-size	large
+Vectorscope - White Balance	wb-source	first
+Vectorscope 2	chart	on
+Vectorscope 2	chart-edition	legacy
+Vectorscope 2	chart-window	50
+Vectorscope 2	mono	off
+Vectorscope 2	plots	both
+Vectorscope 2	tonal	all
+Vectorscope 3	chart	off
+Vectorscope 3	chart-edition	legacy
+Vectorscope 3	chart-window	50
+Vectorscope 3	mono	off
+Vectorscope 3	plots	both
+Vectorscope 3	tonal	all
+Vectorscope 4	chart	off
+Vectorscope 4	graticule	100
+Vectorscope 4	graticule-style	standard
+Vectorscope 4	skin-line	on
+Vectorscope 4	targets	both
+Waveform	channels	y
+Waveform	chart	off
+Waveform	colorise	off
+Waveform	scale_units	codes
+Waveform 2	channels	y
+Waveform 2	chart	on
+Waveform 2	colorise	off
+Waveform 2	luma	primaries
+Waveform 3	chart	off
+Waveform 4	brightness	100
+Waveform 4	channels	rgb
+Waveform 4	chart	off
+Waveform 4	colorise	on
+Waveform 4	luma	primaries

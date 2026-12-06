@@ -117,7 +117,7 @@ fn an_all_panels_page_is_named_after_it_renamable_and_independent() {
     assert_eq!(pages.current(), 1);
     assert!(pages.rename(1, "Everything"));
     assert_eq!(pages.name(1), Some("Everything"));
-    // Its own tree: changing it leaves Main alone, and the other way round.
+    // Its own tree: changing it leaves Default alone, and the other way round.
     pages.change(|g| g.swap(0, 1));
     let changed = pages.tree().clone();
     assert_ne!(changed, tree);

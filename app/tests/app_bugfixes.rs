@@ -25,7 +25,7 @@ const NAMES: [&str; 7] = [
 
 fn bar() -> PageBar {
     PageBar {
-        names: vec!["Main".into(), "Layout 1".into()],
+        names: vec!["Default".into(), "Layout 1".into()],
         current: 0,
         rename: None,
     }
@@ -175,7 +175,7 @@ fn panels_of(pages: &mut Pages, page: usize) -> Vec<usize> {
 
 #[test]
 fn migration_puts_main_on_the_first_instances_and_every_page_on_its_own() {
-    // Main and two saved layouts all on the first instances, as a migration of old saved layouts leaves them.
+    // Default and two saved layouts all on the first instances, as a migration of old saved layouts leaves them.
     let main = LayoutTree::default_for(&NAMES);
     let mut layouts = Layouts::default();
     layouts.save(0, &LayoutTree::default_for(&NAMES), &NAMES);
@@ -190,7 +190,7 @@ fn migration_puts_main_on_the_first_instances_and_every_page_on_its_own() {
     assert_eq!(
         panels_of(&mut pages, 0),
         (0..7).collect::<Vec<_>>(),
-        "Main is on the first instances"
+        "Default is on the first instances"
     );
     let second = panels_of(&mut pages, 1);
     let third = panels_of(&mut pages, 2);
@@ -205,7 +205,7 @@ fn migration_puts_main_on_the_first_instances_and_every_page_on_its_own() {
 
 #[test]
 fn a_page_saved_on_later_instances_comes_back_on_the_first_free_ones() {
-    // The names list: 7 firsts, then "Channel Viewer" twice more; Main was saved on the third instance of it.
+    // The names list: 7 firsts, then "Channel Viewer" twice more; Default was saved on the third instance of it.
     let names: Vec<&str> = NAMES
         .iter()
         .copied()
@@ -223,7 +223,7 @@ fn a_clean_profile_has_exactly_one_page_and_only_saved_layouts_become_pages() {
     let main = LayoutTree::default_for(&NAMES);
     let clean = Pages::migrate(main.clone(), &Layouts::default(), &NAMES);
     assert_eq!(clean.len(), 1);
-    assert_eq!(clean.names(), ["Main"]);
+    assert_eq!(clean.names(), ["Default"]);
     assert_eq!(*clean.tree(), main);
     // Two saved slots, not the first two: those and only those become pages, in slot order, named as saved.
     let mut layouts = Layouts::default();
@@ -231,7 +231,7 @@ fn a_clean_profile_has_exactly_one_page_and_only_saved_layouts_become_pages() {
     layouts.save(5, &main, &NAMES);
     layouts.rename(5, "Grade");
     let migrated = Pages::migrate(main, &layouts, &NAMES);
-    assert_eq!(migrated.names(), ["Main", "Layout 3", "Grade"]);
+    assert_eq!(migrated.names(), ["Default", "Layout 3", "Grade"]);
 }
 
 #[test]

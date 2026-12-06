@@ -39,7 +39,7 @@ fn names(pages: &Pages) -> Vec<String> {
 #[test]
 fn a_new_set_of_pages_is_one_page_called_main_holding_the_arrangement() {
     let pages = Pages::new(arranged());
-    assert_eq!(names(&pages), ["Main"]);
+    assert_eq!(names(&pages), ["Default"]);
     assert_eq!(pages.current(), 0);
     assert_eq!(*pages.tree(), arranged());
 }
@@ -80,7 +80,7 @@ fn a_copy_of_the_page_copies_the_tree_and_asks_for_each_panel_a_copy_to_hold() {
     asked.sort_unstable();
     assert_eq!(asked, (0..7).collect::<Vec<_>>(), "each Panel once");
     assert_eq!(pages.current(), 1);
-    assert_eq!(pages.name(1), Some("Copy of Main"));
+    assert_eq!(pages.name(1), Some("Copy of Default"));
     let mut panels = pages.tree().panels();
     panels.sort_unstable();
     assert_eq!(
@@ -103,7 +103,7 @@ fn a_copy_of_the_page_copies_the_tree_and_asks_for_each_panel_a_copy_to_hold() {
 
 #[test]
 fn a_copy_of_any_page_is_the_new_page_menu_s_preset_and_leaves_the_pages_as_they_were() {
-    // Main is arranged, page 1 is the default layout; the shown page is Main.
+    // Default is arranged, page 1 is the default layout; the shown page is Default.
     let mut pages = Pages::new(arranged());
     pages.new_with(default_tree());
     assert!(pages.rename(1, "Grade"));
@@ -119,7 +119,7 @@ fn a_copy_of_any_page_is_the_new_page_menu_s_preset_and_leaves_the_pages_as_they
         (0..7).collect::<Vec<_>>(),
         "each Panel of page 1 once"
     );
-    assert_eq!(names(&pages), ["Main", "Grade", "Copy of Grade"]);
+    assert_eq!(names(&pages), ["Default", "Grade", "Copy of Grade"]);
     assert_eq!(pages.current(), 2, "the copy is shown");
     let mut panels = pages.tree().panels();
     panels.sort_unstable();
@@ -199,12 +199,12 @@ fn rename_changes_the_name_and_an_empty_name_keeps_the_old_one() {
 fn a_name_is_typed_in_place_and_accepted() {
     let mut pages = Pages::new(default_tree());
     let mut typing = PageRename::start(&pages, 0).unwrap();
-    assert_eq!(typing.text, "Main", "the number is not part of the name");
+    assert_eq!(typing.text, "Default", "the number is not part of the name");
     typing.backspace();
     typing.type_text("k\n");
-    assert_eq!(typing.text, "Maik");
+    assert_eq!(typing.text, "Defaulk");
     assert!(typing.accept(&mut pages));
-    assert_eq!(pages.name(0), Some("Maik"));
+    assert_eq!(pages.name(0), Some("Defaulk"));
     assert!(PageRename::start(&pages, 4).is_none());
 }
 
@@ -256,7 +256,7 @@ fn the_pages_and_the_current_page_are_remembered() {
     pages.go(1);
     let text = pages.to_text(&NAMES);
     let back = Pages::from_text(&NAMES, &text).expect("readable");
-    assert_eq!(names(&back), ["Main", "Pictures", "Page 3"]);
+    assert_eq!(names(&back), ["Default", "Pictures", "Page 3"]);
     assert_eq!(back.current(), 1);
     assert!(back.tree().is_empty());
     let mut back = back;
@@ -302,7 +302,7 @@ fn nine_named_layouts_become_pages_in_slot_order_after_main() {
     let refs: Vec<(usize, &str, &LayoutTree)> =
         slots.iter().map(|(i, n)| (*i, n.as_str(), &tree)).collect();
     let pages = Pages::migrate(default_tree(), &layouts_with(&refs), &NAMES);
-    let mut expected = vec!["Main".to_string()];
+    let mut expected = vec!["Default".to_string()];
     expected.extend((0..9).map(|i| format!("Look {}", 9 - i)));
     assert_eq!(names(&pages), expected);
     assert_eq!(pages.current(), 0, "Main is shown");
@@ -319,7 +319,7 @@ fn nine_named_layouts_become_pages_in_slot_order_after_main() {
 #[test]
 fn with_no_saved_layouts_there_is_one_page_main() {
     let pages = Pages::migrate(arranged(), &Layouts::default(), &NAMES);
-    assert_eq!(names(&pages), ["Main"]);
+    assert_eq!(names(&pages), ["Default"]);
     assert_eq!(*pages.tree(), arranged());
 }
 
@@ -328,7 +328,7 @@ fn empty_slots_are_skipped_and_the_others_keep_their_order() {
     let tree = arranged();
     let layouts = layouts_with(&[(1, "Second", &tree), (6, "Seventh", &tree)]);
     let pages = Pages::migrate(default_tree(), &layouts, &NAMES);
-    assert_eq!(names(&pages), ["Main", "Second", "Seventh"]);
+    assert_eq!(names(&pages), ["Default", "Second", "Seventh"]);
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn a_saved_layout_that_cannot_be_read_is_dropped_by_the_migration() {
         + &tree.to_text(&NAMES);
     let layouts = Layouts::from_text(&text);
     let pages = Pages::migrate(default_tree(), &layouts, &NAMES);
-    assert_eq!(names(&pages), ["Main", "Good", "Fine"]);
+    assert_eq!(names(&pages), ["Default", "Good", "Fine"]);
 }
 
 /// A display with a name, that does nothing: enough to be a Panel that can be copied.
