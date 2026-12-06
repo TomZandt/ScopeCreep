@@ -51,3 +51,49 @@ fn loading_the_shipped_files_drops_nothing() {
         }
     }
 }
+
+#[test]
+fn reset_all_on_a_changed_set_gives_the_shipped_pages_on_page_1_with_nothing_to_undo() {
+    let rig = Rig::new("reset_all");
+    let set = DisplaySet::standard(&rig.device, &rig.queue, TARGET, false);
+    let (mut pages, mut settings) = pages::open(&set, &Saved::default());
+
+    // The user's own set: pages deleted (the Channel Viewer page's "Channel Viewer 2" goes, so the later copies sit
+    // before where a new one would be made), copies made of another, a Panel closed (one undo step), settings changed.
+    assert!(pages.delete(6));
+    assert!(pages.delete(1));
+    assert!(pages.copy_page(1, |panel| set.duplicate(panel).unwrap_or(panel)));
+    assert!(pages.copy_page(1, |panel| set.duplicate(panel).unwrap_or(panel)));
+    assert!(pages.go(0));
+    let first = pages.tree().panels()[0];
+    pages.change(|tree| tree.close(first));
+    assert!(pages.can_undo());
+    settings.set("Waveform", "mode", "Parade");
+    pages.sweep(&set, &mut settings);
+    pages.bind_scopes(&set, &mut settings);
+    assert_ne!(set.keys().len(), 0);
+
+    let (mut pages, settings) = pages::reset_all(&set);
+    let keys = set.keys();
+    let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    assert_eq!(
+        pages.to_text(&key_refs),
+        SHIPPED_PAGES,
+        "the seven shipped pages, each on the instances its settings are kept under"
+    );
+    assert_eq!(
+        settings.to_text(),
+        SHIPPED_SETTINGS,
+        "the shipped settings only"
+    );
+    assert_eq!(pages.current(), 0, "page 1 shown");
+    for page in 0..pages.names().len() {
+        assert!(pages.go(page));
+        assert!(!pages.can_undo(), "nothing to undo on page {}", page + 1);
+    }
+    assert!(
+        keys.iter()
+            .all(|k| SHIPPED_PAGES.contains(k.as_str()) || !k.ends_with(char::is_numeric)),
+        "no copy of the old set is left: {keys:?}"
+    );
+}

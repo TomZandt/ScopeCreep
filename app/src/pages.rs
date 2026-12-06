@@ -99,6 +99,39 @@ pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::Panel
     )
 }
 
+/// The pages and Panel settings to show from the files the app found, with every Panel made and bound as at
+/// start-up: the further instances the pages name are made again ([`copies_to_make`]), [`start_up`] chooses the pages,
+/// then every page owns its Panels, what no page holds is swept, and the pages are bound to the displays and shown.
+pub fn open(
+    displays: &crate::display::DisplaySet,
+    saved: &Saved,
+) -> (Pages, crate::settings::PanelSettings) {
+    recreate_saved_copies(displays, &copies_to_make(saved));
+    let keys = displays.keys();
+    let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let (mut pages, mut settings) = start_up(saved, &key_refs);
+    pages.own_instances(&displays.names(), |name| {
+        displays.make_named(name).unwrap_or(0)
+    });
+    pages.sweep(displays, &mut settings);
+    pages.bind_scopes(displays, &mut settings);
+    pages.show_on(displays);
+    (pages, settings)
+}
+
+/// Reset all (ADR 0041 addendum, #349): the shipped pages and their Panel settings, as a fresh install opens them,
+/// in place of whatever the displays held. Every further instance goes first, so the shipped pages' instances get the
+/// numbers their settings are kept under; the old pages' Chart mode, Link and drawn chart go with their pages. The
+/// caller replaces its pages and settings with the result; the new pages have nothing to undo, page 1 shown.
+pub fn reset_all(displays: &crate::display::DisplaySet) -> (Pages, crate::settings::PanelSettings) {
+    for i in (0..displays.len()).rev() {
+        if displays.is_duplicate(i) {
+            displays.remove(i);
+        }
+    }
+    open(displays, &Saved::default())
+}
+
 /// The texts whose further instances ("Channel Viewer 2") the app makes again before [`start_up`] reads them: the
 /// saved pages and old layout files there are, and the shipped pages when there is nothing else to start from (no
 /// old layout files and no pages file of this version).

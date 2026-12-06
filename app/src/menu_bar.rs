@@ -95,7 +95,9 @@ pub enum MenuAction {
     OpenHotkeys,
     /// Reset all Panels was confirmed (#228).
     ConfirmReset,
-    /// Reset all Panels was cancelled: back to the Settings menu.
+    /// Reset all was confirmed (#349).
+    ConfirmResetAll,
+    /// Reset all Panels or Reset all was cancelled: the menu closes.
     CancelReset,
     /// Something in the Hotkeys panel.
     Hotkeys(crate::hotkeys_panel::PanelAction),
@@ -146,7 +148,7 @@ fn hotkey_text(hotkeys: &Hotkeys, command: Command) -> String {
 /// - Show: every page (the current one marked, the first nine with their number key beside them), then New page
 ///   from, Duplicate page, Rename page and Delete page (greyed with one page), Move page left and right (greyed at the
 ///   ends), then Add panel, Close panel,
-///   Undo layout change and Default layout.
+///   Undo layout change and Default layout, then Reset all (ADR 0041 addendum, #349).
 /// - NewFrom: [`new_page_menu`], then "Back".
 pub fn layout_menu(names: &[String], current: usize, hotkeys: &Hotkeys, mode: LayoutMode) -> Menu {
     layout_menu_with_undo(names, current, hotkeys, mode, true)
@@ -160,6 +162,23 @@ pub fn layout_menu_with_undo(
     hotkeys: &Hotkeys,
     mode: LayoutMode,
     can_undo: bool,
+) -> Menu {
+    layout_entries(names, current, hotkeys, mode, can_undo, true)
+}
+
+/// A page tab's right-click menu (#224, ADR 0042): the Layout menu's entries for that page, without Reset all,
+/// which is about every page, not the one clicked (#349).
+pub fn tab_menu(names: &[String], current: usize, hotkeys: &Hotkeys, can_undo: bool) -> Menu {
+    layout_entries(names, current, hotkeys, LayoutMode::Show, can_undo, false)
+}
+
+fn layout_entries(
+    names: &[String],
+    current: usize,
+    hotkeys: &Hotkeys,
+    mode: LayoutMode,
+    can_undo: bool,
+    reset_all: bool,
 ) -> Menu {
     let mut menu = Menu::new();
     let item = |label: String, command: Option<Command>, enabled: bool, on: bool| {
@@ -232,6 +251,18 @@ pub fn layout_menu_with_undo(
                 menu.push(
                     item(label.to_string(), Some(command), enabled, false),
                     Some(MenuAction::Run(command)),
+                );
+            }
+            if reset_all {
+                menu.push(MenuEntry::Separator, None);
+                menu.push(
+                    item(
+                        "Reset all\u{2026}".to_string(),
+                        Some(Command::ResetAll),
+                        true,
+                        false,
+                    ),
+                    Some(MenuAction::Run(Command::ResetAll)),
                 );
             }
         }
@@ -401,6 +432,29 @@ pub fn reset_confirm_menu() -> Menu {
     menu
 }
 
+/// The confirm row Reset all asks with, in the Layout menu's place (ADR 0041 addendum, #349), built like Reset all
+/// Panels' ([`reset_confirm_menu`]): what goes back and where the user's set is kept, then Cancel (first, and the one
+/// Enter takes) and Reset. There is no in-app undo of a reset, so it asks first.
+pub fn reset_all_confirm_menu() -> Menu {
+    let mut menu = Menu::new();
+    for line in [
+        "Reset all pages?",
+        "The seven pages and every Panel's settings go back to the shipped set",
+        "Yours are kept as pages.before-reset",
+    ] {
+        menu.push(MenuEntry::Heading(line.to_string()), None);
+    }
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Cancel", "")),
+        Some(MenuAction::CancelReset),
+    );
+    menu.push(
+        MenuEntry::Item(MenuItem::new("Reset", "")),
+        Some(MenuAction::ConfirmResetAll),
+    );
+    menu
+}
+
 /// Every menu at its largest, for the Window's minimum size (#172): the Layout menu in each mode with nine names of
 /// the longest length and one being typed, the View menu with the widest hotkey, the Settings menu, and the Hotkeys panel asking about the longest
 /// conflict.
@@ -425,6 +479,7 @@ pub fn largest_menus() -> Vec<DropMenu> {
             .drop,
     );
     menus.push(reset_confirm_menu().drop);
+    menus.push(reset_all_confirm_menu().drop);
     let names = crate::layout_tree::default_names();
     let all: Vec<AddEntry> = names
         .iter()

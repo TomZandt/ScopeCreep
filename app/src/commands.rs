@@ -52,6 +52,9 @@ pub enum Command {
     /// Put every Panel's settings, on every page, back to its display's defaults, after asking (the Settings menu,
     /// #228). Leaves the arrangement, zoom, Link and the app's preferences alone. No default hotkey.
     ResetAllPanels,
+    /// Put the shipped pages and their Panel settings back in place of the user's, after asking, keeping the
+    /// user's as `pages.before-reset` (the Layout menu, ADR 0041 addendum, #349). No default hotkey.
+    ResetAll,
     /// Open the About popover (the Help menu, #232). No default hotkey.
     About,
     /// Open the plain-English licence page in the browser (the Help menu, #231). No default hotkey.
@@ -87,6 +90,7 @@ impl Command {
         all.push(Command::AddPanel);
         all.push(Command::ClosePanel);
         all.push(Command::UndoLayout);
+        all.push(Command::ResetAll);
         all.push(Command::ResetAllPanels);
         all.push(Command::About);
         all.push(Command::Licence);
@@ -116,6 +120,7 @@ impl Command {
             Command::AddPanel => "panel-add".to_string(),
             Command::ClosePanel => "panel-close".to_string(),
             Command::UndoLayout => "layout-undo".to_string(),
+            Command::ResetAll => "layout-reset-all".to_string(),
             Command::ResetAllPanels => "panels-reset-all".to_string(),
             Command::About => "help-about".to_string(),
             Command::Licence => "help-licence".to_string(),
@@ -145,6 +150,7 @@ impl Command {
             Command::AddPanel => "Panel: add".to_string(),
             Command::ClosePanel => "Panel: close".to_string(),
             Command::UndoLayout => "Layout: undo change".to_string(),
+            Command::ResetAll => "Layout: reset all".to_string(),
             Command::ResetAllPanels => "Panels: reset all to defaults".to_string(),
             Command::About
             | Command::Licence
@@ -185,7 +191,7 @@ impl Command {
     }
 
     /// The hotkey the command has until the user changes it: the keys 1 to 9 to go to a page, Ctrl+Shift+Left and Right to move the page, Z for the Fit toggle, Ctrl+F to fill the Window with a Panel, Ctrl+Z to undo a layout change. Default layout, the legends,
-    /// adding and closing a Panel, the page commands that make or remove a page and the Help links have none.
+    /// adding and closing a Panel, the page commands that make or remove a page, the two resets and the Help links have none.
     pub fn default_hotkey(self) -> Option<Hotkey> {
         let digit = |slot: usize| Key::named(&(slot + 1).to_string());
         match self {
@@ -198,6 +204,7 @@ impl Command {
             | Command::DeletePage
             | Command::AutoLayout
             | Command::AutoResize
+            | Command::ResetAll
             | Command::ResetAllPanels
             | Command::About
             | Command::Licence
