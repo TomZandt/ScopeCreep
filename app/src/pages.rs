@@ -45,6 +45,45 @@ impl Page {
     }
 }
 
+/// The files the app starts from, as read; each may be absent (#347).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Saved<'a> {
+    /// The saved pages.
+    pub pages: Option<&'a str>,
+    /// The named layouts from before pages.
+    pub layouts: Option<&'a str>,
+    /// The panel grid from before pages: the arrangement there was.
+    pub grid: Option<&'a str>,
+    /// The saved Panel settings.
+    pub settings: Option<&'a str>,
+}
+
+/// The pages and Panel settings the app starts with, given the files it found and the display names (after the
+/// further instances the files name are made again): a readable saved pages file; else the first run with pages, where
+/// Main holds the arrangement there was (the old panel grid, or the default layout) and the named layouts follow
+/// ([`Pages::migrate`]); with no files, that is one page holding the default layout. Panels are owned, swept and bound
+/// by the caller afterwards (#347).
+pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::PanelSettings) {
+    let settings = saved.settings.map_or_else(
+        crate::settings::PanelSettings::default,
+        crate::settings::PanelSettings::from_text,
+    );
+    let pages = saved
+        .pages
+        .and_then(|text| Pages::from_text(names, text))
+        .unwrap_or_else(|| {
+            let main = saved.grid.map_or_else(
+                || LayoutTree::default_for(names),
+                |text| LayoutTree::from_text(names, text),
+            );
+            let layouts = saved
+                .layouts
+                .map_or_else(Layouts::default, Layouts::from_text);
+            Pages::migrate(main, &layouts, names)
+        });
+    (pages, settings)
+}
+
 /// The Window's pages, at least one, and which is shown.
 #[derive(Clone, Debug)]
 pub struct Pages {

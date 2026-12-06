@@ -42,7 +42,6 @@ use scopecreep::gpu_frame::FrameUploader;
 use scopecreep::hotkeys_panel::HotkeysPanel;
 use scopecreep::layout::MARGIN;
 use scopecreep::layout_tree::{Border, Dir, Edge, LayoutTree, Press};
-use scopecreep::layouts::Layouts;
 use scopecreep::links;
 use scopecreep::menu_bar::{self, AddEntry, BarState, LayoutMode, MenuAction, Template};
 use scopecreep::monitor::Monitor;
@@ -503,16 +502,13 @@ impl AppWindow {
             &menu_bar::largest_menus(),
         );
         window.set_min_inner_size(Some(LogicalSize::new(min_w, min_h)));
-        let settings = Arc::new(Mutex::new(
-            settings_file()
-                .and_then(|path| std::fs::read_to_string(path).ok())
-                .map_or_else(PanelSettings::default, |text| {
-                    PanelSettings::from_text(&text)
-                }),
-        ));
         let read = |path: Option<PathBuf>| path.and_then(|p| std::fs::read_to_string(p).ok());
-        let (pages_text, layouts_text, grid_text) =
-            (read(pages_file()), read(layouts_file()), read(grid_file()));
+        let (pages_text, layouts_text, grid_text, settings_text) = (
+            read(pages_file()),
+            read(layouts_file()),
+            read(grid_file()),
+            read(settings_file()),
+        );
         // Further instances ("Channel Viewer 2") that a saved page names are made again before it is read.
         let saved: Vec<&str> = [&pages_text, &layouts_text, &grid_text]
             .into_iter()
@@ -521,21 +517,16 @@ impl AppWindow {
             .collect();
         pages::recreate_saved_copies(&displays, &saved);
         let keys = displays.keys();
-        let names = as_strs(&keys);
-        let mut pages = pages_text
-            .as_deref()
-            .and_then(|text| Pages::from_text(&names, text))
-            .unwrap_or_else(|| {
-                // The first run with pages: Main holds the arrangement there was, then the named layouts follow.
-                let main = grid_text.as_deref().map_or_else(
-                    || LayoutTree::default_for(&names),
-                    |text| LayoutTree::from_text(&names, text),
-                );
-                let layouts = layouts_text
-                    .as_deref()
-                    .map_or_else(Layouts::default, Layouts::from_text);
-                Pages::migrate(main, &layouts, &names)
-            });
+        let (mut pages, settings) = pages::start_up(
+            &pages::Saved {
+                pages: pages_text.as_deref(),
+                layouts: layouts_text.as_deref(),
+                grid: grid_text.as_deref(),
+                settings: settings_text.as_deref(),
+            },
+            &as_strs(&keys),
+        );
+        let settings = Arc::new(Mutex::new(settings));
         // Every page has Panels of its own, Main on the first instances (where the saved settings are kept); what no
         // page holds is swept.
         pages.own_instances(&displays.names(), |name| {
