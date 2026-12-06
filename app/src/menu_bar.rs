@@ -72,6 +72,10 @@ pub enum Template {
     AllPanels,
     /// A copy of page `.0` (the Duplicate page operation), with each Panel's settings, Chart mode and Link.
     Page(usize),
+    /// Saved page `.0` of the saved pages list, A to Z, loaded as a new page (#353).
+    Saved(usize),
+    /// A page file the system's file dialog picks, loaded as a new page (#353).
+    Browse,
 }
 
 /// What a click on a menu entry does.
@@ -87,6 +91,12 @@ pub enum MenuAction {
     NewPage(Template),
     /// Start typing a new name for the current page in its tab, and close the menu.
     RenamePage,
+    /// Save the current page into the saved pages: its name is asked in the menu (#353).
+    SavePage,
+    /// Save a copy of the current page to a file the system's file dialog names (#353).
+    SavePageCopy,
+    /// Something in the menu that asks a saved file's name ([`SaveAs`]).
+    SaveName(SaveNameAction),
     /// Add Panel `.0` to the page.
     Add(usize),
     /// Turn "Check for updates at start-up" on or off (#245).
@@ -253,6 +263,23 @@ fn layout_entries(
                     Some(MenuAction::Run(command)),
                 );
             }
+            if !reset_all {
+                // A tab's menu is about the page clicked: it can be kept as a file (#353).
+                menu.push(MenuEntry::Separator, None);
+                menu.push(
+                    item("Save page\u{2026}".to_string(), None, true, false),
+                    Some(MenuAction::SavePage),
+                );
+                menu.push(
+                    item(
+                        "Save a copy of page to\u{2026}".to_string(),
+                        None,
+                        true,
+                        false,
+                    ),
+                    Some(MenuAction::SavePageCopy),
+                );
+            }
             if reset_all {
                 menu.push(MenuEntry::Separator, None);
                 menu.push(
@@ -271,11 +298,17 @@ fn layout_entries(
     menu
 }
 
-/// The New page list (ADR 0041, #341): Empty, All Panels, then one entry for each page, named as the page is named,
-/// in tab order; choosing one makes a copy of that page. Built from `names` each time the menu opens, so it is right
-/// after pages are added, deleted, renamed or moved. At the most pages ([`crate::pages::MAX_PAGES`]) every way to
-/// make one is greyed; "Back" (to the Layout menu) is not.
+/// The New page list (ADR 0041, #341) with no saved pages: [`new_page_menu_with`].
 pub fn new_page_menu(names: &[String]) -> Menu {
+    new_page_menu_with(names, &[])
+}
+
+/// The New page list (ADR 0041, #341): Empty, All Panels, then one entry for each page, named as the page is named,
+/// in tab order; choosing one makes a copy of that page. Then the Saved pages (#353): each page file in the saved
+/// list (`saved`, A to Z), loaded as a new page, and Browse... for one from elsewhere. Built from `names` and `saved`
+/// each time the menu opens, so it is right after pages are added, deleted, renamed or moved, or a page is saved. At
+/// the most pages ([`crate::pages::MAX_PAGES`]) every way to make one is greyed; "Back" (to the Layout menu) is not.
+pub fn new_page_menu_with(names: &[String], saved: &[String]) -> Menu {
     let full = names.len() >= crate::pages::MAX_PAGES;
     let mut menu = Menu::new();
     let entry = |label: &str| {
@@ -299,11 +332,116 @@ pub fn new_page_menu(names: &[String]) -> Menu {
         menu.push(entry(name), Some(MenuAction::NewPage(Template::Page(i))));
     }
     menu.push(MenuEntry::Separator, None);
+    menu.push(MenuEntry::Heading(SAVED_PAGES.to_string()), None);
+    for (i, name) in saved.iter().enumerate() {
+        menu.push(entry(name), Some(MenuAction::NewPage(Template::Saved(i))));
+    }
+    menu.push(
+        entry("Browse\u{2026}"),
+        Some(MenuAction::NewPage(Template::Browse)),
+    );
+    menu.push(MenuEntry::Separator, None);
     menu.push(
         MenuEntry::Item(MenuItem::new("Back", "")),
         Some(MenuAction::Mode(LayoutMode::Show)),
     );
     menu
+}
+
+/// The heading of the saved pages in the New page list (#353).
+pub const SAVED_PAGES: &str = "Saved pages";
+
+/// What a click in [`SaveAs`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveNameAction {
+    /// Save under the name typed.
+    Save,
+    /// The name is in the saved list: write over that file.
+    Replace,
+    /// Save nothing; the menu closes.
+    Cancel,
+}
+
+/// A name being typed for a file saved into the saved list (#353, spec #350), in a menu's place: the name field
+/// (suggested, a caret after it), Save and Cancel; when the name is in the list already, Replace? with Cancel first,
+/// the one Enter takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveAs {
+    /// The menu's heading ("Save page as").
+    pub heading: &'static str,
+    /// The name typed so far.
+    pub text: String,
+    /// The saved file's own name, when the typed one is in the list and Replace? is asked.
+    pub replacing: Option<String>,
+}
+
+impl SaveAs {
+    /// Start with `suggested` (the page's name) typed.
+    pub fn new(heading: &'static str, suggested: &str) -> SaveAs {
+        let mut save = SaveAs {
+            heading,
+            text: String::new(),
+            replacing: None,
+        };
+        save.type_text(suggested);
+        save
+    }
+
+    /// Typed text: only characters a file name can hold on every system, up to the saved list's name length.
+    pub fn type_text(&mut self, typed: &str) {
+        for c in typed.chars().filter(|c| crate::saved_list::name_char(*c)) {
+            if self.text.chars().count() < crate::saved_list::NAME_LENGTH {
+                self.text.push(c);
+            }
+        }
+        self.replacing = None;
+    }
+
+    pub fn backspace(&mut self) {
+        self.text.pop();
+        self.replacing = None;
+    }
+
+    /// What Enter does: Save while naming, Cancel while Replace? is asked.
+    pub fn enter_takes(&self) -> SaveNameAction {
+        if self.replacing.is_some() {
+            SaveNameAction::Cancel
+        } else {
+            SaveNameAction::Save
+        }
+    }
+
+    /// Its rows.
+    pub fn menu(&self) -> Menu {
+        let mut menu = Menu::new();
+        let action = |a| Some(MenuAction::SaveName(a));
+        if let Some(name) = &self.replacing {
+            menu.push(MenuEntry::Heading(format!("Replace '{name}'?")), None);
+            menu.push(
+                MenuEntry::Item(MenuItem::new("Cancel", "")),
+                action(SaveNameAction::Cancel),
+            );
+            menu.push(
+                MenuEntry::Item(MenuItem::new("Replace", "")),
+                action(SaveNameAction::Replace),
+            );
+            return menu;
+        }
+        menu.push(MenuEntry::Heading(self.heading.to_string()), None);
+        let mut field = MenuItem::new("Name", &format!("{}|", self.text));
+        field.on = true;
+        menu.push(MenuEntry::Item(field), None);
+        menu.push(MenuEntry::Separator, None);
+        menu.push(
+            MenuEntry::Item(MenuItem::new("Save", "")),
+            action(SaveNameAction::Save),
+        );
+        menu.push(
+            MenuEntry::Item(MenuItem::new("Cancel", "")),
+            action(SaveNameAction::Cancel),
+        );
+        menu
+    }
 }
 
 /// A display the Add list offers: the Panel it would bring onto the page, its name, and whether it can be added now

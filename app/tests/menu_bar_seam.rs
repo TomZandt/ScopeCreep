@@ -338,13 +338,18 @@ fn the_layout_menu_offers_reset_all_which_asks_first_and_a_tabs_menu_does_not() 
     assert_eq!(reset.hotkey, "", "no default hotkey");
     assert_eq!(menu.action(i), Some(MenuAction::Run(Command::ResetAll)));
 
-    // A tab's right-click menu keeps the per-page entries only: the same rows, without Reset all.
+    // A tab's right-click menu keeps the per-page entries only: the same rows, without Reset all, and with saving
+    // the page clicked as a file (#353).
     let tab = menu_bar::tab_menu(&names, 1, &hk, true);
     let labels = |m: &menu_bar::Menu| -> Vec<String> {
         items(m).into_iter().map(|(_, i)| i.label).collect()
     };
     let mut expected = labels(&menu);
     expected.retain(|l| l != "Reset all…");
+    expected.extend([
+        "Save page…".to_string(),
+        "Save a copy of page to…".to_string(),
+    ]);
     assert_eq!(labels(&tab), expected);
     assert!(
         !tab.actions
@@ -458,8 +463,16 @@ fn the_new_page_menu_lists_empty_all_panels_then_every_page_in_tab_order_and_goe
     let labels: Vec<String> = items(&menu).into_iter().map(|(_, i)| i.label).collect();
     assert_eq!(
         labels,
-        ["Empty", "All Panels", "Default", "Grade", "Look 2", "Back"],
-        "no built-in preset but All Panels; the pages as named, in tab order"
+        [
+            "Empty",
+            "All Panels",
+            "Default",
+            "Grade",
+            "Look 2",
+            "Browse…",
+            "Back"
+        ],
+        "no built-in preset but All Panels; the pages as named, in tab order; then Browse... for a saved page"
     );
     for (label, template) in [
         ("Empty", Template::Empty),
@@ -497,23 +510,30 @@ fn the_new_page_menu_follows_pages_added_deleted_renamed_and_reordered() {
     // Built from the pages each time it opens: a rename, a move and a delete show at once.
     assert_eq!(
         labels(&["Default"]),
-        ["Empty", "All Panels", "Default", "Back"]
+        ["Empty", "All Panels", "Default", "Browse…", "Back"]
     );
     assert_eq!(
         labels(&["Default", "Grade"]),
-        ["Empty", "All Panels", "Default", "Grade", "Back"]
+        ["Empty", "All Panels", "Default", "Grade", "Browse…", "Back"]
     );
     assert_eq!(
         labels(&["Look", "Default"]),
-        ["Empty", "All Panels", "Look", "Default", "Back"]
+        ["Empty", "All Panels", "Look", "Default", "Browse…", "Back"]
     );
     assert_eq!(
         labels(&["Default", "Grade 2"]),
-        ["Empty", "All Panels", "Default", "Grade 2", "Back"]
+        [
+            "Empty",
+            "All Panels",
+            "Default",
+            "Grade 2",
+            "Browse…",
+            "Back"
+        ]
     );
     assert_eq!(
         labels(&["Default"]),
-        ["Empty", "All Panels", "Default", "Back"]
+        ["Empty", "All Panels", "Default", "Browse…", "Back"]
     );
 }
 
@@ -563,6 +583,138 @@ fn the_new_page_menu_has_no_built_in_preset_but_empty_and_all_panels() {
             "{gone} is gone"
         );
     }
+}
+
+// ---- Saving and loading a page as a ScopeCreep file (#353) ----
+
+#[test]
+fn save_page_is_in_a_tabs_menu_and_nowhere_else() {
+    let hk = Hotkeys::default();
+    let names = pages(&["Default", "Exposure"]);
+    let tab = menu_bar::tab_menu(&names, 1, &hk, true);
+    let (i, save) = item(&tab, "Save page…");
+    assert!(save.enabled);
+    assert_eq!(save.hotkey, "");
+    assert_eq!(tab.action(i), Some(MenuAction::SavePage));
+    let (i, copy) = item(&tab, "Save a copy of page to…");
+    assert_eq!(copy.hotkey, "");
+    assert_eq!(tab.action(i), Some(MenuAction::SavePageCopy));
+    // Not in the menu bar's Layout menu (it is about the page clicked), not a Command, not on a toolbar.
+    let bar = layout_menu(&names, 1, &hk, LayoutMode::Show);
+    assert!(!bar.actions.contains(&Some(MenuAction::SavePage)));
+    for command in Command::all() {
+        assert!(
+            !command.label().contains("Save page"),
+            "{}",
+            command.label()
+        );
+    }
+    use scopecreep::page_bar::{ADD_TOOLTIP, LAYOUT_TOOLTIP, PLUS_TOOLTIP, RESIZE_TOOLTIP};
+    for tip in [PLUS_TOOLTIP, ADD_TOOLTIP, LAYOUT_TOOLTIP, RESIZE_TOOLTIP] {
+        assert!(!tip.contains("Save") && !tip.contains("Load"), "{tip}");
+    }
+}
+
+#[test]
+fn the_new_page_menu_lists_saved_pages_after_your_own_then_browse() {
+    let names = pages(&["Default", "Grade"]);
+    let saved = pages(&["Bright room", "Client", "exposure"]);
+    let menu = menu_bar::new_page_menu_with(&names, &saved);
+    let rows: Vec<String> = menu
+        .drop
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            MenuEntry::Item(item) => Some(item.label.clone()),
+            MenuEntry::Heading(h) => Some(format!("# {h}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "# New page from",
+            "Empty",
+            "All Panels",
+            "Default",
+            "Grade",
+            "# Saved pages",
+            "Bright room",
+            "Client",
+            "exposure",
+            "Browse…",
+            "Back",
+        ]
+    );
+    for (label, template) in [
+        ("Bright room", Template::Saved(0)),
+        ("exposure", Template::Saved(2)),
+        ("Browse…", Template::Browse),
+    ] {
+        let (i, _) = item(&menu, label);
+        assert_eq!(
+            menu.action(i),
+            Some(MenuAction::NewPage(template)),
+            "{label}"
+        );
+    }
+    // With nothing saved yet the section still offers Browse...; the + list and Layout > New page from are one list.
+    let empty = menu_bar::new_page_menu_with(&names, &[]);
+    item(&empty, "Browse…");
+    assert_eq!(
+        layout_menu(&names, 0, &Hotkeys::default(), LayoutMode::NewFrom),
+        empty
+    );
+    // At the most pages a saved page and Browse... are greyed like every other way to make a page.
+    let full: Vec<String> = (1..=scopecreep::pages::MAX_PAGES)
+        .map(|i| format!("Page {i}"))
+        .collect();
+    let menu = menu_bar::new_page_menu_with(&full, &saved);
+    for label in ["Client", "Browse…"] {
+        let (i, entry) = item(&menu, label);
+        assert!(!entry.enabled, "{label}");
+        assert_eq!(menu.action(i), None);
+    }
+}
+
+#[test]
+fn saving_a_page_asks_its_name_in_the_menu_and_a_name_in_use_asks_replace_with_cancel_first() {
+    use menu_bar::{SaveAs, SaveNameAction};
+    let mut save = SaveAs::new("Save page as", "Exposure");
+    save.type_text(" 2/");
+    save.type_text("bc");
+    save.backspace();
+    assert_eq!(save.text, "Exposure 2b", "a slash is not a name character");
+    let menu = save.menu();
+    let (_, field) = item(&menu, "Name");
+    assert_eq!(field.hotkey, "Exposure 2b|");
+    let (i, _) = item(&menu, "Save");
+    assert_eq!(
+        menu.action(i),
+        Some(MenuAction::SaveName(SaveNameAction::Save))
+    );
+    assert_eq!(save.enter_takes(), SaveNameAction::Save);
+    save.replacing = Some("exposure 2B".to_string());
+    let menu = save.menu();
+    let labels: Vec<String> = items(&menu).into_iter().map(|(_, i)| i.label).collect();
+    assert_eq!(labels, ["Cancel", "Replace"], "Cancel first");
+    assert!(matches!(
+        &menu.drop.entries[0],
+        MenuEntry::Heading(h) if h == "Replace 'exposure 2B'?"
+    ));
+    assert_eq!(save.enter_takes(), SaveNameAction::Cancel);
+    let (i, _) = item(&menu, "Replace");
+    assert_eq!(
+        menu.action(i),
+        Some(MenuAction::SaveName(SaveNameAction::Replace))
+    );
+    for _ in 0..40 {
+        save.type_text("W");
+    }
+    assert_eq!(
+        save.text.chars().count(),
+        scopecreep::saved_list::NAME_LENGTH
+    );
 }
 
 #[test]

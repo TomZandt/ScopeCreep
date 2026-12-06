@@ -375,3 +375,52 @@ fn rename_asks_in_the_files_own_row_of_the_load_list() {
     );
     assert_eq!(list.rows[1], MenuRow::Panel(saved("Bright room", "")));
 }
+
+// ---- Saved pages (#353) ----
+
+/// A page file for a page called `name`, as the app writes one.
+fn page_file(name: &str) -> String {
+    format!(
+        "ScopeCreep file 1.0\nPage\t{name}\npages 1\ncurrent 1\npage {name}\nlayout 2\nleaf 0 Waveform\n"
+    )
+}
+
+#[test]
+fn the_saved_pages_list_shows_only_page_files_a_to_z_apart_from_panel_settings() {
+    let settings = settings_folder("pages");
+    let pages = SavedList::pages(&settings);
+    for name in ["exposure", "Client", "Bright room"] {
+        pages.save(name, &page_file(name), false).unwrap();
+    }
+    // Copied in by hand: a Panel's settings and a stray text file are not pages.
+    let folder = pages.path("Client").parent().unwrap().to_path_buf();
+    std::fs::write(folder.join("Scope.scopecreep"), vectorscope_file("200")).unwrap();
+    std::fs::write(folder.join("Notes.scopecreep"), "shopping list").unwrap();
+    assert_eq!(pages.names(), ["Bright room", "Client", "exposure"]);
+    // A page file is not a Panel's saved settings, and Panel settings are not saved pages.
+    let scopes = SavedList::panel(&settings, vectorscope::NAME);
+    scopes
+        .save("Grade", &vectorscope_file("100"), false)
+        .unwrap();
+    std::fs::write(scopes.path("Page"), page_file("Exposure")).unwrap();
+    assert_eq!(scopes.names(), ["Grade"]);
+    assert_eq!(pages.names(), ["Bright room", "Client", "exposure"]);
+}
+
+#[test]
+fn a_browsed_page_file_joins_the_saved_pages_once() {
+    let pages = SavedList::pages(&settings_folder("pages-add"));
+    pages
+        .save("Exposure", &page_file("Exposure"), false)
+        .unwrap();
+    let theirs = page_file("Their exposure");
+    assert_eq!(
+        pages.add("Exposure", &theirs).unwrap(),
+        Added {
+            name: "Exposure (2)".to_string(),
+            new: true
+        }
+    );
+    assert!(!pages.add("Anything", &theirs).unwrap().new);
+    assert_eq!(pages.names(), ["Exposure", "Exposure (2)"]);
+}

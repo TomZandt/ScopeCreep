@@ -5,14 +5,23 @@ use std::path::{Path, PathBuf};
 /// One sub-list: the files of one kind.
 pub struct SavedList {
     dir: PathBuf,
-    /// The display whose Panel settings it holds.
-    display: String,
+    holds: Holds,
+}
+
+/// What kind of file a sub-list holds.
+enum Holds {
+    /// The settings of the display called `.0`.
+    Panel(String),
+    /// Pages (#353).
+    Pages,
 }
 
 /// The saved list's folder, in the settings folder.
 const FOLDER: &str = "saved";
 /// The sub-folder of Panel settings, which holds a folder per display.
 const PANELS: &str = "panels";
+/// The sub-folder of saved pages (#353).
+const PAGES: &str = "pages";
 
 /// The most characters a name in the list has, as a page's name (#336).
 pub const NAME_LENGTH: usize = crate::layouts::NAME_LENGTH;
@@ -40,7 +49,15 @@ impl SavedList {
     pub fn panel(settings: &Path, display: &str) -> SavedList {
         SavedList {
             dir: settings.join(FOLDER).join(PANELS).join(display),
-            display: display.to_string(),
+            holds: Holds::Panel(display.to_string()),
+        }
+    }
+
+    /// The sub-list of saved pages, in settings folder `settings` (#353).
+    pub fn pages(settings: &Path) -> SavedList {
+        SavedList {
+            dir: settings.join(FOLDER).join(PAGES),
+            holds: Holds::Pages,
         }
     }
 
@@ -166,8 +183,13 @@ impl SavedList {
             .filter_map(|p| {
                 let name = p.file_stem()?.to_string_lossy().into_owned();
                 let text = String::from_utf8(std::fs::read(&p).ok()?).ok()?;
-                (crate::scopecreep_file::panel_display(&text).as_deref() == Some(&self.display))
-                    .then_some((name, text))
+                let fits = match &self.holds {
+                    Holds::Panel(display) => {
+                        crate::scopecreep_file::panel_display(&text).as_ref() == Some(display)
+                    }
+                    Holds::Pages => crate::scopecreep_file::page_name(&text).is_some(),
+                };
+                fits.then_some((name, text))
             })
             .collect()
     }

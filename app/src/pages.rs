@@ -229,6 +229,30 @@ impl Pages {
         self.pages.iter().map(|p| p.name.clone()).collect()
     }
 
+    /// `name` as a page loaded from a file is called (#353): as it is when no page has it, else with " (2)", " (3)"...
+    /// after it, shortened to leave room so the whole name fits [`NAME_LENGTH`].
+    pub fn free_name(&self, name: &str) -> String {
+        let name = clean(name);
+        let taken = |n: &str| self.pages.iter().any(|p| p.name == n);
+        if !taken(&name) {
+            return name;
+        }
+        (2..)
+            .map(|n| {
+                let tail = format!(" ({n})");
+                let room = NAME_LENGTH.saturating_sub(tail.chars().count());
+                let head: String = name.chars().take(room).collect();
+                format!("{}{tail}", head.trim_end())
+            })
+            .find(|n| !taken(n))
+            .unwrap_or(name)
+    }
+
+    /// Page `index`'s layout, shown or not.
+    pub fn tree_at(&self, index: usize) -> Option<&LayoutTree> {
+        self.pages.get(index).map(|p| &p.tree)
+    }
+
     /// The shown page's layout.
     pub fn tree(&self) -> &LayoutTree {
         &self.pages[self.current].tree
@@ -440,6 +464,11 @@ impl Pages {
     /// Whether any page holds Panel `panel`.
     pub fn holds(&self, panel: usize) -> bool {
         self.pages.iter().any(|p| p.tree.contains(panel))
+    }
+
+    /// Whether Panel `panel` is free to put on a new page: no page holds it and no page's undo could put it back.
+    pub fn is_free(&self, panel: usize) -> bool {
+        !self.holds(panel) && !self.undo_names(panel)
     }
 
     /// Whether any page's undo could put Panel `panel` back.
