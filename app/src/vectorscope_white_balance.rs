@@ -12,35 +12,25 @@
 use crate::display::ScaleText;
 use crate::style;
 use crate::vectorscope::PlotSquare;
+use crate::white_balance_scale;
 
-/// How much of the Cb/Cr plane the plot shows: the Cb or Cr at its edge. A real cast on a grey card is 2 to 10
-/// codes, which is 0.001 to 0.008 of Cb or Cr (the user's Resolve check, #321), so the default is a close view.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Range {
-    /// 0.025: a magnifier on the middle of the Vectorscope (26 times); its edge is a cast of about 35 codes.
-    #[default]
-    Close,
-    /// 0.1.
-    Wide,
-    /// 0.66: the Vectorscope's own plane at 100 %.
-    Full,
-}
+/// How much of the Cb/Cr plane the plot shows: the Cb or Cr at its edge. The Range slider (#345) is a zoom, the
+/// edge as 1.25 to 20 times the tolerance circle (2 by default, so the circle sits half way out and a real cast is a
+/// clear offset); Full, the Vectorscope's own plane, is a separate switch (ADR 0066).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range(f64);
 
 impl Range {
-    pub fn half_extent(self) -> f64 {
-        match self {
-            Range::Close => 0.025,
-            Range::Wide => 0.1,
-            Range::Full => 0.66,
-        }
+    /// The Vectorscope's own plane at 100 %: what the Full switch shows.
+    pub const FULL: Range = Range(white_balance_scale::FULL_EDGE);
+
+    /// A plot whose edge is `half_extent` of Cb or Cr.
+    pub fn new(half_extent: f64) -> Range {
+        Range(half_extent)
     }
 
-    pub fn from_setting(value: Option<&str>) -> Range {
-        match value {
-            Some("wide") => Range::Wide,
-            Some("full") => Range::Full,
-            _ => Range::Close,
-        }
+    pub fn half_extent(self) -> f64 {
+        self.0
     }
 }
 
@@ -65,6 +55,14 @@ pub struct ToleranceBox {
     pub colour: style::Rgb,
 }
 
+/// The tolerance circle: `radius` in Cb/Cr round the cross, in the accent while the cloud's average is `inside` it and
+/// red when it is not (the chart boxes' traffic-light colours).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Circle {
+    pub radius: f64,
+    pub inside: bool,
+}
+
 /// What the plot draws, laid out once for the Panel's pass and its tests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
@@ -74,13 +72,23 @@ pub struct Layout {
     pub pieces: Vec<Piece>,
     /// The six hue letters, R Y G C M B, and nothing else.
     pub texts: Vec<ScaleText>,
+    /// The tolerance circle's radius in device pixels, when it is drawn.
+    pub circle: Option<f32>,
 }
 
 /// Dots along the ring.
 const RING_DOTS: usize = 180;
-/// Most cloud rectangles drawn in all: a draw holds a couple of thousand rectangles in all, the graticule and the
-/// boxes take a few hundred.
-const MAX_DOTS: usize = 1500;
+/// Most cloud rectangles drawn in all: `FlatRects` holds [`crate::flat_rects::MAX_RECTS`] in all, and the graticule,
+/// the boxes and the circle take the rest (a const assertion below keeps the two in step).
+const MAX_DOTS: usize = 6000;
+/// A point is two halo bars and a core.
+const PIECES_A_DOT: usize = 3;
+const _: () = assert!(
+    MAX_DOTS + MAX_RING_DOTS * PIECES_A_DOT <= crate::flat_rects::MAX_RECTS,
+    "the cloud and the ring must leave FlatRects room for the graticule and boxes"
+);
+/// Most dots in a ring: the tolerance circle on a big plot.
+const MAX_RING_DOTS: usize = 400;
 
 /// The plot in a Panel's content `area` at `scale` device pixels per logical pixel, for the Measured Space's luma
 /// `weights`: a graticule (a cross and one ring
@@ -95,12 +103,14 @@ pub fn layout(
     weights: [f64; 3],
     clouds: &[Cloud],
     boxes: &[ToleranceBox],
+    circle: Option<Circle>,
 ) -> Layout {
     let plot = PlotSquare::new(area, scale);
     let empty = Layout {
         plot,
         pieces: Vec::new(),
         texts: Vec::new(),
+        circle: None,
     };
     if plot.plot[2] < style::SPACE_WB_MIN_PLOT * scale {
         return empty;
@@ -111,26 +121,46 @@ pub fn layout(
     let rule = (style::LINE_WEIGHT * scale).round().max(1.0);
     let mut pieces: Vec<Piece> = Vec::new();
     let line = style::rgba(style::LINE_RULE);
-    // The graticule: a cross across the plot, and one ring half way to the edge.
+    // The graticule: a cross across the plot, and one ring. The ring is the tolerance circle when there is one (it
+    // follows the range), else half way to the edge.
     pieces.push(([cx - r, (cy - rule / 2.0).round(), 2.0 * r, rule], line));
     pieces.push(([(cx - rule / 2.0).round(), cy - r, rule, 2.0 * r], line));
-    for i in 0..RING_DOTS {
-        let turn = i as f32 / RING_DOTS as f32 * std::f32::consts::TAU;
-        let (x, y) = (cx + r / 2.0 * turn.cos(), cy + r / 2.0 * turn.sin());
+    let circle_px = circle
+        .map(|c| (c, (c.radius * k) as f32))
+        .filter(|(_, px)| *px > 0.0 && *px <= r);
+    let (ring_r, ring_colour, ring_weight) = match circle_px {
+        Some((c, px)) => (
+            px,
+            style::rgba(if c.inside {
+                style::accent()
+            } else {
+                style::STATUS_ERROR
+            }),
+            2.0 * rule,
+        ),
+        None => (r / 2.0, line, rule),
+    };
+    let ring_dots = ((std::f32::consts::TAU * ring_r / ring_weight).ceil() as usize)
+        .clamp(RING_DOTS, MAX_RING_DOTS);
+    for i in 0..ring_dots {
+        let turn = i as f32 / ring_dots as f32 * std::f32::consts::TAU;
+        let (x, y) = (cx + ring_r * turn.cos(), cy + ring_r * turn.sin());
         pieces.push((
             [
-                (x - rule / 2.0).round(),
-                (y - rule / 2.0).round(),
-                rule,
-                rule,
+                (x - ring_weight / 2.0).round(),
+                (y - ring_weight / 2.0).round(),
+                ring_weight,
+                ring_weight,
             ],
-            line,
+            ring_colour,
         ));
     }
-    // The clouds: one dot a cell, the cell grid centred on the plot's middle so a neutral patch is on the cross. A
-    // cloud with more cells than its share of the budget is drawn with coarser cells until it fits, so a gradient
-    // across the whole plot is a few hundred rectangles, never tens of thousands.
-    let budget = MAX_DOTS / clouds.len().max(1);
+    // The clouds: small round soft points, one a cell, the cell grid centred on the plot's middle so a neutral patch
+    // is on the cross. A point is a solid core and a fainter halo (two thin bars crossed), so a cloud fades at its
+    // edge and overlapping points build a density, not blocks. A cloud with more cells than its share of the budget
+    // is drawn with coarser cells until it fits, so a gradient across the whole plot is a few hundred points,
+    // never tens of thousands.
+    let budget = MAX_DOTS / (PIECES_A_DOT * clouds.len().max(1));
     for cloud in clouds {
         let mut cell = (style::SPACE_WB_DOT * scale).round().max(1.0);
         let cells = loop {
@@ -139,8 +169,8 @@ pub fn layout(
                 .iter()
                 .map(|[cb, cr]| {
                     let (mut dx, mut dy) = (*cb as f64 * k, -(*cr as f64) * k);
-                    // Past the range: onto the edge, along the line to the middle.
-                    let edge = (r - cell) as f64;
+                    // Past the range: onto the edge (kept clear of it by the halo), along the line to the middle.
+                    let edge = (r - 1.5 * cell) as f64;
                     let far = dx.abs().max(dy.abs());
                     if far > edge {
                         dx *= edge / far;
@@ -157,17 +187,14 @@ pub fn layout(
             }
             cell *= 2.0;
         };
-        let colour = style::rgba(cloud.colour);
+        let core = style::rgba(cloud.colour);
+        let halo = [core[0], core[1], core[2], style::WB_HALO_ALPHA];
         for (i, j) in cells {
-            pieces.push((
-                [
-                    cx + i as f32 * cell - cell / 2.0,
-                    cy + j as f32 * cell - cell / 2.0,
-                    cell,
-                    cell,
-                ],
-                colour,
-            ));
+            let (x, y) = (cx + i as f32 * cell, cy + j as f32 * cell);
+            let half = cell / 2.0;
+            pieces.push(([x - cell, y - half, 2.0 * cell, cell], halo));
+            pieces.push(([x - half, y - cell, cell, 2.0 * cell], halo));
+            pieces.push(([x - half, y - half, cell, cell], core));
         }
     }
     // The tolerance boxes, over the clouds: a thin square, heavier and red when flagged.
@@ -218,6 +245,7 @@ pub fn layout(
         plot,
         pieces,
         texts,
+        circle: circle_px.map(|(_, px)| px),
     }
 }
 
@@ -226,7 +254,7 @@ pub fn layout(
 // ---------------------------------------------------------------------------------------------------------------
 use crate::chart_mode::ChartMode;
 use crate::chart_quad::PATCHES;
-use crate::chart_reference::FIRST_GREY;
+use crate::chart_reference::{ChartTargets, Edition, FIRST_GREY};
 use crate::colour_setup::ColourSetup;
 use crate::display::{Display, DisplayContext, PanelId};
 use crate::flat_rects::FlatRects;
@@ -235,6 +263,7 @@ use crate::settings::{Choice, SettingDef};
 use crate::toolbar::{TOGGLE_OFF, ToolbarChip, ToolbarDef};
 use crate::vectorscope_chart::{Cache, ChartConfig, ChartState, Inputs};
 use crate::white_balance::{self, BoxSize, GreyCloud, PickerHub};
+use crate::white_balance_scale::Readout;
 use std::sync::{Arc, Mutex};
 
 /// What the Panel is called.
@@ -321,27 +350,50 @@ pub const SOURCE_DEF: SettingDef = SettingDef {
     choices: &SOURCE_CHOICES,
 };
 
+/// The Range slider (#345): the plot's edge as a multiple of the tolerance circle, 2 by default. What it means in
+/// delta E is the readout's (`white_balance_scale`).
 pub const RANGE_DEF: SettingDef = SettingDef {
     key: RANGE_SETTING,
-    label: "Range",
+    label: "Range (times the circle)",
+    amount: Some(white_balance_scale::ZOOM_AMOUNT),
+    choices: &[],
+};
+
+/// Full, the Vectorscope's plane, past the Range slider's last step: a switch beside it.
+pub const FULL_SETTING: &str = "wb-full";
+pub const FULL_DEF: SettingDef = SettingDef {
+    key: FULL_SETTING,
+    label: "Full plane",
     amount: None,
     choices: &[
         Choice {
-            value: "close",
-            text: "Close: 0.025 at the edge",
+            value: TOGGLE_OFF,
+            text: "Off",
         },
         Choice {
-            value: "wide",
-            text: "Wide: 0.1 at the edge",
-        },
-        Choice {
-            value: "full",
-            text: "Full: the Vectorscope's plane",
+            value: "on",
+            text: "On: the Vectorscope's plane",
         },
     ],
 };
 
-pub static SETTINGS: [SettingDef; 4] = [CHART_DEF, SOURCE_DEF, RANGE_DEF, white_balance::SIZE_DEF];
+/// The tolerance circle's delta E 2000 (#345). Its own setting until #339 folds it into the shared tolerance.
+pub const TOLERANCE_SETTING: &str = "wb-tolerance";
+pub const TOLERANCE_DEF: SettingDef = SettingDef {
+    key: TOLERANCE_SETTING,
+    label: "Tolerance (the circle)",
+    amount: Some(white_balance_scale::TOLERANCE_AMOUNT),
+    choices: &[],
+};
+
+pub static SETTINGS: [SettingDef; 6] = [
+    CHART_DEF,
+    SOURCE_DEF,
+    TOLERANCE_DEF,
+    RANGE_DEF,
+    FULL_DEF,
+    white_balance::SIZE_DEF,
+];
 pub static TOOLBAR: [ToolbarDef; 1] = [CHART_TOOLBAR];
 
 /// The source choices for the Channel Viewers called `keys`: the first choice (the default) and each key that is a
@@ -375,7 +427,10 @@ struct Config {
     chart: bool,
     source: String,
     size: BoxSize,
-    range: Range,
+    /// The tolerance circle's delta E, the Range slider's zoom against it, and whether Full is on.
+    tolerance: f64,
+    zoom: f32,
+    full: bool,
     weights: [f64; 3],
     setup: Option<ColourSetup>,
     /// What the label says about the Measured Space.
@@ -388,7 +443,9 @@ impl Default for Config {
             chart: false,
             source: white_balance::FIRST.to_string(),
             size: BoxSize::default(),
-            range: Range::default(),
+            tolerance: white_balance_scale::TOLERANCE_AMOUNT.default as f64,
+            zoom: white_balance_scale::ZOOM_AMOUNT.default,
+            full: false,
             weights: crate::measurement::REC709_LUMA,
             setup: None,
             space: String::new(),
@@ -403,6 +460,13 @@ struct ChartClouds {
     clouds: Vec<Option<GreyCloud>>,
 }
 
+/// The targets the readout converts delta E through, and what they were made for.
+struct ScaleTargets {
+    setup: Option<ColourSetup>,
+    weights: [u64; 3],
+    targets: Option<Arc<ChartTargets>>,
+}
+
 /// The Vectorscope - White Balance Panel. Shared between the Feed thread (reads) and the window thread (draws).
 pub struct VectorscopeWhiteBalance {
     device: wgpu::Device,
@@ -412,6 +476,9 @@ pub struct VectorscopeWhiteBalance {
     hub: Mutex<Option<PickerHub>>,
     clouds: Arc<Mutex<ChartClouds>>,
     cache: Mutex<Cache>,
+    /// The Output Conversion the delta E readout is measured through, made again only when the Colour Setup or the
+    /// luma weights change.
+    scale: Mutex<Option<ScaleTargets>>,
     /// The Channel Viewer the Chart chip last gave the chart to, so it is given again only when that changes.
     carrier: Mutex<Option<PanelId>>,
 }
@@ -430,6 +497,7 @@ impl VectorscopeWhiteBalance {
             hub: Mutex::new(None),
             clouds: Arc::new(Mutex::new(ChartClouds::default())),
             cache: Mutex::new(Cache::default()),
+            scale: Mutex::new(None),
             carrier: Mutex::new(None),
         }
     }
@@ -468,6 +536,87 @@ impl VectorscopeWhiteBalance {
             weights: config.weights,
         };
         ChartState::read(&inputs, &mut self.cache.lock().unwrap())
+    }
+
+    /// The Output Conversion for delta E (the chart's own lab, Rec.709 Gamma 2.4 assumed with no Colour Setup);
+    /// `None` for an Output Colour Space that cannot be placed.
+    fn scale_targets(&self, config: &Config) -> Option<Arc<ChartTargets>> {
+        let weights = config.weights.map(f64::to_bits);
+        let mut held = self.scale.lock().unwrap();
+        if held
+            .as_ref()
+            .is_none_or(|h| h.setup != config.setup || h.weights != weights)
+        {
+            *held = Some(ScaleTargets {
+                setup: config.setup.clone(),
+                weights,
+                // An Output Colour Space that cannot be placed is measured as the Scopes assume (Rec.709 Gamma 2.4).
+                targets: ChartTargets::render(
+                    Edition::Classic,
+                    config.setup.as_ref(),
+                    config.weights,
+                )
+                .or_else(|_| ChartTargets::render(Edition::Classic, None, config.weights))
+                .ok()
+                .map(Arc::new),
+            });
+        }
+        held.as_ref().and_then(|h| h.targets.clone())
+    }
+
+    /// What the Tolerance, Range and Picker size mean now, for the picker box's own average lightness (mid grey before it has read
+    /// anything, and for the chart's greys): the plot's edge in delta E 2000 and in Cb/Cr, the tolerance circle, and
+    /// the box in pixels and as a share of the picture's width.
+    pub fn readout(&self) -> Readout {
+        let config = self.config.lock().unwrap().clone();
+        let (mean, width) = if config.chart {
+            (None, None)
+        } else {
+            let viewer = self.viewer();
+            let hub = self.hub.lock().unwrap().clone();
+            let at = viewer.zip(hub);
+            (
+                at.as_ref().and_then(|(v, h)| h.mean(*v)),
+                at.as_ref().and_then(|(v, h)| h.picture_width(*v)),
+            )
+        };
+        let mut readout = white_balance_scale::readout(
+            self.scale_targets(&config).as_deref(),
+            config.weights,
+            mean,
+            config.tolerance,
+            white_balance_scale::Zoom {
+                times: config.zoom,
+                full: config.full,
+            },
+            white_balance_scale::PickerBox {
+                side: if config.chart { 0 } else { config.size.side() },
+                picture_width: width,
+            },
+        );
+        // The chart's greys have their tolerance boxes; no circle.
+        readout.circle_shown = !config.chart;
+        readout
+    }
+
+    /// The plot as drawn in a Panel's content `area` at `scale`: the pieces, the circle and the letters.
+    pub fn plot(&self, area: [f32; 4], scale: f32) -> Layout {
+        let config = self.config.lock().unwrap().clone();
+        let (clouds, boxes, _) = self.inputs();
+        let readout = self.readout();
+        let circle = readout.circle_shown.then(|| Circle {
+            radius: readout.circle,
+            inside: cloud_average_inside(&clouds, readout.circle),
+        });
+        layout(
+            area,
+            scale,
+            Range::new(readout.edge),
+            config.weights,
+            &clouds,
+            &boxes,
+            circle,
+        )
     }
 
     /// For tests: the clouds the plot draws, as Cb and Cr, one per patch that has one (the picker's, or the greys'
@@ -553,6 +702,18 @@ impl VectorscopeWhiteBalance {
     }
 }
 
+/// Whether the average of the clouds' points is within `radius` of the cross (no points: yes): the cloud as a whole is inside the
+/// tolerance circle (a few outliers do not turn it red).
+fn cloud_average_inside(clouds: &[Cloud], radius: f64) -> bool {
+    let (mut cb, mut cr, mut n) = (0.0f64, 0.0f64, 0usize);
+    for [b, r] in clouds.iter().flat_map(|c| &c.points) {
+        cb += *b as f64;
+        cr += *r as f64;
+        n += 1;
+    }
+    n == 0 || (cb / n as f64).hypot(cr / n as f64) <= radius
+}
+
 impl Display for VectorscopeWhiteBalance {
     fn name(&self) -> &'static str {
         NAME
@@ -614,7 +775,10 @@ impl Display for VectorscopeWhiteBalance {
                 .unwrap_or(white_balance::FIRST)
                 .to_string(),
             size: BoxSize::from_setting(get(white_balance::SIZE_KEY)),
-            range: Range::from_setting(get(RANGE_SETTING)),
+            tolerance: white_balance_scale::TOLERANCE_AMOUNT.read(get(TOLERANCE_SETTING)) as f64,
+            zoom: white_balance_scale::ZOOM_AMOUNT.read(get(RANGE_SETTING)),
+            full: get(FULL_SETTING) == Some("on")
+                || white_balance_scale::saved_full(get(RANGE_SETTING)),
             weights: measurement.weights(),
             setup: context.colour_setup.as_ref().map(|k| k.setup.clone()),
             space: if measurement.assumed {
@@ -719,8 +883,8 @@ impl Display for VectorscopeWhiteBalance {
             format!("the picker's box on {on}")
         };
         format!(
-            "{NAME}  ·  Cb/Cr, ±{} at the edge  ·  {}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B  ·  {from}",
-            config.range.half_extent(),
+            "{NAME}  ·  {}  ·  {}  ·  Y = {r:.4} R + {g:.4} G + {b:.4} B  ·  {from}",
+            self.readout().text(),
             config.space
         )
     }
@@ -729,9 +893,7 @@ impl Display for VectorscopeWhiteBalance {
         if area[2] < 1.0 || area[3] < 1.0 {
             return;
         }
-        let config = self.config.lock().unwrap().clone();
-        let (clouds, boxes, _) = self.inputs();
-        let plot = layout(area, scale, config.range, config.weights, &clouds, &boxes);
+        let plot = self.plot(area, scale);
         let mut flat = self.flat.lock().unwrap();
         flat.set(surface, &plot.pieces);
         flat.draw(pass);
@@ -739,9 +901,8 @@ impl Display for VectorscopeWhiteBalance {
 
     /// The hue letters, and the short words while there is nothing to plot against.
     fn scale_texts(&self, area: [f32; 4], scale: f32) -> Vec<ScaleText> {
-        let config = self.config.lock().unwrap().clone();
-        let (clouds, boxes, message) = self.inputs();
-        let mut texts = layout(area, scale, config.range, config.weights, &clouds, &boxes).texts;
+        let (_, _, message) = self.inputs();
+        let mut texts = self.plot(area, scale).texts;
         let [left, top, width, height] = area;
         let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
         let first = top + height / 2.0 - line * (message.len() as f32 - 1.0) / 2.0;

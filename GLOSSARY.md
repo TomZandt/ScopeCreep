@@ -111,7 +111,7 @@ The displays, by their name now. Each Panel is one of these (a page can hold the
 | Neutrals | Picture View | Pixels whose R, G and B are within a tolerance of each other painted green over Luma grey, or, in Cast mode, tinted towards the colour they are off by; not in the default layout, added with Add panel | Highlight Neutrals, Highlight neutrals |
 | Chromaticity | Scope | Every pixel placed on the CIE 1931 xy diagram with the gamut triangles of the Output and Timeline Colour Spaces; not in the default layout, added with Add panel | CIE plot, CIE chromaticity |
 | Vectorscope | Scope | Cb across, Cr up: hue is the angle, saturation the distance; 100 % and 200 % side by side | (unchanged) |
-| Vectorscope - White Balance | Scope | A magnified Vectorscope plane for a cast: a cloud of the pixels in the picker's box on a Channel Viewer, or with its Chart chip the six greys of the drawn chart, one cloud each, against fixed neutral targets and tolerance boxes; not in the default layout, added with Add panel (ADR 0066) | (new, #335) |
+| Vectorscope - White Balance | Scope | A magnified Vectorscope plane for a cast, drawn as small soft points, with a Tolerance slider (the circle, 1.0 ΔE by default, accent while the cloud's average is inside and red when outside), a Range slider that zooms against it (the edge is N times the tolerance, 2 by default, or Full) and a readout in delta E 2000 for the picker's own lightness: a cloud of the pixels in the picker's box on a Channel Viewer, or with its Chart chip the six greys of the drawn chart, one cloud each, against fixed neutral targets and tolerance boxes; not in the default layout, added with Add panel (ADR 0066) | (new, #335) |
 | Waveform | Scope | Luma (and Y R G B, Colorise) per column of the picture | Luma waveform |
 
 Built and tested but kept out of the Window (parked, #121; Gamut Warning, Neutrals and Chromaticity came back in #222), by the flag `IN_WINDOW` in `app/src/display.rs`:
@@ -367,7 +367,7 @@ A Scope that plots each pixel's colour as Cb across and Cr up, so hue is the ang
 _Avoid_: Chroma scope, colour wheel
 
 **Picker**:
-The small box on a Channel Viewer that a Vectorscope - White Balance Panel reads: its pixels, one dot each, are plotted on that Panel. It is on a Channel Viewer only while a Panel with Chart off is linked to it, starts at the picture's centre, stays inside the picture, follows zoom and pan, and is never saved. Small, medium (the default) or large is 16, 32 or 64 source pixels a side, a row of the Panel's popover. Not the removed White Balance readout (#315), which had bars and numbers (ADR 0066).
+The small box on a Channel Viewer that a Vectorscope - White Balance Panel reads: its pixels, one dot each, are plotted on that Panel. It is on a Channel Viewer only while a Panel with Chart off is linked to it, starts at the picture's centre, stays inside the picture, follows zoom and pan, and is never saved. Its side is a slider in the Panel's popover, 8 to 128 source pixels (32 by default), with the readout "Box 32 px, 1.7 % of the width". Not the removed White Balance readout (#315), which had bars and numbers (ADR 0066).
 _Avoid_: White Balance box, eyedropper
 
 **Tonal range**:

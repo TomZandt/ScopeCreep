@@ -137,6 +137,7 @@ What we learned by testing, kept in the repo so it isn't lost when an issue thre
 | [review-milestone-2](review-milestone-2.md) | Milestone 2 code review: what the review found in the integration branch, what was fixed and what was left, with the tests that pin it |
 | [336](336-reorder-pages.md) | Can pages be reordered by drag or Move page left and right, kept across a restart without swapping Panel settings, and do the bare keys 1 to 9 go to pages? |
 | [341](341-new-page-menu.md) | Does the New page menu list Empty, All Panels, then each of the user's pages (copying that page with its Panels' settings, Chart mode and Link), follow renamed, moved, added and deleted pages, grey at the limit and fit the smallest Window at 1x and 2x (headless)? |
+| [345](345-white-balance-sliders.md) | Do the White Balance Tolerance circle, Range zoom (N times the tolerance) and Picker size sliders give a readout that matches the plot, keep the circle on the plot, flag a cast and draw a cloud of soft points, and what delta E is a Cb/Cr edge at dark, mid and light greys (headless)? |
 
 ## Adding findings
 

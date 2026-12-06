@@ -665,25 +665,36 @@ impl ChartTargets {
     /// at the same luma, along Cb or Cr either way, before it is [`ChartTargets::tolerance`] delta E 2000 away
     /// (the mean of the four ways). The box is a square on a plot that has no lightness, so lightness is held.
     pub fn box_half(&self, number: usize, weights: [f64; 3]) -> f64 {
-        let target = self.patches[number - 1].output;
-        let tolerance = self.tolerance(number);
-        let y = weights[0] * target[0] + weights[1] * target[1] + weights[2] * target[2];
-        let rgb_at = |cb: f64, cr: f64| {
-            let b = y + 2.0 * (1.0 - weights[2]) * cb;
-            let r = y + 2.0 * (1.0 - weights[0]) * cr;
-            [r, (y - weights[0] * r - weights[2] * b) / weights[1], b]
-        };
-        let [cb0, cr0] = chroma(weights, target);
-        let reference = self.lab(target);
+        self.chroma_reach(
+            self.patches[number - 1].output,
+            weights,
+            self.tolerance(number),
+        )
+    }
+
+    /// The Output colour `dcb` and `dcr` (Cb and Cr for `weights`) away from `centre`, at the same luma.
+    fn offset_rgb(centre: V3, weights: [f64; 3], dcb: f64, dcr: f64) -> V3 {
+        let y = weights[0] * centre[0] + weights[1] * centre[1] + weights[2] * centre[2];
+        let [cb0, cr0] = chroma(weights, centre);
+        let b = y + 2.0 * (1.0 - weights[2]) * (cb0 + dcb);
+        let r = y + 2.0 * (1.0 - weights[0]) * (cr0 + dcr);
+        [r, (y - weights[0] * r - weights[2] * b) / weights[1], b]
+    }
+
+    /// How far, in Cb or Cr for `weights`, an Output colour can move from `centre` at the same luma, along Cb or Cr
+    /// either way, before it is `delta_e` delta E 2000 away (the mean of the four ways). Lightness is held, so the
+    /// answer is for the lightness of `centre`: the same Cb/Cr is a different delta E on a darker or lighter grey.
+    pub fn chroma_reach(&self, centre: V3, weights: [f64; 3], delta_e: f64) -> f64 {
+        let reference = self.lab(centre);
         let reach = |dcb: f64, dcr: f64| {
             let (mut lo, mut hi) = (0.0, 0.5);
             for _ in 0..30 {
                 let mid = (lo + hi) / 2.0;
                 let de = delta_e_2000(
                     reference,
-                    self.lab(rgb_at(cb0 + dcb * mid, cr0 + dcr * mid)),
+                    self.lab(Self::offset_rgb(centre, weights, dcb * mid, dcr * mid)),
                 );
-                if de < tolerance {
+                if de < delta_e {
                     lo = mid;
                 } else {
                     hi = mid;
@@ -696,6 +707,21 @@ impl ChartTargets {
             .map(|(a, b)| reach(*a, *b))
             .sum::<f64>()
             / 4.0
+    }
+
+    /// The inverse of [`ChartTargets::chroma_reach`]: the delta E 2000 whose reach from `centre` is `radius` (found by
+    /// bisection, so the two always agree). Grows without bound with `radius`; capped at 200.
+    pub fn delta_e_at_chroma(&self, centre: V3, weights: [f64; 3], radius: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0, 200.0);
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if self.chroma_reach(centre, weights, mid) < radius {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (lo + hi) / 2.0
     }
 }
 
