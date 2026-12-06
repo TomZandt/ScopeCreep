@@ -372,30 +372,25 @@ fn halves(dir: Dir, rect: [f32; 4], gap: f32, ratio: f32) -> [[f32; 4]; 2] {
     }
 }
 
-/// The default layout's saved text: the tree of the first shipped page, Default (#348, ADR 0041 addendum). It never
-/// depends on the footage.
-fn default_text() -> String {
-    crate::pages::SHIPPED_PAGES
-        .lines()
-        .skip_while(|line| !line.starts_with("page "))
-        .skip(1)
-        .take_while(|line| !line.starts_with("page "))
-        .map(|line| format!("{line}\n"))
-        .collect()
-}
-
-/// The names of the displays the default layout is made for, in the order its saved text lists them.
+/// The names of the displays the default layout is made for (the shipped Default page's, #348, ADR 0041 addendum),
+/// in the order its saved text lists them, read by the layout loader. It never depends on the footage.
 pub fn default_names() -> Vec<&'static str> {
-    let first_page = crate::pages::SHIPPED_PAGES
-        .split("\npage ")
-        .nth(1)
-        .unwrap_or_default();
-    first_page
-        .lines()
-        .filter_map(|line| line.strip_prefix("leaf "))
-        .filter_map(|leaf| leaf.split_once(' ').map(|(_, names)| names))
-        .flat_map(|names| names.split('|'))
-        .collect()
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let seen = std::cell::RefCell::new(Vec::<String>::new());
+        // Every name is known: it is given the next index the first time it is seen.
+        let known = |name: &str| {
+            let mut seen = seen.borrow_mut();
+            seen.iter().position(|n| n == name).unwrap_or_else(|| {
+                seen.push(name.to_string());
+                seen.len() - 1
+            })
+        };
+        let mut lines = crate::pages::shipped_default_text().lines().skip(1);
+        let _ = parse_node(&mut lines, &known, 0, &mut 0);
+        seen.into_inner()
+    });
+    names.iter().map(String::as_str).collect()
 }
 
 /// A Panel's cell of a grid: its first column and row, and how many columns and rows it spans.
@@ -650,7 +645,7 @@ impl LayoutTree {
     pub fn default_for(names: &[&str]) -> LayoutTree {
         let all_there = default_names().iter().all(|n| names.contains(n));
         all_there
-            .then(|| Self::parse(names, &default_text()))
+            .then(|| Self::parse(names, crate::pages::shipped_default_text()))
             .flatten()
             .unwrap_or_else(|| LayoutTree::automatic(names.len()))
     }

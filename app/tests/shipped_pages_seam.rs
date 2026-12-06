@@ -10,7 +10,9 @@ fn loading_the_shipped_files_drops_nothing() {
     let rig = Rig::new("shipped_pages");
     let set = DisplaySet::standard(&rig.device, &rig.queue, TARGET, false);
     let fresh = Saved::default();
-    pages::recreate_saved_copies(&set, &pages::copies_to_make(&fresh));
+    let firsts = set.keys();
+    let firsts: Vec<&str> = firsts.iter().map(String::as_str).collect();
+    pages::recreate_saved_copies(&set, &pages::copies_to_make(&fresh, &firsts));
     let keys = set.keys();
     let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
 
@@ -95,5 +97,40 @@ fn reset_all_on_a_changed_set_gives_the_shipped_pages_on_page_1_with_nothing_to_
         keys.iter()
             .all(|k| SHIPPED_PAGES.contains(k.as_str()) || !k.ends_with(char::is_numeric)),
         "no copy of the old set is left: {keys:?}"
+    );
+}
+
+#[test]
+fn after_reset_all_a_first_instance_keeps_no_zoom_of_its_own_from_before() {
+    const AREA: [f32; 4] = [20.0, 20.0, 600.0, 400.0];
+    let mut rig = Rig::new("reset_all_zoom");
+    let set = DisplaySet::standard(&rig.device, &rig.queue, TARGET, false);
+    let (pages, _) = pages::open(&set, &Saved::default());
+    let frame: Vec<f32> = (0..800 * 450).flat_map(|_| [0.5, 0.5, 0.5, 1.0]).collect();
+    rig.play(800, 450, &frame, |rig| {
+        rig.poll(|encoder, frame| set.on_frame(encoder, frame))
+    });
+    // The Default page's Channel Viewer, the first instance, which Reset all does not make again.
+    let viewer = pages.tree().panels()[0];
+    assert_eq!(set.keys()[viewer], "Channel Viewer");
+    let fit = set.zoom(viewer, AREA, 1.0).unwrap().text;
+
+    // Its own zoom, with the page's Link off.
+    set.set_link(false, viewer);
+    set.set_zoom(viewer, AREA, 1.0, 200.0);
+    assert_ne!(set.zoom(viewer, AREA, 1.0).unwrap().text, fit);
+
+    let (pages, _) = pages::reset_all(&set);
+    assert_eq!(pages.tree().panels()[0], viewer, "the same first instance");
+    assert_eq!(
+        set.zoom(viewer, AREA, 1.0).unwrap().text,
+        fit,
+        "Fit, Link on"
+    );
+    set.set_link(false, viewer);
+    assert_eq!(
+        set.zoom(viewer, AREA, 1.0).unwrap().text,
+        fit,
+        "with Link off it is still at Fit: nothing of the old view is carried over"
     );
 }

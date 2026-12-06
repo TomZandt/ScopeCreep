@@ -1116,6 +1116,16 @@ impl DisplaySet {
         self.read().displays[index].toggle_fit(area, scale)
     }
 
+    /// Every picture Panel back to Fit with no view of its own (Reset all, #349): a Panel that is kept, a display's
+    /// first instance, carries nothing of the old pages' zoom over.
+    pub fn reset_views(&self) {
+        for display in &self.read().displays {
+            if let Some(z) = display.picture_zoom() {
+                z.panel_zoom().reset();
+            }
+        }
+    }
+
     /// Set the zoom of the display in Panel `index` to `percent` (tests set a zoom this way; 0 is Fit).
     pub fn set_zoom(&self, index: usize, area: [f32; 4], scale: f32, percent: f32) {
         self.read().displays[index].set_zoom(area, scale, percent);
