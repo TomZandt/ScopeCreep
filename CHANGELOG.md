@@ -6,6 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+- For contributors: `scripts/clean-dev.sh` (also run daily by the post-commit hook) now removes only branches and worktrees whose PR was merged, and never a new branch with no commits yet, which it could delete before; it also clears the names of branches GitHub deleted (#383).
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
