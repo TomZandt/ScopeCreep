@@ -577,6 +577,51 @@ pub fn prompt_band(area: [f32; 4], scale: f32) -> [f32; 4] {
     [area[0], area[1], area[2], (line + 2.0 * pad).round()]
 }
 
+/// The band holding the overall readout and, under it, the chart's name: two lines.
+pub fn readout_band(area: [f32; 4], scale: f32) -> [f32; 4] {
+    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let mut band = prompt_band(area, scale);
+    band[3] += line;
+    band
+}
+
+/// The overall readout and the chart's name under it (`edition`, as the Vectorscope's chart setting names it), both
+/// centred in the readout band.
+pub fn readout_texts(
+    area: [f32; 4],
+    scale: f32,
+    readout: String,
+    edition: &str,
+    out: bool,
+) -> [ScaleText; 2] {
+    let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+    let [left, top, width, _] = readout_band(area, scale);
+    let pad = style::SPACE_CHART_PROMPT_PAD * scale;
+    let first = top + pad + line / 2.0;
+    let text = |text: String, y: f32, colour: [u8; 3]| ScaleText {
+        text,
+        left,
+        top: y,
+        width,
+        right_aligned: false,
+        centred: true,
+        colour: Some(colour),
+        small: false,
+    };
+    [
+        text(
+            readout,
+            first,
+            if out {
+                style::STATUS_ERROR_TEXT
+            } else {
+                style::TEXT_HIGH
+            },
+        ),
+        text(edition.to_string(), first + line, style::TEXT_HIGH),
+    ]
+}
+
 /// The prompt as a scale text, centred in its band.
 pub fn prompt_text(area: [f32; 4], scale: f32) -> ScaleText {
     let [left, top, width, height] = prompt_band(area, scale);

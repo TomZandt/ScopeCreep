@@ -739,7 +739,9 @@ fn each_sample_window_holds_the_reference_over_the_measured_colour_and_its_delta
             at += 1;
         }
     }
-    assert_eq!(at, numbers.len());
+    // The chart's name comes last, under the overall line.
+    assert_eq!(at + 1, numbers.len());
+    assert_eq!(numbers[at].text, "Classic");
 }
 
 #[test]
@@ -863,8 +865,8 @@ fn small_windows_drop_the_number_then_the_swatch() {
     );
     assert_eq!(
         texts(&b, 0).len(),
-        1,
-        "only the overall line is left of the words"
+        2,
+        "only the overall line and the chart's name are left of the words"
     );
     b.probe().set_quad(None);
     b.drag(TINY.0, TINY.1);

@@ -316,6 +316,11 @@ pub const WB_HALO_ALPHA: f32 = 0.3;
 pub const WB_CLOUD: Rgb = [0.74, 0.74, 0.74];
 pub const WB_BOX: Rgb = [0.5, 0.5, 0.5];
 pub const SPACE_WB_LETTER: f32 = 11.0;
+/// The width the tolerance label beside the White Balance circle is given, logical pixels.
+pub const SPACE_WB_TOLERANCE_LABEL: f32 = 80.0;
+/// The WB Picker label above the picker box: its width, and the gap over the box.
+pub const SPACE_PICKER_LABEL: f32 = 80.0;
+pub const SPACE_PICKER_LABEL_GAP: f32 = 4.0;
 pub const WB_LETTER_REACH: f32 = 0.9;
 pub const SPACE_WB_MIN_PLOT: f32 = 64.0;
 /// A grey patch's cloud is drawn in its own grey, lifted this far towards white so the black patch's still shows on
