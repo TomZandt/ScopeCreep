@@ -305,7 +305,7 @@ fn the_page_below_the_menu_bar_row_starts_at_its_bottom_and_the_least_size_drops
 
 fn page_bar() -> PageBar {
     PageBar {
-        names: vec!["Main".into(), "Grade".into(), "Noise".into()],
+        names: vec!["Default".into(), "Grade".into(), "Noise".into()],
         current: 0,
         rename: None,
     }

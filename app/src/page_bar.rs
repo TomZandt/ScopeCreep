@@ -137,7 +137,7 @@ impl PageBar {
             + Chip::new(RESIZE_CHIP).size(scale)[0]
             + Chip::new(LAYOUT_CHIP).size(scale)[0]
             + Chip::new(PLUS_CHIP).size(scale)[0]
-            + Chip::new(&tab_label(0, crate::pages::MAIN)).size(scale)[0]
+            + Chip::new(&tab_label(0, crate::pages::DEFAULT_PAGE)).size(scale)[0]
             + 4.0 * gap
     }
 

@@ -16,8 +16,15 @@ pub const MAX_PAGES: usize = 9;
 pub const NUMBERED: usize = 9;
 /// The first line of the saved pages.
 const HEADER: &str = "pages 1";
-/// What the first page is called when there are no named layouts to carry over.
-pub const MAIN: &str = "Main";
+/// What the first page is called: a fresh one, a migrated one and the first shipped page. Its arrangement is the
+/// default layout ([`LayoutTree::default_for`]).
+pub const DEFAULT_PAGE: &str = "Default";
+/// The pages a fresh install starts on (#348, ADR 0041 addendum): the product owner's seven, in the user's pages
+/// format and in tab order, so the first page holds the first instances and the next pages the next.
+pub const SHIPPED_PAGES: &str = include_str!("../shipped/pages");
+/// The shipped pages' Panel settings, in the user's panel-settings format, keyed as [`SHIPPED_PAGES`] names its
+/// Panels. Chart mode is carried by each Panel's Chart chip; no Link state is saved, so Link is on on every page.
+pub const SHIPPED_SETTINGS: &str = include_str!("../shipped/panel-settings");
 
 #[derive(Clone, Debug)]
 struct Page {
@@ -59,29 +66,56 @@ pub struct Saved<'a> {
 }
 
 /// The pages and Panel settings the app starts with, given the files it found and the display names (after the
-/// further instances the files name are made again): a readable saved pages file; else the first run with pages, where
-/// Main holds the arrangement there was (the old panel grid, or the default layout) and the named layouts follow
-/// ([`Pages::migrate`]); with no files, that is one page holding the default layout. Panels are owned, swept and bound
-/// by the caller afterwards (#347).
+/// further instances named by [`copies_to_make`] are made again): a readable saved pages file; else, when the old
+/// layout files are there, the first run with pages, where Default holds the arrangement there was (the old panel
+/// grid, or the default layout) and the named layouts follow ([`Pages::migrate`]); else the shipped pages and their
+/// Panel settings ([`SHIPPED_PAGES`], #348). Panels are owned, swept and bound by the caller afterwards (#347).
 pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::PanelSettings) {
-    let settings = saved.settings.map_or_else(
-        crate::settings::PanelSettings::default,
-        crate::settings::PanelSettings::from_text,
+    let settings = |text: Option<&str>| {
+        text.map_or_else(
+            crate::settings::PanelSettings::default,
+            crate::settings::PanelSettings::from_text,
+        )
+    };
+    if let Some(pages) = saved.pages.and_then(|text| Pages::from_text(names, text)) {
+        return (pages, settings(saved.settings));
+    }
+    if saved.layouts.is_none()
+        && saved.grid.is_none()
+        && let Some(pages) = Pages::from_text(names, SHIPPED_PAGES)
+    {
+        return (pages, settings(Some(SHIPPED_SETTINGS)));
+    }
+    let main = saved.grid.map_or_else(
+        || LayoutTree::default_for(names),
+        |text| LayoutTree::from_text(names, text),
     );
-    let pages = saved
-        .pages
-        .and_then(|text| Pages::from_text(names, text))
-        .unwrap_or_else(|| {
-            let main = saved.grid.map_or_else(
-                || LayoutTree::default_for(names),
-                |text| LayoutTree::from_text(names, text),
-            );
-            let layouts = saved
-                .layouts
-                .map_or_else(Layouts::default, Layouts::from_text);
-            Pages::migrate(main, &layouts, names)
-        });
-    (pages, settings)
+    let layouts = saved
+        .layouts
+        .map_or_else(Layouts::default, Layouts::from_text);
+    (
+        Pages::migrate(main, &layouts, names),
+        settings(saved.settings),
+    )
+}
+
+/// The texts whose further instances ("Channel Viewer 2") the app makes again before [`start_up`] reads them: the
+/// saved pages and old layout files there are, and the shipped pages when there is nothing else to start from (no
+/// old layout files and no pages file of this version).
+pub fn copies_to_make<'a>(saved: &Saved<'a>) -> Vec<&'a str> {
+    let mut texts: Vec<&'a str> = [saved.pages, saved.layouts, saved.grid]
+        .into_iter()
+        .flatten()
+        .collect();
+    let fresh = saved.layouts.is_none()
+        && saved.grid.is_none()
+        && saved
+            .pages
+            .is_none_or(|text| text.lines().next() != Some(HEADER));
+    if fresh {
+        texts.push(SHIPPED_PAGES);
+    }
+    texts
 }
 
 /// The Window's pages, at least one, and which is shown.
@@ -92,15 +126,15 @@ pub struct Pages {
 }
 
 impl Pages {
-    /// One page, Main, holding `tree`.
+    /// One page, Default, holding `tree`.
     pub fn new(tree: LayoutTree) -> Pages {
         Pages {
-            pages: vec![Page::new(MAIN.to_string(), tree)],
+            pages: vec![Page::new(DEFAULT_PAGE.to_string(), tree)],
             current: 0,
         }
     }
 
-    /// The first run after named layouts: Main holds `main` (the arrangement the user had), then each saved layout in
+    /// The first run after named layouts: Default holds `main` (the arrangement the user had), then each saved layout in
     /// slot order becomes a page named as it was. An empty slot adds nothing and a layout that cannot be read is
     /// dropped (ADR 0041).
     pub fn migrate(main: LayoutTree, layouts: &Layouts, names: &[&str]) -> Pages {
@@ -300,7 +334,7 @@ impl Pages {
         self.pages.iter_mut().map(|p| (&mut p.tree, &mut p.history))
     }
 
-    /// Give every page Panels of its own, in the saved sequence (the order the pages were made in, Main first, whatever
+    /// Give every page Panels of its own, in the saved sequence (the order the pages were made in, Default first, whatever
     /// order the tabs are in now): a Panel that an earlier page already holds is
     /// swapped for the lowest instance of the same display that no earlier page holds, and `make` (the display's
     /// name, returns the new instance's index) makes one when there is none. So the first page ends up on the first
@@ -483,7 +517,7 @@ impl Pages {
     }
 
     /// The pages `text` holds. A page whose layout cannot be read is dropped; `None` when the text is not this
-    /// version's or no page is left (the caller then migrates or starts from Main). A shown page that is gone or
+    /// version's or no page is left (the caller then migrates or starts from the shipped pages). A shown page that is gone or
     /// out of range is the first.
     pub fn from_text(names: &[&str], text: &str) -> Option<Pages> {
         let mut lines = text.lines();

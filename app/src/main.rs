@@ -509,25 +509,18 @@ impl AppWindow {
             read(grid_file()),
             read(settings_file()),
         );
-        // Further instances ("Channel Viewer 2") that a saved page names are made again before it is read.
-        let saved: Vec<&str> = [&pages_text, &layouts_text, &grid_text]
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-            .collect();
-        pages::recreate_saved_copies(&displays, &saved);
+        let saved = pages::Saved {
+            pages: pages_text.as_deref(),
+            layouts: layouts_text.as_deref(),
+            grid: grid_text.as_deref(),
+            settings: settings_text.as_deref(),
+        };
+        // Further instances ("Channel Viewer 2") that the pages to read name are made again before they are read.
+        pages::recreate_saved_copies(&displays, &pages::copies_to_make(&saved));
         let keys = displays.keys();
-        let (mut pages, settings) = pages::start_up(
-            &pages::Saved {
-                pages: pages_text.as_deref(),
-                layouts: layouts_text.as_deref(),
-                grid: grid_text.as_deref(),
-                settings: settings_text.as_deref(),
-            },
-            &as_strs(&keys),
-        );
+        let (mut pages, settings) = pages::start_up(&saved, &as_strs(&keys));
         let settings = Arc::new(Mutex::new(settings));
-        // Every page has Panels of its own, Main on the first instances (where the saved settings are kept); what no
+        // Every page has Panels of its own, Default on the first instances (where the saved settings are kept); what no
         // page holds is swept.
         pages.own_instances(&displays.names(), |name| {
             displays.make_named(name).unwrap_or(0)

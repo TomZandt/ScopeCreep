@@ -372,23 +372,30 @@ fn halves(dir: Dir, rect: [f32; 4], gap: f32, ratio: f32) -> [[f32; 4]; 2] {
     }
 }
 
-/// The default layout, as an explicit tree (it never depends on the footage): the clean picture big on the left
-/// (about 59 % of the width and 66 % of the height), to its right the Vectorscope beside the Saturation heatmap with
-/// the luma waveform under them, and along the bottom Skin tone, Stops False Colour and ARRI False Colour. The names
-/// are in reading order.
-const DEFAULT_NAMES: [&str; 7] = [
-    "Channel Viewer",
-    "Vectorscope",
-    "Saturation",
-    "Waveform",
-    "Skin Tone",
-    "False Colour - Stops",
-    "False Colour - Arri",
-];
+/// The default layout's saved text: the tree of the first shipped page, Default (#348, ADR 0041 addendum). It never
+/// depends on the footage.
+fn default_text() -> String {
+    crate::pages::SHIPPED_PAGES
+        .lines()
+        .skip_while(|line| !line.starts_with("page "))
+        .skip(1)
+        .take_while(|line| !line.starts_with("page "))
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
 
-/// The names of the displays the default layout is made for, in the order the default layout lists them.
+/// The names of the displays the default layout is made for, in the order its saved text lists them.
 pub fn default_names() -> Vec<&'static str> {
-    DEFAULT_NAMES.to_vec()
+    let first_page = crate::pages::SHIPPED_PAGES
+        .split("\npage ")
+        .nth(1)
+        .unwrap_or_default();
+    first_page
+        .lines()
+        .filter_map(|line| line.strip_prefix("leaf "))
+        .filter_map(|leaf| leaf.split_once(' ').map(|(_, names)| names))
+        .flat_map(|names| names.split('|'))
+        .collect()
 }
 
 /// A Panel's cell of a grid: its first column and row, and how many columns and rows it spans.
@@ -636,39 +643,16 @@ impl LayoutTree {
         }
     }
 
-    /// The default layout for the displays called `names` (in display order): the seven it is made for, placed
-    /// exactly, and any other display (Gamut Warning, Neutrals, Chromaticity) closed, for Add panel to bring in.
-    /// Falls back to [`Self::automatic`] only when one of the seven is missing, so the tree fills either way.
+    /// The default layout for the displays called `names` (in display order): the shipped Default page's tree over
+    /// the displays it holds, and any other display (Gamut Warning, Neutrals, Chromaticity...) closed, for Add panel
+    /// to bring in. Falls back to [`Self::automatic`] only when one of its displays is missing, so the tree fills
+    /// either way.
     pub fn default_for(names: &[&str]) -> LayoutTree {
-        let place: Option<Vec<usize>> = DEFAULT_NAMES
-            .iter()
-            .map(|n| names.iter().position(|m| m == n))
-            .collect();
-        let Some(p) = place else {
-            return LayoutTree::automatic(names.len());
-        };
-        let split = |dir, ratio, a, b| Node::Split {
-            dir,
-            ratio,
-            a: Box::new(a),
-            b: Box::new(b),
-        };
-        let leaf = |i: usize| Node::leaf(p[i]);
-        let (clean, vector, heat, luma, skin, stops, arri) = (0, 1, 2, 3, 4, 5, 6);
-        let scopes = split(
-            Dir::Col,
-            0.37797147,
-            split(Dir::Row, 0.56338125, leaf(vector), leaf(heat)),
-            leaf(luma),
-        );
-        let top = split(Dir::Row, 0.57572013, leaf(clean), scopes);
-        let bottom = split(
-            Dir::Row,
-            0.30952382,
-            leaf(stops),
-            split(Dir::Row, 0.5, leaf(arri), leaf(skin)),
-        );
-        LayoutTree::new(split(Dir::Col, 0.6427851, top, bottom), names.len())
+        let all_there = default_names().iter().all(|n| names.contains(n));
+        all_there
+            .then(|| Self::parse(names, &default_text()))
+            .flatten()
+            .unwrap_or_else(|| LayoutTree::automatic(names.len()))
     }
 
     /// Auto resize (#213): change ratios only, top down. Where a split has exactly one picture-shaped side (a
