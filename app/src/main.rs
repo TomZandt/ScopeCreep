@@ -130,6 +130,19 @@ fn write_pages(pages: &Pages, keys: &[String]) {
     }
 }
 
+/// Keep the user's pages and Panel settings as they are now, before Reset all replaces them (#349):
+/// `pages.before-reset` and `panel-settings.before-reset` in the settings folder, over an earlier copy. Copying them
+/// back over `pages` and `panel-settings` while the app is closed restores them.
+fn keep_before_reset(pages: &str, settings: &str) {
+    for (file, text) in [(pages_file(), pages), (settings_file(), settings)] {
+        if let Some(path) = file.map(|p| p.with_extension("before-reset"))
+            && let Err(e) = scopecreep::settings::save(&path, text)
+        {
+            tracing::warn!("cannot keep a copy before Reset all: {e}");
+        }
+    }
+}
+
 /// Where the Panels' settings are remembered, next to the border positions.
 fn settings_file() -> Option<PathBuf> {
     grid_file().map(|p| p.with_file_name("panel-settings"))
@@ -342,6 +355,10 @@ struct AppWindow {
     accent: Accent,
     /// The Settings menu is asking whether to reset every Panel's settings (#228).
     confirm_reset: bool,
+    /// The Layout menu is asking whether to Reset all (#349).
+    confirm_reset_all: bool,
+    /// The Layout menu was opened by a right-click on a page's tab: it has no Reset all (#349).
+    from_tab: bool,
     /// The left button is down (a menu entry under it shows pressed).
     left_down: bool,
     /// The Panel filling the Window (Ctrl+F, #180), if any. Display state: never saved.
@@ -515,19 +532,11 @@ impl AppWindow {
             grid: grid_text.as_deref(),
             settings: settings_text.as_deref(),
         };
-        // Further instances ("Channel Viewer 2") that the pages to read name are made again before they are read.
-        pages::recreate_saved_copies(&displays, &pages::copies_to_make(&saved));
-        let keys = displays.keys();
-        let (mut pages, settings) = pages::start_up(&saved, &as_strs(&keys));
+        // Further instances ("Channel Viewer 2") that the pages to read name are made again before they are read; every
+        // page has Panels of its own, Default on the first instances (where the saved settings are kept); what no page
+        // holds is swept.
+        let (pages, settings) = pages::open(&displays, &saved);
         let settings = Arc::new(Mutex::new(settings));
-        // Every page has Panels of its own, Default on the first instances (where the saved settings are kept); what no
-        // page holds is swept.
-        pages.own_instances(&displays.names(), |name| {
-            displays.make_named(name).unwrap_or(0)
-        });
-        pages.sweep(&displays, &mut settings.lock().unwrap());
-        pages.bind_scopes(&displays, &mut settings.lock().unwrap());
-        pages.show_on(&displays);
         write_pages(&pages, &displays.keys());
         let mut font_system = scopecreep::fonts::font_system();
         let cache = Cache::new(&device);
@@ -667,6 +676,8 @@ impl AppWindow {
                 accent
             },
             confirm_reset: false,
+            confirm_reset_all: false,
+            from_tab: false,
             left_down: false,
             full: None,
             hotkeys: hotkeys_file()
@@ -983,6 +994,7 @@ impl AppWindow {
             self.bar.open = Some(menu_bar::LAYOUT);
             self.reset_bar_menus();
             self.bar_anchor = Some(anchor);
+            self.from_tab = true;
             self.window.request_redraw();
             return;
         }
@@ -1006,8 +1018,17 @@ impl AppWindow {
     /// The open bar menu, as it is now.
     fn bar_menu(&self) -> Option<menu_bar::Menu> {
         match self.bar.open? {
+            menu_bar::LAYOUT if self.confirm_reset_all => Some(menu_bar::reset_all_confirm_menu()),
             menu_bar::LAYOUT if self.layout_mode == LayoutMode::Add => {
                 Some(menu_bar::add_menu(&self.add_entries()))
+            }
+            menu_bar::LAYOUT if self.from_tab && self.layout_mode == LayoutMode::Show => {
+                Some(menu_bar::tab_menu(
+                    &self.pages.names(),
+                    self.pages.current(),
+                    &self.hotkeys,
+                    self.pages.can_undo(),
+                ))
             }
             menu_bar::LAYOUT => Some(menu_bar::layout_menu_with_undo(
                 &self.pages.names(),
@@ -1072,7 +1093,41 @@ impl AppWindow {
         self.hotkeys_panel = None;
         self.appearance_panel = None;
         self.confirm_reset = false;
+        self.confirm_reset_all = false;
+        self.from_tab = false;
         self.window.request_redraw();
+    }
+
+    /// Ask whether to Reset all: the Layout menu opens on its confirm row (#349).
+    fn ask_reset_all(&mut self) {
+        self.menu = None;
+        self.hover = None;
+        self.bar.open = Some(menu_bar::LAYOUT);
+        self.reset_bar_menus();
+        self.confirm_reset_all = true;
+    }
+
+    /// Reset all, after the confirm row said so (ADR 0041 addendum, #349): the user's pages and Panel settings are
+    /// kept as `pages.before-reset` and `panel-settings.before-reset`, then the shipped pages and their settings take
+    /// their place as a fresh install has them, page 1 shown, nothing to undo on any page. Hotkeys, accent, update
+    /// preferences and the Window size are not touched.
+    fn reset_all(&mut self) {
+        self.finish_rename(false);
+        let keys = self.displays.keys();
+        keep_before_reset(
+            &self.pages.to_text(&as_strs(&keys)),
+            &self.settings.lock().unwrap().to_text(),
+        );
+        let (pages, settings) = pages::reset_all(&self.displays);
+        self.pages = pages;
+        *self.settings.lock().unwrap() = settings;
+        self.state_unsaved = false;
+        self.menu = None;
+        self.full = None;
+        self.layout_notice = None;
+        self.last_tab_click = None;
+        self.page_drag = None;
+        self.panels_changed();
     }
 
     /// Ask whether to reset every Panel's settings: the Settings menu opens on its confirm row (#228).
@@ -1160,6 +1215,11 @@ impl AppWindow {
                 self.layout_mode = LayoutMode::Add;
             }
             Some(MenuAction::Run(Command::ResetAllPanels)) => self.confirm_reset = true,
+            Some(MenuAction::Run(Command::ResetAll)) => self.confirm_reset_all = true,
+            Some(MenuAction::ConfirmResetAll) => {
+                self.reset_all();
+                self.close_bar();
+            }
             Some(MenuAction::ConfirmReset) => {
                 self.reset_all_panels();
                 self.close_bar();
@@ -1537,8 +1597,10 @@ impl AppWindow {
             self.window.request_redraw();
             return;
         }
-        // The confirm row's focus is on Cancel: Enter takes it (#228).
-        if self.confirm_reset && event.logical_key == LogicalKey::Named(NamedKey::Enter) {
+        // A confirm row's focus is on Cancel: Enter takes it (#228, #349).
+        if (self.confirm_reset || self.confirm_reset_all)
+            && event.logical_key == LogicalKey::Named(NamedKey::Enter)
+        {
             self.close_bar();
             return;
         }
@@ -1824,6 +1886,10 @@ impl AppWindow {
             }
             Command::ResetAllPanels => {
                 self.ask_reset_all_panels();
+                return;
+            }
+            Command::ResetAll => {
+                self.ask_reset_all();
                 return;
             }
             Command::ClosePanel => {
