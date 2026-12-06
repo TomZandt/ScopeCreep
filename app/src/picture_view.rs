@@ -484,7 +484,7 @@ impl PictureView {
         // The swatches go under the chart's lines, so the boxes stay clear on top of them.
         let mut shapes = chart_overlay::cell_shapes(&self.chart_cells(area, scale), scale);
         if self.chart_overall().is_some() {
-            let [l, t, w, h] = chart_overlay::prompt_band(area, scale);
+            let [l, t, w, h] = chart_overlay::readout_band(area, scale);
             shapes.insert(
                 0,
                 (
@@ -594,21 +594,44 @@ impl Display for PictureView {
             return vec![chart_overlay::prompt_text(area, scale)];
         }
         let mut texts = Vec::new();
+        let mut edition = None;
+        if let Some([x, y, w, _]) = self.picker_box(area, scale) {
+            // The picker's name just above its box, so the colourist knows what the square is.
+            let line = crate::style::TYPE_SCALE * scale * crate::style::TYPE_SCALE_LINE;
+            let width = crate::style::SPACE_PICKER_LABEL * scale;
+            texts.push(ScaleText {
+                text: "WB Picker".into(),
+                left: x + w / 2.0 - width / 2.0,
+                top: y - line / 2.0 - crate::style::SPACE_PICKER_LABEL_GAP * scale,
+                width,
+                right_aligned: false,
+                centred: true,
+                colour: Some(crate::style::TEXT_HIGH),
+                small: false,
+            });
+        }
         if let Some(ready) = self.chart_ready() {
             let parts = ready.overall_parts();
             if !parts.is_empty() {
-                let mut line = chart_overlay::prompt_text(area, scale);
-                line.text = chart_overlay::fit_parts(&parts, line.width, scale);
-                if ready.overall_out() {
-                    line.colour = Some(crate::style::STATUS_ERROR_TEXT);
-                }
-                texts.push(line);
+                let width = chart_overlay::prompt_band(area, scale)[2];
+                let [overall, name] = chart_overlay::readout_texts(
+                    area,
+                    scale,
+                    chart_overlay::fit_parts(&parts, width, scale),
+                    crate::vectorscope_chart::edition_name(ready.targets.edition)
+                        .trim_start_matches("Calibrite ColorChecker "),
+                    ready.overall_out(),
+                );
+                texts.push(overall);
+                edition = Some(name);
             }
         }
         texts.extend(chart_overlay::cell_texts(
             &self.chart_cells(area, scale),
             scale,
         ));
+        // The chart's name, last, under the overall readout.
+        texts.extend(edition);
         texts
     }
 

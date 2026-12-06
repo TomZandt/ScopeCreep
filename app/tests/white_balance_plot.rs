@@ -287,6 +287,7 @@ fn ring_radii(l: &scopecreep::vectorscope_white_balance::Layout, colour: [f32; 3
 #[test]
 fn the_circle_is_at_its_cb_cr_radius_and_follows_the_range() {
     let circle = Circle {
+        tolerance: 1.0,
         radius: 0.005,
         inside: true,
     };
@@ -323,6 +324,7 @@ fn the_circle_is_accent_inside_and_red_outside() {
             &[],
             &[],
             Some(Circle {
+                tolerance: 1.0,
                 radius: 0.005,
                 inside,
             }),
@@ -337,6 +339,7 @@ fn the_circle_is_accent_inside_and_red_outside() {
 #[test]
 fn a_cloud_inside_the_circle_plots_inside_it_and_one_outside_plots_outside() {
     let circle = Some(Circle {
+        tolerance: 1.0,
         radius: 0.003,
         inside: true,
     });

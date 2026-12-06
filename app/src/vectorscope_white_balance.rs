@@ -61,6 +61,8 @@ pub struct ToleranceBox {
 pub struct Circle {
     pub radius: f64,
     pub inside: bool,
+    /// The circle's delta E 2000, written beside it.
+    pub tolerance: f64,
 }
 
 /// What the plot draws, laid out once for the Panel's pass and its tests.
@@ -155,6 +157,28 @@ pub fn layout(
             ring_colour,
         ));
     }
+    // The tolerance, written beside the circle (top right, just outside it) in the circle's own colour.
+    let mut texts: Vec<ScaleText> = Vec::new();
+    if let Some((c, px)) = circle_px {
+        let tolerance = c.tolerance;
+        let width = style::SPACE_WB_TOLERANCE_LABEL * scale;
+        let line = style::TYPE_SCALE * scale * style::TYPE_SCALE_LINE;
+        let diag = std::f32::consts::FRAC_1_SQRT_2;
+        texts.push(ScaleText {
+            text: format!("{tolerance:.1} ΔE"),
+            left: cx + px * diag + 0.25 * line,
+            top: cy - px * diag - line / 2.0,
+            width,
+            right_aligned: false,
+            centred: false,
+            colour: Some(if c.inside {
+                style::accent_text()
+            } else {
+                style::STATUS_ERROR_TEXT
+            }),
+            small: false,
+        });
+    }
     // The clouds: small round soft points, one a cell, the cell grid centred on the plot's middle so a neutral patch
     // is on the cross. A point is a solid core and a fainter halo (two thin bars crossed), so a cloud fades at its
     // edge and overlapping points build a density, not blocks. A cloud with more cells than its share of the budget
@@ -223,24 +247,26 @@ pub fn layout(
     // The hue letters at the rim, in the direction of each colour bar: where red, yellow, green, cyan, magenta
     // and blue would sit on the Vectorscope, so a cast reads as "towards yellow".
     let letter = style::SPACE_WB_LETTER * scale;
-    let texts = ["R", "Y", "G", "C", "M", "B"]
-        .into_iter()
-        .zip(crate::vectorscope::bar_targets(weights, 1.0))
-        .map(|(name, [cb, cr])| {
-            let reach = (cb * cb + cr * cr).sqrt().max(1e-9);
-            let out = r * style::WB_LETTER_REACH;
-            ScaleText {
-                text: name.to_string(),
-                left: cx + (cb / reach) as f32 * out - letter / 2.0,
-                top: cy - (cr / reach) as f32 * out,
-                width: letter,
-                right_aligned: false,
-                centred: true,
-                colour: None,
-                small: false,
-            }
-        })
-        .collect();
+    texts.extend(
+        ["R", "Y", "G", "C", "M", "B"]
+            .into_iter()
+            .zip(crate::vectorscope::bar_targets(weights, 1.0))
+            .map(|(name, [cb, cr])| {
+                let reach = (cb * cb + cr * cr).sqrt().max(1e-9);
+                let out = r * style::WB_LETTER_REACH;
+                ScaleText {
+                    text: name.to_string(),
+                    left: cx + (cb / reach) as f32 * out - letter / 2.0,
+                    top: cy - (cr / reach) as f32 * out,
+                    width: letter,
+                    right_aligned: false,
+                    centred: true,
+                    colour: None,
+                    small: false,
+                }
+            })
+            .collect::<Vec<_>>(),
+    );
     Layout {
         plot,
         pieces,
@@ -607,6 +633,7 @@ impl VectorscopeWhiteBalance {
         let circle = readout.circle_shown.then(|| Circle {
             radius: readout.circle,
             inside: cloud_average_inside(&clouds, readout.circle),
+            tolerance: readout.tolerance,
         });
         layout(
             area,
