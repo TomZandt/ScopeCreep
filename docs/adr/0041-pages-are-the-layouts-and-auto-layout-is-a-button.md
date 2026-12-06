@@ -96,6 +96,17 @@ Date: 2026-12-06.
 - **No in-app undo of a reset.** Layout undo is per page, and every page is replaced; an undo across pages, Panel instances and settings would be a second history to keep right. The saved copy is the way back: copy the two files over `pages` and `panel-settings` while the app is closed.
 - **Reset all Panels stays plain.** It still puts every Panel back to its display's built-in defaults and keeps the pages. It does not use the shipped settings: settings are kept per instance name, and a Panel added later can carry a shipped name ("Vectorscope 4") on another page, where the shipped choices (Chart on, say) would be odd.
 
+## Addendum: a page loaded from a file gets Panel instances of its own (#353, spec #350)
+
+Date: 2026-12-06.
+
+Think of a guest room: a guest who arrives with their own bags gets an empty room, never the one someone is sleeping in. A page loaded from a ScopeCreep file is that guest, and its Panels are the rooms.
+
+- **Instance numbers are the page's own in a file.** Settings are kept per instance ("Channel Viewer 2"), but an instance number only means something inside one Window. A page file names its Panels per page: the page's first Waveform is "Waveform", its second "Waveform 2", whatever instances they were (`scopecreep_file::save_page`, ADR 0068 addendum).
+- **Renumbered on load.** Each Panel of a loaded page takes a fresh instance of its display: the lowest one that no page holds and that no page's undo could put back (`Pages::is_free`), else a new one. Whatever that instance held before (settings, remembered zoom) is forgotten and the file's settings, Chart chip and Link put in its place. So the loaded page never takes another page's Panel settings, and no other page's Panels change.
+- **Added, never replacing.** The page goes at the end and is shown; a name another page has gets " (2)", " (3)", shortened so the whole name fits. At nine pages it is refused with a notice ("No room: there are already 9 pages") before any instance is made, so nothing is lost. There is no confirm: nothing is destroyed, and Delete page takes it away again. A load is not a layout change, so it is not in any page's undo, and the new page starts with nothing to undo.
+- **Considered and rejected.** Writing the Window's own instance keys into the file: a page saved from "Waveform 3" would come back onto whatever "Waveform 3" is in the loading Window, which may be on another page. Reusing the instance named in the file when it is free: the same name on another machine is a different Panel, and the rule would change with the order pages were made in.
+
 ## Addendum: Load all pages replaces the set as Reset all does, and keeps a copy first (#354, spec #350)
 
 Date: 2026-12-06.

@@ -42,6 +42,12 @@ The saved list is `saved/` in the settings folder (ADR 0057), with Panel setting
 
 Considered: an index file listing names and paths (more to keep in step, and a file copied in would not appear); a folder per display under the display's instance name (a list per instance would split one Panel kind's files).
 
+## Addendum: a page file and the saved pages (#353)
+
+- **A page file** is line 1, then line 2 `Page<TAB><name>`, then the pages text the app saves holding that one page (`pages 1`, `current 1`, `page <name>`, its layout), then each of its Panels' lines in the panel-settings text: its chosen settings, the Chart chip among them, and its remembered Link (`state:link`). Zoom, pan, a Loupe's place and a chart's position are never in it. The pages text never holds a tab (a page name keeps no control character), so a line with a tab is a setting. Panels are named per page, not by the Window's instance ("Waveform", then "Waveform 2" for the page's second), and renumbered on load (ADR 0041 addendum for #353). Guarded by `app/tests/golden/page-exposure.scopecreep`.
+- **Loading** a display this version lacks drops that Panel and names it; a setting it lacks is skipped and named; the rest loads. A Panel file given to Load page, or a page file given to a Panel, is refused naming what it holds, nothing changed.
+- **The saved pages** are `saved/pages/` in the settings folder, read from the files as the Panel lists are: only files whose line 2 says `Page` are listed. They are a section of the New page list (the **+** and Layout > New page from) after the user's own pages, A to Z, then Browse...; Save page... in a tab's right-click menu asks the name in the menu's place (the page's name suggested; a name in use asks Replace? with Cancel first).
+
 ## Addendum: the all-pages kind (#354)
 
 - **Line 2 is `All pages`**, then the pages text as the app keeps it (`pages 1`, the shown page, the tab order, each page's name and layout), then the panel-settings text of every Panel. A page line never holds a tab (a page name drops control characters) and a settings line always does, so the two parts need no marker: the first line with a tab starts the settings, and a page line after it is damage.

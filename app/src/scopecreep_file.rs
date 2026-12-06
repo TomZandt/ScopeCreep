@@ -29,6 +29,8 @@ const PANEL_KIND: &str = "Panel";
 const ALL_PAGES_KIND: &str = "All pages";
 /// How remembered state is marked in the panel-settings text.
 const STATE: &str = crate::settings::STATE_PREFIX;
+/// Line 2's word for a page (#353).
+const PAGE_KIND: &str = "Page";
 
 /// What the Panel a file is saved from or loaded onto is.
 pub struct PanelTarget<'a> {
@@ -51,9 +53,16 @@ pub enum Refused {
     Newer,
     /// Saved from a Panel of another display (`file`) than the one it was loaded onto (`panel`).
     WrongKind { file: String, panel: String },
-    /// Given to Load all pages but holding something else: what it holds, when this build knows ("Vectorscope
-    /// settings").
-    NotAllPages(Option<String>),
+    /// Given to Load all pages but holding something else: what it holds ("Vectorscope settings", "a page").
+    NotAllPages(String),
+    /// A page, given to a Panel's Load (#353).
+    PageNotPanel,
+    /// A Panel's settings (of display `panel`), given to Load page (#353).
+    PanelNotPage { panel: String },
+    /// Load page with the most pages there can be ([`crate::pages::MAX_PAGES`]).
+    NoRoom,
+    /// A whole set of pages, given to a Panel's Load or to Load page (#354).
+    AllPagesGiven,
 }
 
 impl Refused {
@@ -66,10 +75,21 @@ impl Refused {
             Refused::WrongKind { file, panel } => {
                 format!("This file is for a {file}; this Panel is a {panel}")
             }
-            Refused::NotAllPages(Some(holds)) => {
+            Refused::NotAllPages(holds) => {
                 format!("This file holds {holds}, not a whole set of pages")
             }
-            Refused::NotAllPages(None) => "This file is not a whole set of pages".to_string(),
+            Refused::PageNotPanel => "This file holds a page, not a Panel's settings".to_string(),
+            Refused::PanelNotPage { panel } => {
+                format!("This file holds a {panel}'s settings, not a page")
+            }
+            Refused::NoRoom => format!(
+                "No room: there are already {} pages",
+                crate::pages::MAX_PAGES
+            ),
+            Refused::AllPagesGiven => {
+                "This file holds a whole set of pages: load it with Layout > Load all pages"
+                    .to_string()
+            }
         };
         format!("{what}. Nothing changed")
     }
@@ -180,16 +200,18 @@ pub fn load_panel(
     })
 }
 
-/// Lines 1 and 2 of a Panel file, taken from `lines`: the display it was saved from (by its current name).
-fn panel_header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<String, Refused> {
-    match header(lines)?[..] {
-        [PANEL_KIND, display] if !display.is_empty() => Ok(crate::settings::modern_key(display)),
-        _ => Err(Refused::Damaged),
-    }
+/// What line 2 says a file holds.
+enum Kind {
+    /// A Panel's settings, for the display called `.0` (by its current name).
+    Panel(String),
+    /// A page called `.0`.
+    Page(String),
+    /// The whole set of pages (#354).
+    AllPages,
 }
 
-/// Lines 1 and 2 of any ScopeCreep file, taken from `lines`: line 2's fields (the kind, then what it names).
-fn header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Vec<&'a str>, Refused> {
+/// Lines 1 and 2 of a ScopeCreep file, taken from `lines`: what it holds.
+fn header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Kind, Refused> {
     let version = lines
         .next()
         .and_then(|l| l.strip_prefix(FORMAT))
@@ -202,10 +224,18 @@ fn header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<Vec<&'a str>,
     if major > MAJOR {
         return Err(Refused::Newer);
     }
-    lines
+    match lines
         .next()
-        .map(|l| l.split('\t').collect())
-        .ok_or(Refused::Damaged)
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .as_deref()
+    {
+        Some([PANEL_KIND, display]) if !display.is_empty() => {
+            Ok(Kind::Panel(crate::settings::modern_key(display)))
+        }
+        Some([PAGE_KIND, name]) if !name.is_empty() => Ok(Kind::Page(name.to_string())),
+        Some([ALL_PAGES_KIND]) => Ok(Kind::AllPages),
+        _ => Err(Refused::Damaged),
+    }
 }
 
 /// The whole set of pages as a ScopeCreep file (#354): line 2 says all pages, then the pages as
@@ -319,15 +349,12 @@ pub fn name_list(names: &[String]) -> String {
 /// file, is damaged, is from a newer major version or holds something other than all pages.
 pub fn read_all_pages(text: &str) -> Result<AllPages, Refused> {
     let mut lines = text.lines();
-    match header(&mut lines)?[..] {
-        [ALL_PAGES_KIND] => {}
-        [PANEL_KIND, display] => {
-            return Err(Refused::NotAllPages(Some(format!(
-                "{} settings",
-                crate::settings::modern_key(display)
-            ))));
+    match header(&mut lines)? {
+        Kind::AllPages => {}
+        Kind::Panel(display) => {
+            return Err(Refused::NotAllPages(format!("{display} settings")));
         }
-        _ => return Err(Refused::NotAllPages(None)),
+        Kind::Page(_) => return Err(Refused::NotAllPages("a page".to_string())),
     }
     let (mut pages, mut settings) = (String::new(), String::new());
     for line in lines {
@@ -350,10 +377,27 @@ pub fn read_all_pages(text: &str) -> Result<AllPages, Refused> {
     Ok(AllPages { pages, settings })
 }
 
+/// Lines 1 and 2 of a Panel file, taken from `lines`: the display it was saved from (by its current name).
+fn panel_header<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<String, Refused> {
+    match header(lines)? {
+        Kind::Panel(display) => Ok(display),
+        Kind::Page(_) => Err(Refused::PageNotPanel),
+        Kind::AllPages => Err(Refused::AllPagesGiven),
+    }
+}
+
 /// The display a Panel file is for ("Vectorscope"), by its current name; `None` when `text` is not a Panel file
 /// this build can read.
 pub fn panel_display(text: &str) -> Option<String> {
     panel_header(&mut text.lines()).ok()
+}
+
+/// The name of the page a page file holds; `None` when `text` is not a page file this build can read (#353).
+pub fn page_name(text: &str) -> Option<String> {
+    match header(&mut text.lines()).ok()? {
+        Kind::Page(name) => Some(name),
+        Kind::Panel(_) | Kind::AllPages => None,
+    }
 }
 
 /// What a Panel file holds, in a line for its hover ("Vectorscope: 200 % only, Shadows"): its display, then each
@@ -437,4 +481,244 @@ pub fn with_extension(path: &std::path::Path) -> std::path::PathBuf {
 pub fn file_name(path: &std::path::Path) -> String {
     path.file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
+// ---- A page (#353) ----
+//
+// A page file is line 1 and line 2 (`Page->Exposure`), then the pages text the app saves holding that one page (its
+// name and layout), then each of its Panels' settings in the panel-settings text, Chart chip and remembered Link
+// among them, never zoom, pan or a chart's position. The pages text never holds a tab (a page name keeps no control
+// character), so a line with a tab is a setting. Panels are named per page: the page's first Waveform is "Waveform",
+// its second "Waveform 2", whatever instances they were in the Window, and a load gives each one a fresh instance.
+
+/// The Window's Panels, as a page file is saved from and loaded into: what each Panel index is, and a new instance
+/// made on request. The display set in the app; a stand-in at the pure seam.
+pub trait Instances {
+    /// Each Panel's instance key ("Waveform 2"), by index.
+    fn keys(&self) -> Vec<String>;
+    /// Each Panel's display name ("Waveform"), by index.
+    fn names(&self) -> Vec<String>;
+    /// The settings display `display` offers; `None` when this version has no such display.
+    fn defs(&self, display: &str) -> Option<&'static [SettingDef]>;
+    /// Make a new instance of display `display`; its index, or `None` when it cannot be made.
+    fn make(&mut self, display: &str) -> Option<usize>;
+}
+
+/// A page that was loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageLoaded {
+    /// What the new page is called ("Exposure (2)" when "Exposure" was taken).
+    pub page: String,
+    /// The file's name, as the notice gives it.
+    pub file: String,
+    /// The displays the file named that this version does not have, dropped from the page.
+    pub skipped_panels: Vec<String>,
+    /// The settings the file held that this version does not have.
+    pub skipped_settings: Vec<String>,
+}
+
+impl PageLoaded {
+    /// What the notice says.
+    pub fn notice(&self) -> String {
+        let mut words = format!(
+            "Added the page '{}' from {}. Delete page undoes it",
+            self.page, self.file
+        );
+        let skipped: Vec<String> = self
+            .skipped_panels
+            .iter()
+            .chain(&self.skipped_settings)
+            .map(|k| format!("'{k}'"))
+            .collect();
+        if !skipped.is_empty() {
+            let them = if skipped.len() == 1 { "it" } else { "them" };
+            words += &format!(
+                ". Skipped {}: this version doesn't have {them}",
+                skipped.join(", ")
+            );
+        }
+        words
+    }
+}
+
+/// Page `index` of `pages` as a ScopeCreep file: its name, layout and each of its Panels' settings, Chart chip and
+/// Link (`keys` and `names` are each Panel's instance key and display name by index). Empty when there is no such
+/// page.
+pub fn save_page(
+    pages: &crate::pages::Pages,
+    index: usize,
+    keys: &[String],
+    names: &[String],
+    settings: &PanelSettings,
+) -> String {
+    let (Some(tree), Some(name)) = (pages.tree_at(index), pages.name(index)) else {
+        return String::new();
+    };
+    let on_page = tree.panels();
+    // Each Panel's name in the file: the page's first of a display is the display's name, the next "Name 2".
+    let mut local = vec![String::new(); names.len()];
+    for (at, p) in on_page.iter().enumerate() {
+        let display = &names[*p];
+        let n = on_page[..at]
+            .iter()
+            .filter(|q| names[**q] == *display)
+            .count()
+            + 1;
+        local[*p] = if n == 1 {
+            display.clone()
+        } else {
+            format!("{display} {n}")
+        };
+    }
+    let local_refs: Vec<&str> = local.iter().map(String::as_str).collect();
+    let mut one = crate::pages::Pages::new(tree.clone());
+    one.rename(0, name);
+    let mut text = format!(
+        "{FORMAT} {MAJOR}.{MINOR}\n{PAGE_KIND}\t{name}\n{}",
+        one.to_text(&local_refs)
+    );
+    let link = crate::zoom::LINK_KEY;
+    for p in &on_page {
+        for (k, v) in own(settings, &keys[*p]) {
+            text += &format!("{}\t{k}\t{v}\n", local[*p]);
+        }
+        if let Some(v) = settings.state_of(&keys[*p], &[link]).get(link) {
+            text += &format!(
+                "{}\t{}{link}\t{v}\n",
+                local[*p],
+                crate::settings::STATE_PREFIX
+            );
+        }
+    }
+    text
+}
+
+/// Add the page in `text` (a ScopeCreep file called `file`) at the end of `pages`, and show it. Each of its Panels
+/// is a fresh instance from `window` (one no page holds or could undo back, else a new one), given the file's
+/// settings for it in place of any it had, so the page never takes another page's settings. A name another page has
+/// gets " (2)"; a display this version lacks is dropped and named, and so is a setting. Refused, changing nothing,
+/// when the file is not a ScopeCreep file, is damaged, newer, a Panel's settings, or when there is no room for
+/// another page.
+pub fn load_page(
+    text: &str,
+    pages: &mut crate::pages::Pages,
+    settings: &mut PanelSettings,
+    window: &mut impl Instances,
+    file: &str,
+) -> Result<PageLoaded, Refused> {
+    let mut lines = text.lines();
+    let name = match header(&mut lines)? {
+        Kind::Page(name) => name,
+        Kind::Panel(panel) => return Err(Refused::PanelNotPage { panel }),
+        Kind::AllPages => return Err(Refused::AllPagesGiven),
+    };
+    let mut layout = String::new();
+    let mut values: Vec<(String, &str, &str)> = Vec::new();
+    for line in lines.filter(|l| !l.trim().is_empty()) {
+        if !line.contains('\t') {
+            layout += line;
+            layout += "\n";
+            continue;
+        }
+        match line.split('\t').collect::<Vec<_>>()[..] {
+            [owner, key, value] if !owner.is_empty() && !key.is_empty() && !value.is_empty() => {
+                values.push((crate::settings::modern_key(owner), key, value));
+            }
+            _ => return Err(Refused::Damaged),
+        }
+    }
+    // The Panels the layout names, by their name in the file; displays this version lacks are dropped.
+    let mut known: Vec<String> = Vec::new();
+    let mut skipped_panels: Vec<String> = Vec::new();
+    for key in leaf_keys(&layout) {
+        let display = display_of(&key);
+        if window.defs(display).is_some() {
+            if !known.contains(&key) {
+                known.push(key);
+            }
+        } else if !skipped_panels.iter().any(|d| d == display) {
+            skipped_panels.push(display.to_string());
+        }
+    }
+    let known_refs: Vec<&str> = known.iter().map(String::as_str).collect();
+    let mut tree = match crate::pages::Pages::from_text(&known_refs, &layout) {
+        Some(read) => read.tree().clone(),
+        // Every Panel it held is one this version lacks: an empty page, the rest named.
+        None if !skipped_panels.is_empty() && layout.starts_with("pages ") => {
+            crate::layout_tree::LayoutTree::empty(0)
+        }
+        None => return Err(Refused::Damaged),
+    };
+    if pages.is_full() {
+        return Err(Refused::NoRoom);
+    }
+    // A fresh instance for each Panel.
+    let keys = window.keys();
+    let names = window.names();
+    let mut map: Vec<(usize, usize)> = Vec::new();
+    for at in tree.panels() {
+        let display = display_of(&known[at]);
+        let free = (0..keys.len()).find(|i| {
+            names[*i] == display && pages.is_free(*i) && !map.iter().any(|(_, r)| r == i)
+        });
+        let Some(real) = free.or_else(|| window.make(display)) else {
+            return Err(Refused::Damaged);
+        };
+        map.push((at, real));
+    }
+    tree.remap(|p| map.iter().find(|(at, _)| *at == p).map_or(p, |(_, r)| *r));
+    // Each Panel takes the file's settings, and only those.
+    let keys = window.keys();
+    let mut skipped_settings: Vec<String> = Vec::new();
+    let mut skip = |key: &str| {
+        if !skipped_settings.iter().any(|k| k == key) {
+            skipped_settings.push(key.to_string());
+        }
+    };
+    for (at, real) in &map {
+        let (in_file, key) = (&known[*at], &keys[*real]);
+        let defs = window.defs(display_of(in_file)).unwrap_or(&[]);
+        settings.forget_panel(key);
+        for (_, k, v) in values.iter().filter(|(owner, _, _)| owner == in_file) {
+            match k.strip_prefix(crate::settings::STATE_PREFIX) {
+                Some(state) if state == crate::zoom::LINK_KEY => {
+                    settings.set_state(key, state, v);
+                }
+                Some(state) => skip(state),
+                None if offers(defs, k, v) => settings.set(key, k, v),
+                None => skip(k),
+            }
+        }
+    }
+    let page = pages.free_name(&name);
+    pages.new_named(&page, tree);
+    Ok(PageLoaded {
+        page,
+        file: file.to_string(),
+        skipped_panels,
+        skipped_settings,
+    })
+}
+
+/// The display a Panel named `key` in a page file is of: "Waveform 2" is a Waveform.
+fn display_of(key: &str) -> &str {
+    match key.rsplit_once(' ') {
+        Some((display, n)) if n.parse::<usize>().is_ok_and(|n| n >= 2) => display,
+        _ => key,
+    }
+}
+
+/// Every Panel a layout text names, in order, by its current name.
+fn leaf_keys(layout: &str) -> Vec<String> {
+    layout
+        .lines()
+        .filter_map(|l| {
+            l.strip_prefix("leaf ")?
+                .split_once(' ')
+                .map(|(_, list)| list)
+        })
+        .flat_map(|list| list.split('|'))
+        .filter(|k| !k.is_empty())
+        .map(crate::settings::modern_key)
+        .collect()
 }

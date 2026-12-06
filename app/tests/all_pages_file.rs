@@ -113,7 +113,7 @@ fn a_newer_major_version_a_wrong_kind_and_a_damaged_file_are_refused_in_plain_wo
     );
     assert_eq!(
         refused("ScopeCreep file 1.0\nPage\tColour\n"),
-        "This file is not a whole set of pages. Nothing changed"
+        "This file holds a page, not a whole set of pages. Nothing changed"
     );
     assert_eq!(
         refused("pages 1\ncurrent 1\n"),

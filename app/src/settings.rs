@@ -107,7 +107,7 @@ impl PartialEq for PanelSettings {
 impl Eq for PanelSettings {}
 
 /// How remembered state is marked in the saved text.
-pub(crate) const STATE_PREFIX: &str = "state:";
+pub const STATE_PREFIX: &str = "state:";
 
 impl PanelSettings {
     pub fn set(&mut self, panel: &str, key: &str, value: &str) {

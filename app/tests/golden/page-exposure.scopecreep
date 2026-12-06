@@ -1,0 +1,14 @@
+ScopeCreep file 1.0
+Page	Exposure
+pages 1
+current 1
+page Exposure
+layout 2
+split row 0.5
+leaf 0 Channel Viewer
+leaf 0 Waveform
+Channel Viewer	channel	red
+Channel Viewer	chart	on
+Channel Viewer	state:link	off
+Waveform	channels	rg
+Waveform	chart	on
