@@ -236,11 +236,11 @@ fn reset_all_puts_every_command_back() {
 #[test]
 fn a_changed_hotkey_shows_in_the_layout_menu_at_once() {
     let (mut panel, mut hotkeys) = (HotkeysPanel::default(), Hotkeys::default());
-    let names = vec!["Main".to_string(), "Pictures".to_string()];
+    let names = vec!["Default".to_string(), "Pictures".to_string()];
     click(&mut panel, &mut hotkeys, "Go to page 1");
     panel.key(plain("F7"), &mut hotkeys);
     let menu = menu_bar::layout_menu(&names, 0, &hotkeys, LayoutMode::Show);
-    let (i, it) = row(&menu, "1  Main");
+    let (i, it) = row(&menu, "1  Default");
     assert_eq!(it.hotkey, "F7");
     assert_eq!(
         menu.action(i),
@@ -254,7 +254,7 @@ fn a_command_with_no_hotkey_still_works_from_its_menu() {
     let mut hotkeys = Hotkeys::default();
     hotkeys.clear(Command::DefaultLayout);
     hotkeys.clear(Command::GoToPage(0));
-    let names = vec!["Main".to_string()];
+    let names = vec!["Default".to_string()];
     let menu = menu_bar::layout_menu(&names, 0, &hotkeys, LayoutMode::Show);
     let (i, it) = row(&menu, "Default layout");
     assert_eq!(it.hotkey, "");
@@ -262,7 +262,7 @@ fn a_command_with_no_hotkey_still_works_from_its_menu() {
         menu.action(i),
         Some(MenuAction::Run(Command::DefaultLayout))
     );
-    let (i, it) = row(&menu, "1  Main");
+    let (i, it) = row(&menu, "1  Default");
     assert_eq!(it.hotkey, "");
     assert_eq!(menu.action(i), Some(MenuAction::Page(0)));
 }

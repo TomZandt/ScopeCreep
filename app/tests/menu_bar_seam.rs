@@ -299,7 +299,7 @@ fn pages(names: &[&str]) -> Vec<String> {
 #[test]
 fn the_layout_menu_lists_the_pages_then_what_to_do_with_them() {
     let menu = layout_menu(
-        &pages(&["Main", "Pictures", "Scopes"]),
+        &pages(&["Default", "Pictures", "Scopes"]),
         1,
         &Hotkeys::default(),
         LayoutMode::Show,
@@ -308,7 +308,7 @@ fn the_layout_menu_lists_the_pages_then_what_to_do_with_them() {
     assert_eq!(
         labels,
         [
-            "1  Main",
+            "1  Default",
             "2  Pictures",
             "3  Scopes",
             "New page from…",
@@ -330,7 +330,7 @@ fn the_layout_menu_lists_the_pages_then_what_to_do_with_them() {
 #[test]
 fn auto_resize_is_a_command_in_the_layout_menu_with_no_default_hotkey() {
     let hk = Hotkeys::default();
-    let menu = layout_menu(&pages(&["Main"]), 0, &hk, LayoutMode::Show);
+    let menu = layout_menu(&pages(&["Default"]), 0, &hk, LayoutMode::Show);
     let (i, resize) = item(&menu, "Auto resize");
     assert!(resize.enabled);
     assert_eq!(resize.hotkey, "");
@@ -342,7 +342,7 @@ fn auto_resize_is_a_command_in_the_layout_menu_with_no_default_hotkey() {
 #[test]
 fn auto_layout_is_a_command_in_the_layout_menu_with_no_default_hotkey() {
     let hk = Hotkeys::default();
-    let menu = layout_menu(&pages(&["Main"]), 0, &hk, LayoutMode::Show);
+    let menu = layout_menu(&pages(&["Default"]), 0, &hk, LayoutMode::Show);
     let (i, layout) = item(&menu, "Auto layout");
     assert!(layout.enabled);
     assert_eq!(layout.hotkey, "");
@@ -355,7 +355,7 @@ fn auto_layout_is_a_command_in_the_layout_menu_with_no_default_hotkey() {
 #[test]
 fn a_page_goes_to_itself_and_shows_the_hotkey_that_does_the_same() {
     let menu = layout_menu(
-        &pages(&["Main", "Pictures"]),
+        &pages(&["Default", "Pictures"]),
         0,
         &Hotkeys::default(),
         LayoutMode::Show,
@@ -376,7 +376,7 @@ fn the_current_page_is_marked() {
     let hk = Hotkeys::default();
     let marked = |current| {
         items(&layout_menu(
-            &pages(&["Main", "Pictures", "Scopes"]),
+            &pages(&["Default", "Pictures", "Scopes"]),
             current,
             &hk,
             LayoutMode::Show,
@@ -386,18 +386,18 @@ fn the_current_page_is_marked() {
         .map(|(_, i)| i.label)
         .collect::<Vec<_>>()
     };
-    assert_eq!(marked(0), ["1  Main"]);
+    assert_eq!(marked(0), ["1  Default"]);
     assert_eq!(marked(2), ["3  Scopes"]);
 }
 
 #[test]
 fn delete_is_greyed_with_one_page_and_the_page_entries_are_commands() {
     let hk = Hotkeys::default();
-    let one = layout_menu(&pages(&["Main"]), 0, &hk, LayoutMode::Show);
+    let one = layout_menu(&pages(&["Default"]), 0, &hk, LayoutMode::Show);
     let (i, delete) = item(&one, "Delete page");
     assert!(!delete.enabled);
     assert_eq!(one.action(i), None);
-    let two = layout_menu(&pages(&["Main", "B"]), 0, &hk, LayoutMode::Show);
+    let two = layout_menu(&pages(&["Default", "B"]), 0, &hk, LayoutMode::Show);
     let (i, delete) = item(&two, "Delete page");
     assert!(delete.enabled);
     assert_eq!(two.action(i), Some(MenuAction::Run(Command::DeletePage)));
@@ -414,7 +414,7 @@ fn delete_is_greyed_with_one_page_and_the_page_entries_are_commands() {
 #[test]
 fn undo_is_greyed_when_there_is_nothing_to_undo() {
     let hk = Hotkeys::default();
-    let names = pages(&["Main"]);
+    let names = pages(&["Default"]);
     let menu = menu_bar::layout_menu_with_undo(&names, 0, &hk, LayoutMode::Show, false);
     let (i, undo) = item(&menu, "Undo layout change");
     assert!(!undo.enabled);
@@ -424,7 +424,7 @@ fn undo_is_greyed_when_there_is_nothing_to_undo() {
 #[test]
 fn the_new_page_menu_lists_empty_all_panels_then_every_page_in_tab_order_and_goes_back() {
     let menu = layout_menu(
-        &pages(&["Main", "Grade", "Look 2"]),
+        &pages(&["Default", "Grade", "Look 2"]),
         1,
         &Hotkeys::default(),
         LayoutMode::NewFrom,
@@ -432,13 +432,13 @@ fn the_new_page_menu_lists_empty_all_panels_then_every_page_in_tab_order_and_goe
     let labels: Vec<String> = items(&menu).into_iter().map(|(_, i)| i.label).collect();
     assert_eq!(
         labels,
-        ["Empty", "All Panels", "Main", "Grade", "Look 2", "Back"],
+        ["Empty", "All Panels", "Default", "Grade", "Look 2", "Back"],
         "no built-in preset but All Panels; the pages as named, in tab order"
     );
     for (label, template) in [
         ("Empty", Template::Empty),
         ("All Panels", Template::AllPanels),
-        ("Main", Template::Page(0)),
+        ("Default", Template::Page(0)),
         ("Grade", Template::Page(1)),
         ("Look 2", Template::Page(2)),
     ] {
@@ -469,20 +469,26 @@ fn the_new_page_menu_follows_pages_added_deleted_renamed_and_reordered() {
         items(&menu).into_iter().map(|(_, i)| i.label).collect()
     };
     // Built from the pages each time it opens: a rename, a move and a delete show at once.
-    assert_eq!(labels(&["Main"]), ["Empty", "All Panels", "Main", "Back"]);
     assert_eq!(
-        labels(&["Main", "Grade"]),
-        ["Empty", "All Panels", "Main", "Grade", "Back"]
+        labels(&["Default"]),
+        ["Empty", "All Panels", "Default", "Back"]
     );
     assert_eq!(
-        labels(&["Look", "Main"]),
-        ["Empty", "All Panels", "Look", "Main", "Back"]
+        labels(&["Default", "Grade"]),
+        ["Empty", "All Panels", "Default", "Grade", "Back"]
     );
     assert_eq!(
-        labels(&["Main", "Grade 2"]),
-        ["Empty", "All Panels", "Main", "Grade 2", "Back"]
+        labels(&["Look", "Default"]),
+        ["Empty", "All Panels", "Look", "Default", "Back"]
     );
-    assert_eq!(labels(&["Main"]), ["Empty", "All Panels", "Main", "Back"]);
+    assert_eq!(
+        labels(&["Default", "Grade 2"]),
+        ["Empty", "All Panels", "Default", "Grade 2", "Back"]
+    );
+    assert_eq!(
+        labels(&["Default"]),
+        ["Empty", "All Panels", "Default", "Back"]
+    );
 }
 
 #[test]
@@ -513,7 +519,7 @@ fn the_new_page_menu_greys_every_way_to_make_a_page_at_the_limit_but_not_back() 
 #[test]
 fn the_new_page_menu_has_no_built_in_preset_but_empty_and_all_panels() {
     let menu = layout_menu(
-        &pages(&["Main"]),
+        &pages(&["Default"]),
         0,
         &Hotkeys::default(),
         LayoutMode::NewFrom,

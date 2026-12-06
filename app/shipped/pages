@@ -1,0 +1,61 @@
+pages 1
+current 1
+page Default
+layout 2
+split col 0.6427851
+split row 0.57572013
+leaf 0 Channel Viewer
+split col 0.37797147
+split row 0.56338125
+leaf 0 Vectorscope
+leaf 0 Saturation
+leaf 0 Waveform
+split row 0.30952382
+leaf 0 False Colour - Stops
+split row 0.5
+leaf 0 False Colour - Arri
+leaf 0 Skin Tone
+page Channel Viewer
+layout 2
+leaf 0 Channel Viewer 2
+page Colour Chart
+layout 2
+split row 0.54140127
+leaf 0 Channel Viewer 3
+split col 0.5171875
+leaf 0 Waveform 2
+leaf 0 Vectorscope 2
+page Exposure
+layout 2
+split row 0.5
+split col 0.5804688
+leaf 0 Channel Viewer 4
+leaf 0 False Colour - Stops 2
+split col 0.5804688
+leaf 0 Waveform 3
+leaf 0 False Colour - Arri 2
+page White Balance
+layout 2
+split row 0.54140127
+split col 0.58984375
+leaf 0 Channel Viewer 5
+leaf 0 Vectorscope - White Balance
+split col 0.5171875
+leaf 0 Waveform 4
+leaf 0 Vectorscope 3
+page Skin Tone
+layout 2
+split col 0.51171875
+split row 0.47969747
+leaf 0 Channel Viewer 6
+leaf 0 Vectorscope 4
+split row 0.47969747
+leaf 0 Saturation 2
+leaf 0 Skin Tone 2
+page Warnings
+layout 2
+split row 0.48925158
+split col 0.5
+leaf 0 Neutrals
+leaf 0 Gamut Warning
+leaf 0 Chromaticity

@@ -184,7 +184,7 @@ fn undo_layout_change_is_ctrl_z_by_default_and_can_be_reassigned() {
 
 fn undo_entry(can_undo: bool) -> (Option<MenuAction>, bool, String) {
     let menu = layout_menu_with_undo(
-        &["Main".to_string()],
+        &["Default".to_string()],
         0,
         &Hotkeys::default(),
         LayoutMode::Show,

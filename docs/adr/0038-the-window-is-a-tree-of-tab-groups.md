@@ -39,3 +39,5 @@ Built in #204 (`app/src/layout_tree.rs`): the first step, with one Panel per tab
 ## Update: the default layout
 
 The default layout is no longer built from a 5 x 4 grid. It is one explicit tree, independent of the footage and of Auto layout: the clean picture (now Channel Viewer) at the left; the Vectorscope beside the Saturation Panel over the Waveform at its right; False Colour - Stops, False Colour - Arri and Skin Tone along the bottom. The split ratios are the owner's own saved ones. Old saved grids still convert as before, and a layout that is missing or unreadable falls back to this one.
+
+Note (#348): the default layout is now the tree of the shipped Default page, read from `app/shipped/pages`, not a tree built in code. It is the same arrangement and ratios as above; see ADR 0041's addendum on the shipped pages.

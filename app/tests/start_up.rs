@@ -1,6 +1,6 @@
 //! The start-up choice of pages and Panel settings at the pure pages seam (#347, spec #346, ADR 0041): a readable
-//! saved pages file, else the migration of the old panel grid and named layouts, else one page holding the default
-//! layout; the saved Panel settings come through.
+//! saved pages file, else the migration of the old panel grid and named layouts, else the shipped pages (their own
+//! tests are in shipped_pages.rs); the saved Panel settings come through.
 use scopecreep::layout_tree::LayoutTree;
 use scopecreep::layouts::Layouts;
 use scopecreep::pages::{Pages, Saved, start_up};
@@ -40,15 +40,6 @@ fn old_layouts() -> String {
 }
 
 #[test]
-fn with_no_files_there_is_one_page_holding_the_default_layout() {
-    let (pages, settings) = start_up(&Saved::default(), &NAMES);
-    assert_eq!(names(&pages), ["Main"]);
-    assert_eq!(pages.current(), 0);
-    assert_eq!(*pages.tree(), default_tree());
-    assert_eq!(settings, PanelSettings::default());
-}
-
-#[test]
 fn a_saved_pages_file_is_used_and_the_old_layout_files_are_not() {
     let mut saved_pages = Pages::new(arranged());
     saved_pages.new_empty(7);
@@ -63,7 +54,7 @@ fn a_saved_pages_file_is_used_and_the_old_layout_files_are_not() {
         settings: None,
     };
     let (pages, _) = start_up(&saved, &NAMES);
-    assert_eq!(names(&pages), ["Main", "Pictures"]);
+    assert_eq!(names(&pages), ["Default", "Pictures"]);
     assert_eq!(pages.current(), 1, "the saved current page is shown");
 }
 
@@ -77,9 +68,13 @@ fn with_only_old_layout_files_the_grid_and_named_layouts_are_migrated() {
         ..Saved::default()
     };
     let (mut pages, _) = start_up(&saved, &NAMES);
-    assert_eq!(names(&pages), ["Main", "Look"]);
+    assert_eq!(names(&pages), ["Default", "Look"]);
     assert_eq!(pages.current(), 0);
-    assert_eq!(*pages.tree(), arranged(), "Main holds the old panel grid");
+    assert_eq!(
+        *pages.tree(),
+        arranged(),
+        "Default holds the old panel grid"
+    );
     pages.go(1);
     assert_eq!(*pages.tree(), arranged());
 }
@@ -92,7 +87,7 @@ fn named_layouts_without_a_panel_grid_follow_a_first_page_holding_the_default_la
         ..Saved::default()
     };
     let (pages, _) = start_up(&saved, &NAMES);
-    assert_eq!(names(&pages), ["Main", "Look"]);
+    assert_eq!(names(&pages), ["Default", "Look"]);
     assert_eq!(*pages.tree(), default_tree());
 }
 
@@ -105,19 +100,24 @@ fn a_saved_pages_file_that_cannot_be_read_falls_back_to_the_migration() {
         ..Saved::default()
     };
     let (pages, _) = start_up(&saved, &NAMES);
-    assert_eq!(names(&pages), ["Main"]);
+    assert_eq!(names(&pages), ["Default"]);
     assert_eq!(*pages.tree(), arranged());
 }
 
 #[test]
-fn saved_panel_settings_come_through() {
+fn saved_panel_settings_come_through_with_saved_pages_or_a_migration() {
     let mut chosen = PanelSettings::default();
     chosen.set("Waveform", "mode", "RGB parade");
     let settings_text = chosen.to_text();
     let pages_text = Pages::new(arranged()).to_text(&NAMES);
-    for pages in [None, Some(pages_text.as_str())] {
+    let grid_text = arranged().to_text(&NAMES);
+    for (pages, grid) in [
+        (None, Some(grid_text.as_str())),
+        (Some(pages_text.as_str()), None),
+    ] {
         let saved = Saved {
             pages,
+            grid,
             settings: Some(&settings_text),
             ..Saved::default()
         };

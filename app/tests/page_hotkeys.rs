@@ -86,8 +86,8 @@ fn a_digit_typed_in_a_page_name_is_text() {
     pages.new_empty(1);
     let mut rename = scopecreep::pages::PageRename::start(&pages, 0).unwrap();
     rename.type_text("2");
-    assert_eq!(rename.text, "Main2");
+    assert_eq!(rename.text, "Default2");
     assert!(rename.accept(&mut pages));
-    assert_eq!(pages.name(0), Some("Main2"));
+    assert_eq!(pages.name(0), Some("Default2"));
     assert_eq!(pages.current(), 1, "the shown page did not change");
 }
