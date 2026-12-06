@@ -514,6 +514,13 @@ impl PanelZoom {
         *self.link.lock().unwrap() = Some(link.clone());
     }
 
+    /// Back to Fit, with no drag going and no view of its own kept from before (Reset all, #349): whatever Link it
+    /// joins next, the Panel starts where a new one would.
+    pub fn reset(&self) {
+        *self.model.lock().unwrap() = ZoomModel::default();
+        *self.pan_from.lock().unwrap() = None;
+    }
+
     /// Run `f` on the view this Panel draws and zooms with: the shared one while Link is on, else its own (which
     /// first takes the shared view if Link was just turned off, so each Panel keeps where it was).
     fn with<R>(&self, f: impl FnOnce(&mut ZoomModel) -> R) -> R {

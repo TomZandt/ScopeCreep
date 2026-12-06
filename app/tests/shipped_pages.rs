@@ -22,7 +22,7 @@ const DISPLAYS: [&str; 11] = [
 /// The Panels' keys once the further instances that `saved` asks for are made, as the app makes them at start-up.
 fn keys_for(saved: &Saved) -> Vec<String> {
     let mut keys: Vec<String> = DISPLAYS.iter().map(|d| d.to_string()).collect();
-    for (_, key, _) in pages::wanted_copies(&pages::copies_to_make(saved)) {
+    for (_, key, _) in pages::wanted_copies(&pages::copies_to_make(saved, &DISPLAYS)) {
         keys.push(key);
     }
     keys
@@ -228,7 +228,7 @@ fn a_saved_pages_file_is_used_and_the_shipped_pages_are_not() {
     assert_eq!(pages.names(), ["Grade"]);
     assert_eq!(settings, PanelSettings::default());
     assert_eq!(
-        pages::copies_to_make(&saved),
+        pages::copies_to_make(&saved, &names),
         [text.as_str()],
         "no shipped copies are made"
     );
@@ -247,7 +247,7 @@ fn with_only_old_layout_files_the_migration_runs_and_its_first_page_is_default()
     };
     let (pages, _) = start_up(&saved, &names);
     assert_eq!(pages.names(), ["Default", "Look"]);
-    assert!(!pages::copies_to_make(&saved).contains(&SHIPPED_PAGES));
+    assert!(!pages::copies_to_make(&saved, &names).contains(&SHIPPED_PAGES));
 }
 
 #[test]
@@ -261,4 +261,21 @@ fn a_pages_file_of_another_version_with_no_old_files_starts_on_the_shipped_pages
     let (pages, _) = start_up(&saved, &keys);
     assert_eq!(pages.name(0), Some("Default"));
     assert_eq!(pages.name(6), Some("Warnings"));
+}
+
+#[test]
+fn a_pages_file_of_this_version_with_no_readable_page_starts_on_all_the_shipped_pages_and_their_copies()
+ {
+    let saved = Saved {
+        pages: Some("pages 1\ncurrent 1\npage Grade\nnot a layout\n"),
+        ..Saved::default()
+    };
+    let keys = keys_for(&saved);
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let (pages, _) = start_up(&saved, &keys);
+    assert_eq!(
+        pages.to_text(&keys),
+        SHIPPED_PAGES,
+        "every shipped page, each with the further instances it names"
+    );
 }

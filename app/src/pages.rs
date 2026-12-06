@@ -68,8 +68,9 @@ pub struct Saved<'a> {
 /// The pages and Panel settings the app starts with, given the files it found and the display names (after the
 /// further instances named by [`copies_to_make`] are made again): a readable saved pages file; else, when the old
 /// layout files are there, the first run with pages, where Default holds the arrangement there was (the old panel
-/// grid, or the default layout) and the named layouts follow ([`Pages::migrate`]); else the shipped pages and their
-/// Panel settings ([`SHIPPED_PAGES`], #348). Panels are owned, swept and bound by the caller afterwards (#347).
+/// grid, or the default layout) and the named layouts follow ([`Pages::migrate`]); else, a fresh install
+/// ([`is_fresh`]), the shipped pages and their Panel settings ([`SHIPPED_PAGES`], #348). Panels are owned, swept and
+/// bound by the caller afterwards (#347).
 pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::PanelSettings) {
     let settings = |text: Option<&str>| {
         text.map_or_else(
@@ -80,13 +81,12 @@ pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::Panel
     if let Some(pages) = saved.pages.and_then(|text| Pages::from_text(names, text)) {
         return (pages, settings(saved.settings));
     }
-    if saved.layouts.is_none()
-        && saved.grid.is_none()
+    if is_fresh(saved, names)
         && let Some(pages) = Pages::from_text(names, SHIPPED_PAGES)
     {
         return (pages, settings(Some(SHIPPED_SETTINGS)));
     }
-    let main = saved.grid.map_or_else(
+    let default = saved.grid.map_or_else(
         || LayoutTree::default_for(names),
         |text| LayoutTree::from_text(names, text),
     );
@@ -94,9 +94,21 @@ pub fn start_up(saved: &Saved, names: &[&str]) -> (Pages, crate::settings::Panel
         .layouts
         .map_or_else(Layouts::default, Layouts::from_text);
     (
-        Pages::migrate(main, &layouts, names),
+        Pages::migrate(default, &layouts, names),
         settings(saved.settings),
     )
+}
+
+/// Whether the app starts as a fresh install, on the shipped pages: no old layout files, and no page of the saved
+/// pages file (if there is one) can be read with the display names `names`. [`start_up`] and [`copies_to_make`] both
+/// decide by this, so the shipped pages are read only once their further instances are made.
+pub fn is_fresh(saved: &Saved, names: &[&str]) -> bool {
+    saved.layouts.is_none()
+        && saved.grid.is_none()
+        && saved
+            .pages
+            .and_then(|text| Pages::from_text(names, text))
+            .is_none()
 }
 
 /// The pages and Panel settings to show from the files the app found, with every Panel made and bound as at
@@ -106,7 +118,9 @@ pub fn open(
     displays: &crate::display::DisplaySet,
     saved: &Saved,
 ) -> (Pages, crate::settings::PanelSettings) {
-    recreate_saved_copies(displays, &copies_to_make(saved));
+    let keys = displays.keys();
+    let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    recreate_saved_copies(displays, &copies_to_make(saved, &key_refs));
     let keys = displays.keys();
     let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
     let (mut pages, mut settings) = start_up(saved, &key_refs);
@@ -121,31 +135,35 @@ pub fn open(
 
 /// Reset all (ADR 0041 addendum, #349): the shipped pages and their Panel settings, as a fresh install opens them,
 /// in place of whatever the displays held. Every further instance goes first, so the shipped pages' instances get the
-/// numbers their settings are kept under; the old pages' Chart mode, Link and drawn chart go with their pages. The
-/// caller replaces its pages and settings with the result; the new pages have nothing to undo, page 1 shown.
+/// numbers their settings are kept under; the old pages' Chart mode, Link and drawn chart go with their pages, and the
+/// first instances that stay are put back to Fit ([`crate::display::DisplaySet::reset_views`]). The caller replaces
+/// its pages and settings with the result; the new pages have nothing to undo, page 1 shown.
 pub fn reset_all(displays: &crate::display::DisplaySet) -> (Pages, crate::settings::PanelSettings) {
     for i in (0..displays.len()).rev() {
         if displays.is_duplicate(i) {
             displays.remove(i);
         }
     }
+    displays.reset_views();
     open(displays, &Saved::default())
 }
 
-/// The texts whose further instances ("Channel Viewer 2") the app makes again before [`start_up`] reads them: the
-/// saved pages and old layout files there are, and the shipped pages when there is nothing else to start from (no
-/// old layout files and no pages file of this version).
-pub fn copies_to_make<'a>(saved: &Saved<'a>) -> Vec<&'a str> {
+/// The texts whose further instances ("Channel Viewer 2") the app makes again before [`start_up`] reads them, given
+/// the display names there are (`names`): the saved pages and old layout files there are, and the shipped pages when,
+/// once the saved texts' instances are made, the app starts fresh ([`is_fresh`]).
+pub fn copies_to_make<'a>(saved: &Saved<'a>, names: &[&str]) -> Vec<&'a str> {
     let mut texts: Vec<&'a str> = [saved.pages, saved.layouts, saved.grid]
         .into_iter()
         .flatten()
         .collect();
-    let fresh = saved.layouts.is_none()
-        && saved.grid.is_none()
-        && saved
-            .pages
-            .is_none_or(|text| text.lines().next() != Some(HEADER));
-    if fresh {
+    let mut after: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+    for (_, key, _) in wanted_copies(&texts) {
+        if !after.contains(&key) {
+            after.push(key);
+        }
+    }
+    let after: Vec<&str> = after.iter().map(String::as_str).collect();
+    if is_fresh(saved, &after) {
         texts.push(SHIPPED_PAGES);
     }
     texts
@@ -167,11 +185,11 @@ impl Pages {
         }
     }
 
-    /// The first run after named layouts: Default holds `main` (the arrangement the user had), then each saved layout in
-    /// slot order becomes a page named as it was. An empty slot adds nothing and a layout that cannot be read is
-    /// dropped (ADR 0041).
-    pub fn migrate(main: LayoutTree, layouts: &Layouts, names: &[&str]) -> Pages {
-        let mut pages = Pages::new(main);
+    /// The first run after named layouts: Default holds `default` (the arrangement the user had), then each saved
+    /// layout in slot order becomes a page named as it was. An empty slot adds nothing and a layout that cannot be
+    /// read is dropped (ADR 0041).
+    pub fn migrate(default: LayoutTree, layouts: &Layouts, names: &[&str]) -> Pages {
+        let mut pages = Pages::new(default);
         for slot in 0..SLOTS {
             if let (Some(name), Some(tree)) =
                 (layouts.name(slot), layouts.recall_readable(slot, names))
@@ -553,28 +571,11 @@ impl Pages {
     /// version's or no page is left (the caller then migrates or starts from the shipped pages). A shown page that is gone or
     /// out of range is the first.
     pub fn from_text(names: &[&str], text: &str) -> Option<Pages> {
-        let mut lines = text.lines();
-        if lines.next() != Some(HEADER) {
-            return None;
-        }
-        let shown: usize = lines
-            .next()?
-            .strip_prefix("current ")?
-            .trim()
-            .parse()
-            .ok()?;
-        let mut raw: Vec<(String, String)> = Vec::new();
-        let mut order: Option<&str> = None;
-        for line in lines {
-            if raw.is_empty() && (line == "order" || line.starts_with("order ")) {
-                order = Some(line);
-            } else if let Some(name) = line.strip_prefix("page ") {
-                raw.push((name.to_string(), String::new()));
-            } else if let Some((_, tree)) = raw.last_mut() {
-                *tree += line;
-                *tree += "\n";
-            }
-        }
+        let RawPages {
+            shown,
+            order,
+            pages: raw,
+        } = RawPages::read(text)?;
         let raw_count = raw.len();
         // Each page that can be read, with its place in the file.
         let mut kept: Vec<(usize, Page)> = Vec::new();
@@ -599,6 +600,59 @@ impl Pages {
         let pages: Vec<Page> = kept.into_iter().map(|(_, page)| page).collect();
         (!pages.is_empty()).then_some(Pages { pages, current })
     }
+}
+
+/// A pages file split into its parts before any layout is read: the shown page's 1-based place, the "order" line if
+/// there is one, and each page's name and layout text in file order.
+struct RawPages<'a> {
+    shown: usize,
+    order: Option<&'a str>,
+    pages: Vec<(String, String)>,
+}
+
+impl RawPages<'_> {
+    /// `None` when `text` is not this version's.
+    fn read(text: &str) -> Option<RawPages<'_>> {
+        let mut lines = text.lines();
+        if lines.next() != Some(HEADER) {
+            return None;
+        }
+        let shown: usize = lines
+            .next()?
+            .strip_prefix("current ")?
+            .trim()
+            .parse()
+            .ok()?;
+        let mut pages: Vec<(String, String)> = Vec::new();
+        let mut order: Option<&str> = None;
+        for line in lines {
+            if pages.is_empty() && (line == "order" || line.starts_with("order ")) {
+                order = Some(line);
+            } else if let Some(name) = line.strip_prefix("page ") {
+                pages.push((name.to_string(), String::new()));
+            } else if let Some((_, tree)) = pages.last_mut() {
+                *tree += line;
+                *tree += "\n";
+            }
+        }
+        Some(RawPages {
+            shown,
+            order,
+            pages,
+        })
+    }
+}
+
+/// The first shipped page's layout, Default's, as saved text: what the default layout is
+/// ([`LayoutTree::default_for`]), split out of [`SHIPPED_PAGES`] as [`Pages::from_text`] splits a pages file.
+pub fn shipped_default_text() -> &'static str {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        RawPages::read(SHIPPED_PAGES)
+            .and_then(|raw| raw.pages.into_iter().next())
+            .map(|(_, tree)| tree)
+            .unwrap_or_default()
+    })
 }
 
 /// Take the page at `from` out of `items` and put it back at index `to`, the others shifting along. Nothing happens
