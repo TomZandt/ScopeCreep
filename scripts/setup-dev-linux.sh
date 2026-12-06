@@ -48,6 +48,7 @@ bash scripts/install-licence-tools.sh
 bash scripts/clean-dev.sh --install
 
 git config core.hooksPath .githooks
+git config fetch.prune true
 
 missing=0
 have nvidia-smi || { echo "No nvidia-smi: install the NVIDIA driver for your GPU."; missing=1; }

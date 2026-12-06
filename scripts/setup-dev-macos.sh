@@ -34,6 +34,7 @@ bash scripts/install-licence-tools.sh
 bash scripts/clean-dev.sh --install
 
 git config core.hooksPath .githooks
+git config fetch.prune true
 
 echo
 echo "Commits must use your GitHub noreply address (CONTRIBUTING.md):"
