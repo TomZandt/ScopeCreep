@@ -243,22 +243,24 @@ fn a_neutral_card_is_a_cloud_on_the_cross_at_five_eighteen_fifty_and_seventy_fiv
 #[test]
 fn the_cloud_is_drawn_where_the_plots_arithmetic_puts_a_cast() {
     let mut b = Bench::new("wb-cast-drawn", 1, 1);
-    b.choose(0, "wb-range", "wide");
+    b.choose(0, "wb-full", "on");
     b.play(W, H, &solid(W, H, CAST));
     let image = b.render_scope(0);
     let plot = PlotSquare::new(b.panel().content, 1.0);
     let [cx, cy] = plot.centre();
-    let k = plot.radius() / 0.1;
+    // Full: the Vectorscope's plane, 0.66 at the edge.
+    let k = plot.radius() / 0.66;
     let (x, y) = (cx + CAST_CB * k, cy - CAST_CR * k);
-    let at = (y as usize * W as usize + x as usize) * 4;
     let want = style::WB_CLOUD.map(|c| (c * 255.0).round() as u8);
-    for c in 0..3 {
-        assert!(
-            (image[at + c] as i32 - want[c] as i32).abs() <= 1,
-            "the cast's dot is at ({x}, {y}): {:?}",
-            &image[at..at + 3]
-        );
-    }
+    // The dot's solid core is a cell wide and sits on the cell grid, so look at the pixels about the arithmetic's
+    // point.
+    let found = (-1i32..=1).any(|dy| {
+        (-1i32..=1).any(|dx| {
+            let at = ((y as i32 + dy) as usize * W as usize + (x as i32 + dx) as usize) * 4;
+            (0..3).all(|c| (image[at + c] as i32 - want[c] as i32).abs() <= 1)
+        })
+    });
+    assert!(found, "the cast's dot is at ({x}, {y})");
 }
 
 #[test]
@@ -625,9 +627,10 @@ fn the_popover_offers_the_channel_viewers_that_are_there_and_the_size_only_for_t
 fn the_panels_choices_are_kept_per_panel_and_come_back() {
     let mut b = Bench::new("wb-persist", 1, 2);
     b.choose(0, "wb-chart", "on");
-    b.choose(0, "wb-range", "wide");
-    b.choose(0, "wb-size", "large");
-    b.choose(1, "wb-range", "full");
+    b.choose(0, "wb-range", "7.5");
+    b.choose(0, "wb-tolerance", "2");
+    b.choose(0, "wb-size", "64");
+    b.choose(1, "wb-full", "on");
     let text = b.settings.to_text();
     let back = PanelSettings::from_text(&text);
     assert_eq!(back, b.settings);
@@ -638,18 +641,19 @@ fn the_panels_choices_are_kept_per_panel_and_come_back() {
         [
             one["wb-chart"].as_str(),
             one["wb-range"].as_str(),
+            one["wb-tolerance"].as_str(),
             one["wb-size"].as_str()
         ],
-        ["on", "wide", "large"]
+        ["on", "7.5", "2", "64"]
     );
     let two = back.resolve(&second, &SETTINGS);
     assert_eq!(
         [
             two["wb-chart"].as_str(),
-            two["wb-range"].as_str(),
+            two["wb-full"].as_str(),
             two["wb-source"].as_str()
         ],
-        ["off", "full", "first"]
+        ["off", "on", "first"]
     );
 }
 
@@ -713,4 +717,231 @@ fn the_chart_chip_follows_its_own_pages_chart_mode_and_leaves_the_other_pages_al
         !b.set.chart_mode().on(),
         "the chip turns the page's chart off again"
     );
+}
+
+// ---- Tolerance, Range as a zoom against it, readouts and the circle (#345) ----
+
+/// A blue cast of Cb `cb` on a mid grey, worked by hand: (B - Y) is (1 - 0.0722) of the blue's rise and
+/// Cb = (B - Y) / 1.8556, which is half of it, so the blue rises by 2 * Cb.
+fn blue_cast(cb: f32) -> [f32; 3] {
+    [0.5, 0.5, 0.5 + 2.0 * cb]
+}
+
+/// The solid cloud-coloured pieces' centres' distance from the plot's middle.
+fn core_distances(l: &scopecreep::vectorscope_white_balance::Layout) -> Vec<f32> {
+    let [cx, cy] = l.plot.centre();
+    l.pieces
+        .iter()
+        .filter(|(_, c)| c[..3] == style::WB_CLOUD[..] && c[3] == 1.0)
+        .map(|(r, _)| ((r[0] + r[2] / 2.0 - cx).powi(2) + (r[1] + r[3] / 2.0 - cy).powi(2)).sqrt())
+        .collect()
+}
+
+fn ring_colour(l: &scopecreep::vectorscope_white_balance::Layout) -> Option<&'static str> {
+    let has = |colour: [f32; 3]| {
+        l.pieces
+            .iter()
+            .any(|(r, c)| c[..3] == colour[..] && r[2] > 1.5)
+    };
+    match (has(style::accent()), has(style::STATUS_ERROR)) {
+        (true, false) => Some("accent"),
+        (false, true) => Some("red"),
+        _ => None,
+    }
+}
+
+#[test]
+fn tolerance_range_and_picker_size_are_sliders() {
+    let b = Bench::new("wb-sliders", 1, 1);
+    let defs = b.set.popover_defs(1);
+    let amount = |key: &str| defs.iter().find(|d| d.key == key).and_then(|d| d.amount);
+    let tolerance = amount("wb-tolerance").expect("Tolerance is a slider");
+    assert_eq!((tolerance.default, tolerance.unit), (1.0, " ΔE"));
+    let range = amount("wb-range").expect("Range is a slider");
+    assert_eq!((range.min, range.default), (1.25, 2.0));
+    assert!(
+        range.unit.contains('×'),
+        "its number box reads as a multiple, not a step index"
+    );
+    assert_eq!(
+        amount("wb-size").expect("Picker size is a slider").unit,
+        " px"
+    );
+}
+
+#[test]
+fn the_readout_is_the_plots_arithmetic_at_several_zooms_and_tolerances() {
+    let mut b = Bench::new("wb-readout", 1, 1);
+    for (zoom, tolerance) in [
+        ("1.25", "1"),
+        ("2", "1"),
+        ("5", "1"),
+        ("2", "2"),
+        ("3", "0.5"),
+    ] {
+        b.choose(0, "wb-range", zoom);
+        b.choose(0, "wb-tolerance", tolerance);
+        b.play(W, H, &solid(W, H, blue_cast(0.002)));
+        let r = b.scopes[0].readout();
+        // The edge is N times the tolerance in delta E, on the box's own mid grey.
+        assert_eq!(
+            r.edge_delta_e,
+            Some(zoom.parse::<f64>().unwrap() * tolerance.parse::<f64>().unwrap())
+        );
+        assert_eq!(r.tolerance, tolerance.parse::<f64>().unwrap());
+        // The cast's dot is where the plot's arithmetic puts it at that edge: 0.002 of Cb right of the cross.
+        let plot = b.scopes[0].plot(b.panel().content, 1.0);
+        let want = plot.plot.radius() * (0.002 / r.edge) as f32;
+        let got = core_distances(&plot);
+        assert_eq!(got.len(), 1, "one dot");
+        assert!(
+            (got[0] - want).abs() < 2.0,
+            "zoom {zoom}: dot {} against {want}",
+            got[0]
+        );
+        // And the label says the same words.
+        assert!(
+            b.set.labels()[1].contains(&r.text()),
+            "{} not in {}",
+            r.text(),
+            b.set.labels()[1]
+        );
+    }
+    // The default says it plainly (one Bench at a time: each holds the GPU).
+    drop(b);
+    let mut b = Bench::new("wb-readout-default", 1, 1);
+    b.play(W, H, &solid(W, H, [0.5; 3]));
+    assert!(
+        b.scopes[0]
+            .readout()
+            .text()
+            .starts_with("Circle = 1.0 ΔE  ·  Edge = 2.0 ΔE")
+    );
+}
+
+#[test]
+fn the_circle_is_always_on_the_plot_at_every_zoom_and_at_full() {
+    let mut b = Bench::new("wb-circle-on-plot", 1, 1);
+    b.play(W, H, &solid(W, H, [0.5; 3]));
+    for zoom in ["1.25", "2", "6", "20"] {
+        b.choose(0, "wb-range", zoom);
+        let plot = b.scopes[0].plot(b.panel().content, 1.0);
+        let circle = plot.circle.expect("the circle is drawn");
+        let share = circle / plot.plot.radius();
+        // The readout's own circle-to-edge ratio, about 1 / N (delta E is a little sublinear in Cb/Cr, so the
+        // circle is a smaller share of the plot at a large N).
+        let r = b.scopes[0].readout();
+        assert!(
+            (share - (r.circle / r.edge) as f32).abs() < 0.002,
+            "zoom {zoom}: {share}"
+        );
+        if zoom != "20" {
+            assert!(
+                (share * zoom.parse::<f32>().unwrap() - 1.0).abs() < 0.3,
+                "zoom {zoom}: {share}"
+            );
+        }
+        assert!(circle <= plot.plot.radius() * 0.81);
+    }
+    b.choose(0, "wb-full", "on");
+    let plot = b.scopes[0].plot(b.panel().content, 1.0);
+    assert!(
+        plot.circle
+            .is_some_and(|c| c > 0.0 && c < plot.plot.radius()),
+        "a speck, but there"
+    );
+}
+
+#[test]
+fn a_grey_within_the_tolerance_plots_inside_the_circle_and_a_cast_outside() {
+    let mut b = Bench::new("wb-circle", 1, 1);
+    // About 0.5 delta E (Cb 0.0015) and about 1.7 delta E (Cb 0.005) against the default 1.0 delta E circle, whose
+    // edge is 2 delta E: both on the plot.
+    for (cb, inside) in [(0.0015f32, true), (0.005, false)] {
+        b.play(W, H, &solid(W, H, blue_cast(cb)));
+        let plot = b.scopes[0].plot(b.panel().content, 1.0);
+        let circle = plot.circle.unwrap();
+        let dots = core_distances(&plot);
+        assert_eq!(dots.len(), 1);
+        assert_eq!(
+            dots[0] < circle,
+            inside,
+            "cast {cb}: dot {} circle {circle}",
+            dots[0]
+        );
+        assert_eq!(
+            ring_colour(&plot),
+            Some(if inside { "accent" } else { "red" })
+        );
+    }
+}
+
+#[test]
+fn changing_the_tolerance_rescales_the_plot_and_keeps_the_circle_the_same_size_on_screen() {
+    let mut b = Bench::new("wb-tolerance", 1, 1);
+    b.play(W, H, &solid(W, H, blue_cast(0.004)));
+    let before = b.scopes[0].plot(b.panel().content, 1.0);
+    b.choose(0, "wb-tolerance", "2");
+    b.play(W, H, &solid(W, H, blue_cast(0.004)));
+    let after = b.scopes[0].plot(b.panel().content, 1.0);
+    assert!((before.circle.unwrap() / after.circle.unwrap() - 1.0).abs() < 0.03);
+    // The same cast is nearer the cross on the wider plot (a looser tolerance), and now inside the circle.
+    assert!(core_distances(&after)[0] < core_distances(&before)[0]);
+    assert_eq!(ring_colour(&before), Some("red"));
+    assert_eq!(ring_colour(&after), Some("accent"));
+    assert!(
+        b.scopes[0]
+            .readout()
+            .text()
+            .starts_with("Circle = 2.0 ΔE  ·  Edge = 4.0 ΔE")
+    );
+}
+
+#[test]
+fn the_readout_is_for_the_picker_boxs_own_lightness() {
+    let mut b = Bench::new("wb-lightness", 1, 1);
+    let mut edge = |grey: f32| {
+        b.play(W, H, &solid(W, H, [grey; 3]));
+        b.scopes[0].readout().edge
+    };
+    // The edge is 2 delta E: a Cb/Cr of 0.0047 on a dark grey, 0.0060 on a mid and 0.0067 on a light one (read off
+    // the independent table in the research note, section 6).
+    let (dark, mid, light) = (edge(0.15), edge(0.5), edge(0.85));
+    for (got, one) in [(dark, 0.00470), (mid, 0.00600), (light, 0.00668)] {
+        assert!((got - one).abs() < 0.00015, "{got} against {one}");
+    }
+}
+
+#[test]
+fn the_picker_size_slider_sets_the_box_and_its_readout_in_pixels_and_share_of_the_width() {
+    let mut b = Bench::new("wb-size-slider", 1, 1);
+    b.choose(0, "wb-size", "48");
+    b.play(W, H, &solid(W, H, CAST));
+    assert_eq!(b.scopes[0].clouds()[0].len(), 48 * 48);
+    assert_eq!(
+        b.scopes[0].readout().box_text().as_deref(),
+        Some("Box 48 px, 8.0 % of the width")
+    );
+    assert!(b.set.labels()[1].contains("Box 48 px, 8.0 % of the width"));
+    let rect = b.viewers[0].picker_box(AREA, 1.0).unwrap();
+    assert!((rect[2] / rect[3] - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn a_cloud_with_some_spread_is_drawn_as_small_points_not_large_squares() {
+    let mut b = Bench::new("wb-smooth", 1, 1);
+    let px: Vec<f32> = (0..H)
+        .flat_map(|_| {
+            (0..W).flat_map(|x| [0.5, 0.5, 0.5 + (x as f32 - 300.0) / W as f32 * 0.04, 1.0])
+        })
+        .collect();
+    b.play(W, H, &px);
+    let plot = b.scopes[0].plot(b.panel().content, 1.0);
+    let cloud: Vec<_> = plot
+        .pieces
+        .iter()
+        .filter(|(_, c)| c[..3] == style::WB_CLOUD[..])
+        .collect();
+    assert!(cloud.len() > 10, "a cloud, not a blob: {}", cloud.len());
+    assert!(cloud.iter().all(|(r, _)| r[2] <= 8.0 && r[3] <= 8.0));
 }

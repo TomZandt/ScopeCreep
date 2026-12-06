@@ -2,7 +2,8 @@
 //! tick. Rectangles are in device pixels of the target. Colours are neutral (the same on every channel), so
 //! nothing on screen tints the eye.
 
-const MAX_RECTS: usize = 2048;
+/// Most rectangles in one draw; the White Balance plot's budget (`MAX_DOTS` and what the graticule needs) must fit.
+pub(crate) const MAX_RECTS: usize = 8192;
 const VERTEX_BYTES: u64 = 6 * 24;
 
 const SHADER: &str = r#"

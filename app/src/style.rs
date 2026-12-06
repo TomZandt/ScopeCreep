@@ -310,7 +310,9 @@ pub const SPACE_CHART_MIN_BOX: f32 = 2.5;
 /// The Vectorscope - White Balance plot (#335): a cloud dot's side, the picker's cloud colour (a measurement
 /// colour: the plot's dots are data), the tolerance boxes' line, the hue letters' size and how far out they sit as a
 /// share of the plot's radius, and the smallest plot side worth drawing.
-pub const SPACE_WB_DOT: f32 = 3.0;
+pub const SPACE_WB_DOT: f32 = 2.0;
+/// How opaque a point's halo is (its core is solid), so a cloud fades at the edge and overlap reads as density.
+pub const WB_HALO_ALPHA: f32 = 0.3;
 pub const WB_CLOUD: Rgb = [0.74, 0.74, 0.74];
 pub const WB_BOX: Rgb = [0.5, 0.5, 0.5];
 pub const SPACE_WB_LETTER: f32 = 11.0;

@@ -11,60 +11,53 @@
 use crate::chart_quad::{PATCHES, Point, Quad, window_corners, window_rect};
 use crate::chart_reference::FIRST_GREY;
 use crate::display::PanelId;
-use crate::settings::{Choice, SettingDef};
+use crate::settings::SettingDef;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 /// The picker box size's setting key, a popover row of the Vectorscope - White Balance Panel.
 pub const SIZE_KEY: &str = "wb-size";
 
-/// The box size row: medium unless chosen.
+/// The box size row (#345): a slider in source pixels, 32 by default. The earlier Small, Medium and Large read as
+/// 16, 32 and 64.
 pub const SIZE_DEF: SettingDef = SettingDef {
     key: SIZE_KEY,
     label: "Picker size",
-    amount: None,
-    choices: &[
-        Choice {
-            value: "medium",
-            text: "Medium",
-        },
-        Choice {
-            value: "small",
-            text: "Small",
-        },
-        Choice {
-            value: "large",
-            text: "Large",
-        },
-    ],
+    amount: Some(crate::white_balance_scale::BOX_AMOUNT),
+    choices: &[],
 };
 
-/// How many source pixels the box covers: small 16, medium 32 or large 64 pixels a side.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BoxSize {
-    Small,
-    #[default]
-    Medium,
-    Large,
+/// How many source pixels the box covers: its side, even, from 8 to 128 (32 by default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoxSize(u32);
+
+impl Default for BoxSize {
+    fn default() -> BoxSize {
+        BoxSize::from_setting(None)
+    }
 }
 
 impl BoxSize {
-    /// The size a stored setting names; medium for none or anything else.
+    /// A box `side` source pixels across (made even, and kept to the slider's range).
+    pub fn new(side: u32) -> BoxSize {
+        let amount = crate::white_balance_scale::BOX_AMOUNT;
+        let side = (side / 2 * 2).clamp(amount.min as u32, amount.max as u32);
+        BoxSize(side)
+    }
+
+    /// The size a stored setting names: a slider value, or (an earlier version) small, medium or large.
     pub fn from_setting(value: Option<&str>) -> BoxSize {
-        match value {
-            Some("small") => BoxSize::Small,
-            Some("large") => BoxSize::Large,
-            _ => BoxSize::Medium,
-        }
+        BoxSize::new(crate::white_balance_scale::BOX_AMOUNT.read(value).round() as u32)
+    }
+
+    /// The box's side, in source pixels.
+    pub fn side(self) -> u32 {
+        self.0
     }
 
     /// Half the box's side, in source pixels.
     pub fn half(self) -> u32 {
-        match self {
-            BoxSize::Small => 8,
-            BoxSize::Medium => 16,
-            BoxSize::Large => 32,
-        }
+        self.0 / 2
     }
 }
 
@@ -109,6 +102,14 @@ fn dot(weights: [f64; 3], p: &[f32]) -> [f32; 2] {
     [cb as f32, cr as f32]
 }
 
+/// What the picker's box read: its usable pixels as Cb and Cr, and their average colour (what the Range readout's
+/// lightness is taken from).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoxReading {
+    pub points: Vec<[f32; 2]>,
+    pub mean: [f64; 3],
+}
+
 /// The usable pixels of a `width` x `height` patch of RGBA float `pixels` (`row_floats` a row, top row first) as
 /// Cb and Cr by the Vectorscope's own [`chroma`](crate::vectorscope::chroma) for the Measured Space's luma
 /// `weights`, in the picture's order. `None` when fewer than half the patch's pixels are usable: a box of mostly
@@ -120,18 +121,36 @@ pub fn box_cloud(
     height: u32,
     weights: [f64; 3],
 ) -> Option<Vec<[f32; 2]>> {
+    box_reading(pixels, row_floats, width, height, weights).map(|r| r.points)
+}
+
+/// [`box_cloud`] with the average colour of the usable pixels.
+pub fn box_reading(
+    pixels: &[f32],
+    row_floats: usize,
+    width: u32,
+    height: u32,
+    weights: [f64; 3],
+) -> Option<BoxReading> {
     let mut points = Vec::with_capacity((width * height) as usize);
+    let mut sum = [0.0f64; 3];
     for y in 0..height as usize {
         for x in 0..width as usize {
             let at = y * row_floats + x * 4;
             let p = &pixels[at..at + 3];
             if usable(p) {
+                for c in 0..3 {
+                    sum[c] += p[c] as f64;
+                }
                 points.push(dot(weights, p));
             }
         }
     }
     let used = points.len() as u32;
-    (used > 0 && used * 2 >= width * height).then_some(points)
+    (used > 0 && used * 2 >= width * height).then(|| BoxReading {
+        mean: sum.map(|s| s / used as f64),
+        points,
+    })
 }
 
 /// One grey of a placed chart: its pixels as Cb and Cr, and the average colour of those pixels (what its colour
@@ -335,7 +354,9 @@ struct Link {
 #[derive(Debug)]
 struct ViewerPicker {
     centre: [f32; 2],
-    cloud: Option<Vec<[f32; 2]>>,
+    cloud: Option<BoxReading>,
+    /// The picture's width in source pixels, as the last frame said.
+    width: Option<u32>,
     /// Bumped when the picker goes off or moves, so a read still in flight for the old one is dropped.
     epoch: u64,
 }
@@ -345,6 +366,7 @@ impl Default for ViewerPicker {
         ViewerPicker {
             centre: CENTRE,
             cloud: None,
+            width: None,
             epoch: 0,
         }
     }
@@ -466,7 +488,38 @@ impl PickerHub {
             .unwrap()
             .pickers
             .get(&viewer)
-            .and_then(|p| p.cloud.clone())
+            .and_then(|p| p.cloud.as_ref().map(|c| c.points.clone()))
+    }
+
+    /// The average colour of the pixels the box on `viewer` read last (Output code), for the Range readout.
+    pub fn mean(&self, viewer: PanelId) -> Option<[f64; 3]> {
+        self.0
+            .lock()
+            .unwrap()
+            .pickers
+            .get(&viewer)
+            .and_then(|p| p.cloud.as_ref().map(|c| c.mean))
+    }
+
+    /// The width of the picture `viewer` shows, in source pixels, once a frame has said.
+    pub fn picture_width(&self, viewer: PanelId) -> Option<u32> {
+        self.0
+            .lock()
+            .unwrap()
+            .pickers
+            .get(&viewer)
+            .and_then(|p| p.width)
+    }
+
+    /// `viewer`'s picture is `width` source pixels wide.
+    pub fn set_picture_width(&self, viewer: PanelId, width: u32) {
+        self.0
+            .lock()
+            .unwrap()
+            .pickers
+            .entry(viewer)
+            .or_default()
+            .width = Some(width);
     }
 
     /// The epoch to hand [`PickerHub::deliver`] with a read of `viewer`'s box started now.
@@ -480,7 +533,7 @@ impl PickerHub {
     }
 
     /// A read of `viewer`'s box started at `epoch` finished: kept unless the box moved or went off since.
-    pub fn deliver(&self, viewer: PanelId, epoch: u64, cloud: Option<Vec<[f32; 2]>>) {
+    pub fn deliver(&self, viewer: PanelId, epoch: u64, cloud: Option<BoxReading>) {
         let mut s = self.0.lock().unwrap();
         let p = s.pickers.entry(viewer).or_default();
         if p.epoch == epoch {

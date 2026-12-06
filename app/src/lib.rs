@@ -79,5 +79,6 @@ pub mod waveform;
 pub mod waveform_chart;
 pub mod waveform_scale;
 pub mod white_balance;
+pub mod white_balance_scale;
 pub mod window_text;
 pub mod zoom;

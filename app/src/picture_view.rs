@@ -176,6 +176,7 @@ impl PictureView {
             return;
         };
         let weights = self.look.lock().unwrap().weights.map(f64::from);
+        hub.set_picture_width(id, size[0]);
         let region = white_balance::region(size, box_size, hub.centre(id));
         let epoch = hub.epoch(id);
         white_balance::read_region(
@@ -186,7 +187,7 @@ impl PictureView {
             bottom_up,
             region,
             move |floats, row_floats| {
-                white_balance::box_cloud(floats, row_floats, region[2], region[3], weights)
+                white_balance::box_reading(floats, row_floats, region[2], region[3], weights)
             },
             move |cloud| hub.deliver(id, epoch, cloud),
         );

@@ -15,17 +15,17 @@ fn patch(rgb: [f32; 3], n: u32) -> Vec<f32> {
 
 #[test]
 fn the_box_starts_at_the_centre_is_never_bigger_than_the_picture_and_stays_inside_it() {
-    let m = BoxSize::Medium;
+    let m = BoxSize::default();
     assert_eq!(
         white_balance::region([1920, 1080], m, white_balance::CENTRE),
         [944, 524, 32, 32]
     );
     assert_eq!(
-        white_balance::region([1920, 1080], BoxSize::Small, white_balance::CENTRE),
+        white_balance::region([1920, 1080], BoxSize::new(16), white_balance::CENTRE),
         [952, 532, 16, 16]
     );
     assert_eq!(
-        white_balance::region([1920, 1080], BoxSize::Large, white_balance::CENTRE),
+        white_balance::region([1920, 1080], BoxSize::new(64), white_balance::CENTRE),
         [928, 508, 64, 64]
     );
     assert_eq!(white_balance::region([10, 6], m, [0.5, 0.5]), [0, 0, 10, 6]);
@@ -172,5 +172,23 @@ fn only_the_greys_are_copied_off_the_gpu() {
     assert_eq!(
         white_balance::grey_region(&quad, 0.5, [600, 400]),
         Some([25, 325, 550, 50])
+    );
+}
+
+#[test]
+fn the_box_reading_carries_the_average_colour_of_the_usable_pixels() {
+    // Half the box is 0.2 grey, half 0.4, one corner pixel blown (left out): the mean is of the others.
+    let mut px = patch([0.2; 3], 4);
+    for i in 8..16 {
+        px[i * 4..i * 4 + 3].copy_from_slice(&[0.4; 3]);
+    }
+    px[15 * 4..15 * 4 + 3].copy_from_slice(&[1.0; 3]);
+    let reading = white_balance::box_reading(&px, 16, 4, 4, W709).unwrap();
+    assert_eq!(reading.points.len(), 15);
+    let want = (8.0 * 0.2 + 7.0 * 0.4) / 15.0;
+    assert!(
+        reading.mean.iter().all(|m| (m - want).abs() < 1e-6),
+        "{:?}",
+        reading.mean
     );
 }
