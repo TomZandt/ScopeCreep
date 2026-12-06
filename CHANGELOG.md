@@ -6,6 +6,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Added
 - Small labels where they save a guess: a Channel Viewer with Chart on names the chart it works to ("Classic" or "Classic - Legacy") on a second line under the overall readout; the White Balance picker box on a Channel Viewer is labelled "WB Picker"; and the Vectorscope - White Balance tolerance circle is labelled with its tolerance ("1.0 ΔE"), in the circle's own colour.
 - **Layout > Reset all** (#349) puts the seven ready-made pages and their Panel settings back in place of yours, on page 1, after asking. Your pages and Panel settings are first saved as `pages.before-reset` and `panel-settings.before-reset` in the settings folder (copy them back over `pages` and `panel-settings` while the app is closed to restore them); there is no undo inside the app. Hotkeys, accent colour, update preferences and the Window size stay as they are, and Settings > Reset all Panels still keeps your pages. It has no hotkey until you give it one in the Hotkeys panel.
@@ -34,6 +36,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - New page from **All Panels** (was "All 7 Panels") now adds every Panel the Window has, eleven today including Gamut Warning, Neutrals and Chromaticity, which the old page left out, and its label no longer says how many (#334).
 - The Waveform's Chart mode now labels only middle grey (#334): the white point and black point labels are gone, and one label on the middle grey box (neutral 5, about 18 % reflectance) gives where middle grey should land, in the Waveform's scale and unit (codes, percent or nits), a little further from its box than before.
 - The Channel Viewer's Loupe chip now says "Loupe" instead of "L". It is wider, so the chips need a Panel about 28 px wider before one drops into the settings popover.
+
+### Known limitations
+- The UHD 50 check was not run on this build on any platform before release; the Test build of the Installer is the way to try it on a machine.
 
 ## [0.5.2] - 2026-11-30
 
