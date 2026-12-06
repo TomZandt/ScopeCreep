@@ -10,6 +10,7 @@ make -C sender test                             # the Sender against a fake CUDA
 cd harness && python3 -m unittest discover -s tests
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings   # CI runs both; the pre-commit hook runs fmt --check
 scripts/setup-dev-<os>.*                        # set a machine up (windows.cmd, linux.sh, macos.sh); scripts/build-sender-<os>.* builds the Sender; generated data goes in .testdata/ (git-ignored)
+scripts/clean-dev.sh [--dry-run]                # remove merged worktrees, sweep stale target/ (hook runs it daily)
 scripts/check-done.sh                           # the mechanical Definition-of-done items
 scripts/check-docs-drift.sh                     # Claude reads the branch's diff and lists docs it makes untrue (before merging)
 cargo run -p scopecreep-feed --bin feed-synth   # a moving test card into the Feed, no Resolve needed
@@ -29,7 +30,7 @@ A tool, not a sales pitch: sensible defaults read from the project, with a manua
 - UI chrome draws only through style tokens in `app/src/style.rs`; `app/tests/style_check.rs` fails on a raw colour or size literal (ADR 0026). Measurement colours are exempt.
 - The `scopecreep-test-*` Resolve projects carry the old probe, not the Sender: the user puts ScopeCreep on each one's `sender` node once (CONTRIBUTING, "Test projects"). Claude can't restart Resolve, so ask the user to.
 - Keep Resolve checks as simple as the question: the UHD 50 clip, played once with the Sender off, on, and on with the app (`harness/experiments/uhd50_bench`), driven by a short script that reports the app's missed frames and ends with PASS/FAIL (`frame_log.py`). No long agent runs or further benchmark tooling; one-off probes are experiments (`harness/experiments/`).
-- Agent worktrees live in `.claude/worktrees/` (git-ignored, often locked); after merging, run `git worktree remove --force --force <path>` and delete the branch.
+- Agent worktrees live in `.claude/worktrees/` (git-ignored, often locked); after merging, run `scripts/clean-dev.sh` (removes merged, clean worktrees and their branches, and sweeps stale `target/` outputs; the `post-commit` hook also runs it daily). For an unmerged one, `git worktree remove --force --force <path>` and delete the branch.
 
 ## Agent skills
 

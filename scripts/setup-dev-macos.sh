@@ -31,6 +31,7 @@ if have rustup && ! have cargo; then
 fi
 have rustup && rustup component add rustfmt clippy >/dev/null 2>&1 || true
 bash scripts/install-licence-tools.sh
+bash scripts/clean-dev.sh --install
 
 git config core.hooksPath .githooks
 

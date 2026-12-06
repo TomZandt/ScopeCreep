@@ -27,6 +27,7 @@ if not exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" if not exist "%LOCALAPP
 
 where rustup >nul 2>&1 && rustup default stable-msvc >nul
 where cargo >nul 2>&1 && bash scripts/install-licence-tools.sh
+where cargo >nul 2>&1 && bash scripts/clean-dev.sh --install
 git config core.hooksPath .githooks
 where nvidia-smi >nul 2>&1 || echo No nvidia-smi: install a current NVIDIA driver.
 echo.
